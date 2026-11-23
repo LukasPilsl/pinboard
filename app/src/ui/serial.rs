@@ -2,6 +2,7 @@
 //!
 //! The pure helpers at the top (no egui) turn received bytes into display rows and build the
 //! outgoing bytes; they are unit-tested. `show` draws the panel on top of them.
+use super::program::plotter_data::PlotterData;
 use super::UiCtx;
 use crate::emulator::{Command, TxByte, CLOCK_HZ};
 use crate::state::LineEnding;
@@ -125,13 +126,100 @@ pub fn usart_label(index: usize) -> String {
     }
 }
 
-fn ending_label(e: LineEnding) -> &'static str {
+pub fn ending_label(e: LineEnding) -> &'static str {
     match e {
         LineEnding::None => "No line ending",
         LineEnding::Newline => "Newline",
         LineEnding::CarriageReturn => "Carriage return",
-        LineEnding::Both => "NL & CR",
+        LineEnding::Both => "Both NL & CR",
     }
+}
+
+/// Baud rates in the Arduino IDE's Serial Monitor dropdown.
+pub const BAUD_RATES: [u32; 13] = [
+    300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 74880, 115200, 230400, 250000, 2_000_000,
+];
+
+/// The sketch's baud is derived from UBRR (9600 reads as 9615), so allow 4 percent.
+pub fn baud_matches(sketch: u32, picked: u32) -> bool {
+    picked != 0 && (f64::from(sketch) - f64::from(picked)).abs() / f64::from(picked) <= 0.04
+}
+
+/// The list entry nearest to a measured sketch baud.
+pub fn nearest_baud(sketch: u32) -> u32 {
+    BAUD_RATES
+        .into_iter()
+        .min_by_key(|b| b.abs_diff(sketch))
+        .unwrap_or(9600)
+}
+
+/// Write `text` to `path` through a `<path>.tmp` file and a rename. Refuses an existing
+/// target unless `overwrite`. The temp file is removed on any error; a pre-existing `.tmp`
+/// is never touched.
+pub fn write_text(path: &str, text: &str, overwrite: bool) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind, Write as _};
+    let path = path.trim();
+    if path.is_empty() {
+        return Err(Error::new(ErrorKind::InvalidInput, "Enter a file path"));
+    }
+    let target = std::path::Path::new(path);
+    let mut tmp_name = target.as_os_str().to_owned();
+    tmp_name.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp_name);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let res = (|| {
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        if !overwrite && target.exists() {
+            return Err(Error::new(
+                ErrorKind::AlreadyExists,
+                "File exists: pick another name or tick Overwrite",
+            ));
+        }
+        std::fs::rename(&tmp, target)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// Gentle hint when the baud picked in the monitor differs from the one the sketch set.
+pub fn baud_mismatch_hint(sketch: Option<u32>, picked: Option<u32>) -> Option<String> {
+    match (sketch, picked) {
+        (Some(s), Some(p)) if !baud_matches(s, p) => {
+            Some(format!("Baud rate mismatch: the sketch uses {s}"))
+        }
+        _ => None,
+    }
+}
+
+/// All rows joined for copy / save.
+pub fn rows_text(rows: &[String]) -> String {
+    let mut s = rows.join("\n");
+    if !s.is_empty() {
+        s.push('\n');
+    }
+    s
+}
+
+/// Scrolling output area shared by the Build and Program drawers. `shown` limits the rows
+/// (pause freezes it); `None` shows all.
+pub fn draw_rows(ui: &mut egui::Ui, rows: &[String], shown: Option<usize>, stick: bool) {
+    let rows = &rows[..shown.unwrap_or(rows.len()).min(rows.len())];
+    let row_h = ui.text_style_height(&egui::TextStyle::Monospace);
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .stick_to_bottom(stick)
+        .show_rows(ui, row_h, rows.len(), |ui, range| {
+            for row in &rows[range] {
+                ui.monospace(row.as_str());
+            }
+        });
 }
 
 fn baud_text(baud: Option<u32>) -> String {
@@ -157,11 +245,26 @@ pub struct SerialLog {
     /// Bumped on every change to the bytes.
     generation: u64,
     cache: Option<(ViewKey, Vec<String>)>,
+    /// Plotter data per USART, fed from the same stream as the log.
+    plots: [PlotterData; USART_SLOTS],
 }
 
 impl SerialLog {
     /// Append newly received bytes (from `Snapshot::serial_tx`). Unknown USARTs are ignored.
     pub fn extend(&mut self, items: &[TxByte]) {
+        let mut chunks: [Vec<u8>; USART_SLOTS] = Default::default();
+        let mut last = [0u64; USART_SLOTS];
+        for t in items {
+            if let Some(c) = chunks.get_mut(t.usart) {
+                c.push(t.byte);
+                last[t.usart] = t.cycle;
+            }
+        }
+        for (i, c) in chunks.iter().enumerate() {
+            if !c.is_empty() {
+                self.plots[i].feed(c, last[i] as f64 / CLOCK_HZ);
+            }
+        }
         for t in items {
             if let Some(buf) = self.bufs.get_mut(t.usart) {
                 push_capped(
@@ -177,6 +280,11 @@ impl SerialLog {
         if !items.is_empty() {
             self.generation += 1;
         }
+    }
+
+    /// Plotter data of one USART (index clamped).
+    pub fn plot_mut(&mut self, usart: usize) -> &mut PlotterData {
+        &mut self.plots[usart.min(USART_SLOTS - 1)]
     }
 
     pub fn clear(&mut self) {
@@ -296,15 +404,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     if rows.is_empty() {
         ui.weak("No output yet.");
     }
-    let row_h = ui.text_style_height(&egui::TextStyle::Monospace);
-    egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .stick_to_bottom(settings.auto_scroll)
-        .show_rows(ui, row_h, rows.len(), |ui, range| {
-            for row in &rows[range] {
-                ui.monospace(row.as_str());
-            }
-        });
+    draw_rows(ui, rows, None, settings.auto_scroll);
 }
 
 #[cfg(test)]
@@ -448,6 +548,84 @@ mod tests {
         assert_eq!(usart_label(3), "Serial3");
         assert_eq!(baud_text(Some(9600)), "9600 baud");
         assert_eq!(baud_text(None), "baud: not set");
+        assert_eq!(baud_mismatch_hint(Some(9600), Some(9600)), None);
+        assert_eq!(baud_mismatch_hint(None, Some(9600)), None);
+        assert_eq!(
+            baud_mismatch_hint(Some(9600), Some(115200)).as_deref(),
+            Some("Baud rate mismatch: the sketch uses 9600")
+        );
+        assert_eq!(rows_text(&["a".into(), "b".into()]), "a\nb\n");
+        assert_eq!(rows_text(&[]), "");
         assert_eq!(LineEnding::default(), LineEnding::Newline);
+    }
+
+    #[test]
+    fn baud_tolerance_and_nearest() {
+        assert_eq!(baud_mismatch_hint(Some(9615), Some(9600)), None);
+        assert_eq!(baud_mismatch_hint(Some(117_647), Some(115_200)), None);
+        assert!(baud_mismatch_hint(Some(9600), Some(19200)).is_some());
+        assert_eq!(baud_mismatch_hint(None, Some(9600)), None);
+        assert_eq!(nearest_baud(9615), 9600);
+        assert_eq!(nearest_baud(117_647), 115_200);
+    }
+
+    #[test]
+    fn every_standard_baud_matches_via_real_ubrr() {
+        use crate::emulator::baud_from_regs;
+        for b in BAUD_RATES {
+            let ok = |u2x: bool| {
+                let mul = if u2x { 8.0 } else { 16.0 };
+                let ubrr = (CLOCK_HZ / (mul * f64::from(b)) - 1.0).round().max(0.0) as u16;
+                let got = baud_from_regs(u2x, ubrr, CLOCK_HZ);
+                let m = baud_matches(got, b);
+                if m {
+                    assert_eq!(nearest_baud(got), b);
+                }
+                m
+            };
+            // The Arduino core picks U2X when normal mode is too far off.
+            assert!(ok(false) || ok(true), "{b}");
+            if b <= 115_200 {
+                assert!(ok(false) && ok(true), "{b}");
+            }
+        }
+    }
+
+    fn tmpdir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("pinboard_wt_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn write_text_cases() {
+        let d = tmpdir("w");
+        let f = d.join("a.txt");
+        let fs = f.to_str().unwrap();
+        write_text(fs, "one", false).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "one");
+        let e = write_text(fs, "two", false).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert!(e.to_string().contains("tick Overwrite"));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "one");
+        assert!(!d.join("a.txt.tmp").exists());
+        write_text(fs, "two", true).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "two");
+        assert!(write_text(d.to_str().unwrap(), "x", true).is_err());
+        assert!(!d.with_extension("tmp").exists());
+        assert_eq!(
+            write_text("  ", "x", true).unwrap_err().to_string(),
+            "Enter a file path"
+        );
+        let g = d.join("b.txt");
+        std::fs::write(d.join("b.txt.tmp"), "keep").unwrap();
+        assert!(write_text(g.to_str().unwrap(), "x", true).is_err());
+        assert_eq!(
+            std::fs::read_to_string(d.join("b.txt.tmp")).unwrap(),
+            "keep"
+        );
+        assert!(!g.exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -14,6 +14,7 @@ pub mod console;
 pub mod editor;
 pub mod monitor;
 pub mod plotter;
+pub mod plotter_data;
 pub mod sidebar;
 pub mod toolbar;
 
@@ -57,6 +58,15 @@ pub struct ProgramUi {
     /// Repo examples, listed lazily once (None = not scanned yet).
     pub examples: Option<Vec<Example>>,
     pub open: Option<OpenSketch>,
+    /// Serial monitor: row count frozen by Pause (None = live).
+    pub mon_paused_rows: Option<usize>,
+    /// Serial monitor / plotter: typed path for save / CSV export, and the last result.
+    pub mon_path: String,
+    pub plot_path: String,
+    pub serial_status: String,
+    /// Allow Save log / Export CSV to replace an existing file.
+    pub mon_overwrite: bool,
+    pub plot_overwrite: bool,
 }
 
 /// Rail, side panel, bottom drawer and editor. Top toolbar and status bar are added by `app.rs`.

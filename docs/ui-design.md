@@ -67,8 +67,8 @@ worker; once exported, mount it in a right `SidePanel` in `App::build_body`.
 | `sidebar.rs` | Sketchbook, Examples, Boards panels; loaded-program info (`ui/code.rs`) sits below |
 | `editor.rs` | the whole editor (tabs, editing, save); keep the `shell::tab_strip` call |
 | `console.rs` | Output / Problems bodies (compile worker) |
-| `monitor.rs` | Serial Monitor body (mounts `ui::serial::show`) |
-| `plotter.rs` | Serial Plotter body |
+| `monitor.rs` | Serial Monitor body (IDE 2 layout; shares helpers with `ui::serial`) |
+| `plotter.rs` + `plotter_data.rs` | Serial Plotter: painter chart + pure parser/buffers |
 
 Program UI state lives in `AppState::program_ui` (`ProgramUi`: rail tab, drawer tab, cached
 example list, open sketch). Build mode: the call sites are in `App::build_body` and
@@ -80,3 +80,8 @@ Headless: contrast, layout model, settings round trip, mode logic and an egui-co
 test that renders both modes and themes at three window sizes (`app::tests`). PNG snapshots
 (`egui_kittest` + wgpu) were not added: they need a heavy GPU stack and a version matching
 egui 0.29.
+
+## Serial section (Program drawer)
+
+- Monitor: message box + Send on top; output; bottom bar: Autoscroll, Show timestamp, Hex, line ending (No line ending / Newline / Carriage return / Both NL & CR), baud (300 to 2000000), USART (Mega), Pause, Copy all, Save log (typed path), Clear output. A baud picked differently from the sketch's shows a red `Baud rate mismatch: the sketch uses N`; output stays raw (no garbling).
+- Plotter: fed per USART by `SerialLog::extend` (`PlotterData::feed`). Lines parse as `v1,v2`, `v1 v2`, tab separated, or `label:value`; unlabeled get `Value N`. Max 16 series, 2000 points each; window 100/500/1000/2000. Legend click hides a series. Pause freezes the view (window, extent, drawing, CSV export = what is visible); data keeps arriving and shows on Resume. Save log / Export CSV write via a temp file, refuse an existing file unless Overwrite is ticked. Y autoscale or manual range; x = sample or simulated time; min/max decimation per pixel column; hover crosshair; CSV export to a typed path.

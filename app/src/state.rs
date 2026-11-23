@@ -195,6 +195,15 @@ pub struct SerialSettings {
     pub auto_scroll: bool,
     pub timestamps: bool,
     pub hex: bool,
+    /// Baud picked in the Program monitor; None follows the sketch.
+    pub baud_pick: Option<u32>,
+    /// Serial Plotter: points shown (100/500/1000/2000).
+    pub plot_window: usize,
+    /// Plotter x axis: simulated time instead of sample index.
+    pub plot_time_x: bool,
+    pub plot_autoscale: bool,
+    pub plot_y_min: f64,
+    pub plot_y_max: f64,
     /// Text being typed for the next send; not saved.
     #[serde(skip)]
     pub input: String,
@@ -208,6 +217,12 @@ impl Default for SerialSettings {
             auto_scroll: true,
             timestamps: false,
             hex: false,
+            baud_pick: None,
+            plot_window: 500,
+            plot_time_x: false,
+            plot_autoscale: true,
+            plot_y_min: 0.0,
+            plot_y_max: 1023.0,
             input: String::new(),
         }
     }

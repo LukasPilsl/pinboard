@@ -258,4 +258,37 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn program_drawer_serial_tabs_render_with_data() {
+        use crate::ui::program::DrawerTab;
+        let ctx = egui::Context::default();
+        let mut app = App::for_test();
+        app.state.set_mode(Mode::Program);
+        app.state.panels.program_drawer_open = true;
+        let mut bytes = Vec::new();
+        for i in 0..5000u64 {
+            for b in format!("a:{},b:{},c:{},d:{}\n", i % 90, i % 7, -(i as i64), i * 2).bytes() {
+                bytes.push(crate::emulator::TxByte {
+                    usart: 0,
+                    byte: b,
+                    cycle: i * 1000,
+                });
+            }
+        }
+        app.serial_log.extend(&bytes);
+        for tab in [DrawerTab::SerialMonitor, DrawerTab::SerialPlotter] {
+            app.state.program_ui.drawer = tab;
+            for (w, h) in [(1280.0, 800.0), (700.0, 380.0), (0.0, 0.0)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(w, h),
+                    )),
+                    ..Default::default()
+                };
+                let _ = ctx.run(raw, |ctx| app.frame(ctx));
+            }
+        }
+    }
 }
