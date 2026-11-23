@@ -126,6 +126,8 @@ Epics: E1 app shell and design system (modes); E2 board art from Eagle; E3 bread
 
 ## Phase 5: Virtual serial ports
 
+**Shareholder decisions (2026-11-23):** (1) The virtual port MAY advertise Arduino's USB IDs (2341:0043 Uno R3, 2341:0042 Mega 2560 R3) so the IDE auto-detects the board (risk noted: impersonates Arduino's vendor ID for a virtual device; revisit before public release). (2) Windows: com0com virtual pair with documented manual install (no paid certificate; verify com0com license/signing status). (3) macOS/Linux: a user-level Arduino pluggable-discovery platform installed into the sketchbook `hardware/` folder by the app via a one-time Install step (no root); prototype in a SANDBOX sketchbook only, never the user's real one. Research: `docs/serial-ports-research.md` (pty slaves are not listed by go-serial; pluggable discovery is the route; macOS ptys carry no DTR so upload reset must come from the first STK500 sync bytes).
+
 **Goal:** The IDE and other apps can talk to the emulated board through a normal port.
 
 - [ ] macOS and Linux: pseudo-terminal pairs.

@@ -1,3 +1,4 @@
 target
 .claude/
 tools/avr8js-oracle/node_modules
+appscreenshots/

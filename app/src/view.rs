@@ -104,6 +104,64 @@ impl View {
     }
 }
 
+/// Auto-fit bookkeeping: when the canvas view should be refitted to the content.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AutoFit {
+    /// The user panned or zoomed since the last fit; do not refit on resize.
+    pub user_moved: bool,
+    key: Option<String>,
+    size: Option<Pt>,
+}
+
+impl AutoFit {
+    /// Smallest viewport side (px) worth fitting into.
+    pub const MIN_SIDE: f32 = 50.0;
+
+    /// Forget the last fit and the manual-move flag (Fit button, project load, demo).
+    pub fn reset(&mut self) {
+        *self = AutoFit::default();
+    }
+
+    /// Pan or zoom input happened.
+    pub fn mark_moved(&mut self) {
+        self.user_moved = true;
+    }
+
+    /// Whether to fit now for content `key` (board name) and viewport `size`.
+    pub fn needs_fit(&self, key: &str, size: Pt) -> bool {
+        if !(size.0.is_finite() && size.1.is_finite())
+            || size.0 <= Self::MIN_SIDE
+            || size.1 <= Self::MIN_SIDE
+        {
+            return false;
+        }
+        if self.key.as_deref() != Some(key) || self.size.is_none() {
+            return true;
+        }
+        let moved_size = self
+            .size
+            .is_some_and(|s| (s.0 - size.0).abs() > 1.0 || (s.1 - size.1).abs() > 1.0);
+        moved_size && !self.user_moved
+    }
+
+    /// Record that a fit was done.
+    pub fn mark_fitted(&mut self, key: &str, size: Pt) {
+        self.key = Some(key.to_string());
+        self.size = Some(size);
+        self.user_moved = false;
+    }
+}
+
+/// Margin in px for a ~5% border around the content.
+pub fn fit_margin(size: Pt) -> f32 {
+    let m = size.0.min(size.1) * 0.05;
+    if m.is_finite() {
+        m.max(0.0)
+    } else {
+        16.0
+    }
+}
+
 // ---------------------------------------------------------------- header pins
 
 /// Position of `header.pins[i]` in screen-style mm (Y down), per docs/board-format.md.
@@ -302,6 +360,44 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn autofit_sequence() {
+        let mut a = AutoFit::default();
+        assert!(!a.needs_fit("uno", (0.0, 0.0)));
+        assert!(!a.needs_fit("uno", (f32::NAN, 500.0)));
+        assert!(a.needs_fit("uno", (800.0, 600.0)));
+        a.mark_fitted("uno", (800.0, 600.0));
+        assert!(!a.needs_fit("uno", (800.0, 600.0)));
+        assert!(a.needs_fit("uno", (1000.0, 700.0)), "resize refits");
+        assert!(a.needs_fit("mega", (800.0, 600.0)), "board switch refits");
+        a.mark_moved();
+        assert!(!a.needs_fit("uno", (1000.0, 700.0)), "user moved: no refit");
+        assert!(
+            a.needs_fit("mega", (800.0, 600.0)),
+            "board switch overrides"
+        );
+        a.mark_fitted("uno", (800.0, 600.0));
+        assert!(!a.user_moved);
+        a.mark_moved();
+        a.reset();
+        assert!(a.needs_fit("uno", (800.0, 600.0)));
+        assert!(!a.user_moved);
+    }
+
+    #[test]
+    fn fit_zero_viewport_is_safe() {
+        let mut v = View::default();
+        let before = v;
+        v.fit((0.0, 0.0, 100.0, 50.0), (0.0, 0.0), fit_margin((0.0, 0.0)));
+        assert_eq!(v, before);
+        v.fit(
+            (0.0, 0.0, 100.0, 50.0),
+            (1000.0, 500.0),
+            fit_margin((1000.0, 500.0)),
+        );
+        assert!(v.scale > 5.0 && v.scale <= MAX_SCALE);
     }
 
     fn close(a: f64, b: f64) -> bool {

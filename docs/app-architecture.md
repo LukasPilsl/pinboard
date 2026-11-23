@@ -60,8 +60,9 @@ live in `CanvasState` and never touch it. An empty project sends a circuit with 
 `sync_buttons(ed.pressed)` sends `SetButton` on change; `pressed` clears on mouse-up, when the pointer
 leaves the canvas, and whenever the snapshot is not running (Stop), which releases the button.
 The canvas matches `Snapshot.leds[i].id` to part ids: halo + core scaled by brightness (> 0.02), outline always,
-"overcurrent" text when a circuit warning contains the part id. Header pins D0..: dot filled = driven output,
-ring = input, bright = high, dim = low (zoom >= 14 px pitch; pin index from `board.pins[].digital`).
+no per-part overcurrent label (warnings name MCU pins, not parts; the status bar shows "overcurrent: D13").
+Header pins D0..: dot filled = driven output, ring = input, bright = high, dim = low (zoom >= 14 px pitch; pin index
+from `board.pins[].digital`). A pin named in `circuit_warnings` is drawn red and 1.4x larger.
 `quickstart.rs`: `examples(data, board)`, `place_blink_demo` (D13 to a10, LED b10/b11, 220 ohm c11..c15, a15 to GND).
 `settings.rs`: `{project_path, hex_path}` in `<config>/pinboard/settings.json` (`PINBOARD_CONFIG_DIR`, else
 APPDATA, `~/Library/Application Support`, XDG/`~/.config`); atomic write; corrupt or missing = defaults; write
@@ -144,3 +145,7 @@ MIT, Apache-2.0, Zlib, BSD-2/3, ISC, Unicode-3.0, BSL-1.0, CC0, Unlicense, 0BSD;
 by egui `default_fonts` are OFL-1.1 and Ubuntu Font Licence 1.0 (redistributable). Re-run
 `cargo metadata` and check licenses whenever a crate is added; avoid GPL-incompatible ones
 (for example GPL-2.0-only).
+
+## Canvas auto-fit and empty hex path
+
+`view::AutoFit` refits the canvas (5% margin) on first frame, board switch, project load, Blink demo, Fit, and viewport resize, unless the user panned/zoomed since the last fit. `toolbar::read_hex("")` returns `HexError::EmptyPath`, which `load` treats as a no-op with a neutral status hint (never `load_error`). The flash usage bar is a painter-drawn rect bar (no ProgressBar).

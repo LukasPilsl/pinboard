@@ -38,6 +38,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
             ui.separator();
             ui.colored_label(egui::Color32::LIGHT_RED, e);
         }
+        if let Some(h) = &cx.state.status_hint {
+            ui.separator();
+            ui.weak(h);
+        }
         if let Some(w) = &cx.state.load_warning {
             ui.separator();
             ui.colored_label(egui::Color32::from_rgb(255, 165, 0), w);

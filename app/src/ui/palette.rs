@@ -421,6 +421,7 @@ pub fn open_project(st: &mut AppState, path: &Path) -> Result<(), String> {
         st.hex_path = p.hex_path.clone();
     }
     st.project = p;
+    st.canvas.autofit.reset();
     st.editor.history.clear();
     st.editor.selection = Selection::None;
     st.editor.wire_start = None;

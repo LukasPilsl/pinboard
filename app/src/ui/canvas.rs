@@ -19,8 +19,8 @@ use pinboard_core::circuit::netlist::Node;
 #[derive(Debug, Clone, Default)]
 pub struct CanvasState {
     pub view: View,
-    /// Board name the view was last fitted for; refit when it changes.
-    fitted_for: Option<String>,
+    /// Auto-fit bookkeeping (board change, resize, manual pan/zoom).
+    pub autofit: view::AutoFit,
     board: Option<(String, Result<Board, String>)>,
     /// Hole or pin under the pointer, for the future wire tool.
     pub hover_hole: Option<HoleId>,
@@ -161,7 +161,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
             ui.colored_label(ui.visuals().warn_fg_color, m);
         }
         if fit.clicked() {
-            canvas.fitted_for = None;
+            canvas.autofit.reset();
         }
     });
     for w in &ed.warnings {
@@ -171,13 +171,12 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
     let min = rect.min;
-    if canvas.fitted_for.as_deref() != Some(&want) && rect.width() > 50.0 && rect.height() > 50.0 {
-        canvas.view.fit(
-            project.bounds_mm(Some(board)),
-            (rect.width(), rect.height()),
-            16.0,
-        );
-        canvas.fitted_for = Some(want.clone());
+    let size = (rect.width(), rect.height());
+    if canvas.autofit.needs_fit(&want, size) {
+        canvas
+            .view
+            .fit(project.bounds_mm(Some(board)), size, view::fit_margin(size));
+        canvas.autofit.mark_fitted(&want, size);
     }
 
     // Input: pan and zoom.
@@ -188,12 +187,14 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     {
         let d = resp.drag_delta();
         canvas.view.pan(d.x, d.y);
+        canvas.autofit.mark_moved();
     }
     if let Some(p) = resp.hover_pos() {
         let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
         let f = (scroll * 0.0025).exp() * pinch;
         if f != 1.0 {
             canvas.view.zoom_at(f, (p.x - min.x, p.y - min.y));
+            canvas.autofit.mark_moved();
         }
     }
 
@@ -361,6 +362,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     }
     // Pointer left the canvas while holding a button: release it.
     if local.is_none() {
+        ed.pressed = None;
+    }
+    // Window lost focus (alt-tab, minimize): no mouse-up will arrive, so release.
+    if !ctx.input(|i| i.focused) {
         ed.pressed = None;
     }
 
@@ -612,15 +617,6 @@ fn draw_parts(
                 painter.circle_stroke(c, rad, Stroke::new(1.0, Color32::from_gray(40)));
             }
         }
-        if snap.circuit_warnings.iter().any(|w| w.contains(&p.id)) {
-            painter.text(
-                map((g.center.0, g.center.1 - g.half.1)) - Vec2::new(0.0, 4.0),
-                Align2::CENTER_BOTTOM,
-                "overcurrent",
-                FontId::proportional(11.0),
-                Color32::from_rgb(255, 170, 0),
-            );
-        }
         if ed.selection == Selection::Part(p.id.clone()) {
             let r = Rect::from_two_pos(
                 map((g.center.0 - g.half.0, g.center.1 - g.half.1)),
@@ -702,8 +698,9 @@ fn draw_board(
                     .iter()
                     .find(|b| b.name == q.name)
                     .and_then(|b| snap.pins.get(b.digital as usize));
+                let over = snap.circuit_warnings.contains(&q.name);
                 if let Some(st) = st {
-                    pin_dot(p, c, half * 0.3, st);
+                    pin_dot(p, c, half * 0.3, st, over);
                 }
             }
             if pitch >= 26.0 {
@@ -726,12 +723,19 @@ fn draw_board(
 }
 
 /// Level dot: filled = driven output (bright high / dim low), ring = input.
-fn pin_dot(p: &egui::Painter, c: Pos2, r: f32, st: &crate::emulator::PinState) {
+/// `over`: pin named in an overcurrent warning, drawn red and larger.
+fn pin_dot(p: &egui::Painter, c: Pos2, r: f32, st: &crate::emulator::PinState, over: bool) {
     let (hi, lo) = (
         Color32::from_rgb(90, 255, 90),
         Color32::from_rgb(25, 80, 25),
     );
-    let col = if st.level { hi } else { lo };
+    let (col, r) = if over {
+        (Color32::from_rgb(255, 40, 40), r * 1.4)
+    } else if st.level {
+        (hi, r)
+    } else {
+        (lo, r)
+    };
     if st.driven.is_some() {
         p.circle_filled(c, r, col);
     } else {

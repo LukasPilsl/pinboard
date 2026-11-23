@@ -123,21 +123,12 @@ fn show_view(ui: &mut egui::Ui, view: &ProgramView) {
         });
 
     if let (Some(flash), Some(pct)) = (info.flash_bytes, info.flash_used_pct) {
-        let color = if info.size > flash {
-            Color32::LIGHT_RED
-        } else if pct > 90.0 {
-            ORANGE
-        } else {
-            Color32::from_rgb(90, 160, 90)
-        };
-        let frac = (pct / 100.0).clamp(0.0, 1.0) as f32;
-        ui.add(
-            egui::ProgressBar::new(frac)
-                .text(format!(
-                    "{} / {} bytes of flash ({pct:.1}%)",
-                    info.size, flash
-                ))
-                .fill(color),
+        let color = usage_color(pct);
+        usage_bar(
+            ui,
+            pct,
+            color,
+            &format!("{} / {} bytes of flash ({pct:.1}%)", info.size, flash),
         );
     }
 
@@ -256,4 +247,91 @@ fn browse_list(hex_path: &str) -> Vec<(String, String)> {
             (n, full)
         })
         .collect()
+}
+
+/// Green below 80 %, orange 80-95 %, red above 95 %.
+fn usage_color(pct: f64) -> Color32 {
+    if pct > 95.0 {
+        Color32::from_rgb(220, 70, 70)
+    } else if pct >= 80.0 {
+        ORANGE
+    } else {
+        Color32::from_rgb(90, 160, 90)
+    }
+}
+
+/// Thin plain bar: background rect, filled rect, centred label. No handle, no rounding.
+fn usage_bar(ui: &mut egui::Ui, pct: f64, color: Color32, label: &str) {
+    let size = egui::vec2(ui.available_width(), 16.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
+    let frac = (pct / 100.0).clamp(0.0, 1.0) as f32;
+    let mut fill = rect;
+    fill.set_width(rect.width() * frac);
+    p.rect_filled(fill, 0.0, color);
+    p.text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(12.0),
+        label_color_on(color),
+    );
+}
+
+/// Black or white, whichever has the higher WCAG contrast against `fill`.
+fn label_color_on(fill: Color32) -> Color32 {
+    fn lin(c: u8) -> f64 {
+        let c = f64::from(c) / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+    let l = 0.2126 * lin(fill.r()) + 0.7152 * lin(fill.g()) + 0.0722 * lin(fill.b());
+    let on_black = (l + 0.05) / 0.05;
+    let on_white = 1.05 / (l + 0.05);
+    if on_black >= on_white {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    #[test]
+    fn usage_colors() {
+        assert_eq!(usage_color(0.9), Color32::from_rgb(90, 160, 90));
+        assert_eq!(usage_color(80.0), ORANGE);
+        assert_eq!(usage_color(95.0), ORANGE);
+        assert_eq!(usage_color(95.1), Color32::from_rgb(220, 70, 70));
+    }
+
+    #[test]
+    fn usage_label_is_readable_on_every_fill() {
+        for pct in [0.0, 50.0, 80.0, 95.0, 100.0] {
+            let fill = usage_color(pct);
+            let text = label_color_on(fill);
+            assert!(text == Color32::BLACK || text == Color32::WHITE);
+            // Both fills and the label must reach at least 4.5:1 (WCAG AA for small text).
+            let lum = |c: Color32| {
+                let f = |v: u8| {
+                    let v = f64::from(v) / 255.0;
+                    if v <= 0.03928 {
+                        v / 12.92
+                    } else {
+                        ((v + 0.055) / 1.055).powf(2.4)
+                    }
+                };
+                0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+            };
+            let (a, b) = (lum(fill), lum(text));
+            let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(ratio >= 4.5, "pct {pct}: contrast {ratio:.2}");
+        }
+    }
 }

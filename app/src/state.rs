@@ -37,6 +37,8 @@ pub struct AppState {
     /// Last hex-file read error, shown in the status bar; cleared on a successful load.
     #[serde(skip)]
     pub load_error: Option<String>,
+    /// Neutral (non-error) status bar hint.
+    pub status_hint: Option<String>,
     /// Compatibility warning for the last load (e.g. program too big for the board). Loads
     /// still go ahead; the status bar shows this in orange.
     #[serde(skip)]
@@ -108,6 +110,7 @@ impl Default for AppState {
             canvas: CanvasState::default(),
             editor: Editor::default(),
             load_error: None,
+            status_hint: None,
             load_warning: None,
             recent_files: Vec::new(),
             program: None,

@@ -6,21 +6,62 @@ use crate::quickstart;
 use crate::state::{board_toml, push_recent, BOARDS, MAX_SPEED, MIN_SPEED};
 use pinboard_core::board::Board;
 
-/// Read a hex file, returning a `hex: <path>: <reason>` message on failure.
-pub fn read_hex(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|e| format!("hex: {path}: {e}"))
+/// Why a hex file could not be read.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HexError {
+    /// Empty or whitespace-only path: nothing to do, not an error for the user.
+    EmptyPath,
+    /// `hex: <path>: <reason>`.
+    Io(String),
+}
+
+/// Read a hex file; an empty path gives `HexError::EmptyPath`.
+pub fn read_hex(path: &str) -> Result<String, HexError> {
+    if path.trim().is_empty() {
+        return Err(HexError::EmptyPath);
+    }
+    std::fs::read_to_string(path).map_err(|e| HexError::Io(format!("hex: {path}: {e}")))
+}
+
+pub const NO_HEX_HINT: &str = "no hex loaded: pick an example or enter a path";
+
+/// What `load` does with the result of reading the hex path.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LoadPlan {
+    /// Nothing to load: show this hint, clear any error.
+    NoOp(&'static str),
+    /// Read succeeded: send this program.
+    Load(String),
+    /// Read failed: show this error, keep the current session.
+    Error(String),
+}
+
+/// Pure decision behind `load`, so it can be tested without an egui context.
+pub fn plan_load(read: Result<String, HexError>) -> LoadPlan {
+    match read {
+        Ok(hex) => LoadPlan::Load(hex),
+        Err(HexError::EmptyPath) => LoadPlan::NoOp(NO_HEX_HINT),
+        Err(HexError::Io(msg)) => LoadPlan::Error(msg),
+    }
 }
 
 /// Load the current board + hex into the emulator (paused).
 pub fn load(cx: &mut UiCtx) {
-    let hex = match read_hex(&cx.state.hex_path) {
-        Ok(h) => {
+    let hex = match plan_load(read_hex(&cx.state.hex_path)) {
+        LoadPlan::Load(h) => {
             cx.state.load_error = None;
+            cx.state.status_hint = None;
             h
         }
-        Err(msg) => {
+        LoadPlan::NoOp(hint) => {
+            cx.state.load_error = None;
+            cx.state.status_hint = Some(hint.into());
+            return;
+        }
+        LoadPlan::Error(msg) => {
             // Keep the current session; do not load an empty program over it.
             cx.state.load_error = Some(msg);
+            cx.state.status_hint = None;
             return;
         }
     };
@@ -66,6 +107,9 @@ fn blink_demo(cx: &mut UiCtx) {
             return;
         }
         st.editor.history.record(&before);
+        st.canvas.autofit.reset();
+    } else {
+        st.editor.message = Some("blink demo: canvas not empty, wiring left unchanged".into());
     }
     st.hex_path = quickstart::blink_hex(cx.data_dir, &st.board)
         .to_string_lossy()
@@ -155,14 +199,42 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
 
 #[cfg(test)]
 mod tests {
-    use super::read_hex;
+    use super::{plan_load, read_hex, HexError, LoadPlan, NO_HEX_HINT};
+
+    #[test]
+    fn plan_load_empty_and_whitespace_paths_are_noop_hints() {
+        for path in ["", "   ", "\t\n"] {
+            assert_eq!(
+                plan_load(read_hex(path)),
+                LoadPlan::NoOp(NO_HEX_HINT),
+                "path {path:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn plan_load_missing_file_is_error_not_load() {
+        let plan = plan_load(read_hex("/nonexistent/pinboard/missing.hex"));
+        assert!(
+            matches!(plan, LoadPlan::Error(ref m) if m.starts_with("hex: ")),
+            "{plan:?}"
+        );
+    }
 
     #[test]
     fn read_hex_missing_file_reports_path() {
         let path = "/nonexistent/pinboard/missing.hex";
-        let err = read_hex(path).unwrap_err();
+        let Err(HexError::Io(err)) = read_hex(path) else {
+            panic!("expected Io error");
+        };
         assert!(err.starts_with("hex: "), "bad prefix: {err}");
         assert!(err.contains(path), "missing path: {err}");
+    }
+
+    #[test]
+    fn read_hex_empty_path_is_distinct() {
+        assert_eq!(read_hex(""), Err(HexError::EmptyPath));
+        assert_eq!(read_hex("  \t"), Err(HexError::EmptyPath));
     }
 
     #[test]

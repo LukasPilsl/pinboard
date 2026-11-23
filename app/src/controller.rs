@@ -158,6 +158,42 @@ mod tests {
         assert!(s.leds.is_empty(), "LED did not vanish");
     }
 
+    /// The Blink demo, placed on `board`, must light and darken its LED through the emulator.
+    fn demo_on(board: &str) {
+        let l = lib();
+        let b = Board::load(board_toml(&root(), board)).unwrap();
+        let mut p = Project::default_for(board, &b);
+        place_blink_demo(&mut p, &l).unwrap();
+        let mut c = Controller::new();
+        assert!(c.sync_circuit(&p, &l));
+        assert!(c.build_error.is_none(), "{board}: {:?}", c.build_error);
+        let hex = std::fs::read_to_string(blink_hex(&root(), board)).unwrap();
+        c.emu.send(Command::Load {
+            board_toml: board_toml(&root(), board),
+            hex,
+        });
+        c.emu.send(Command::SetSpeed(0.1));
+        c.emu.send(Command::Run);
+        let (mut max, mut min) = (0.0f32, 1.0f32);
+        let end = Instant::now() + Duration::from_secs(5);
+        while !(max > 0.5 && min < 0.05) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(3));
+            if let Some(b) = c.emu.snapshot().leds.first().map(|l| l.brightness) {
+                max = max.max(b);
+                min = min.min(b);
+            }
+        }
+        let s = c.emu.snapshot();
+        assert!(s.circuit_error.is_none(), "{board}: {:?}", s.circuit_error);
+        assert!(max > 0.5 && min < 0.05, "{board}: max {max} min {min}");
+    }
+
+    #[test]
+    fn blink_demo_runs_on_uno_and_mega() {
+        demo_on("uno");
+        demo_on("mega2560");
+    }
+
     #[test]
     fn revision_bumps_on_mutations_not_on_idle() {
         use crate::project::History;

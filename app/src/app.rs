@@ -55,7 +55,10 @@ impl App {
                 }
             }
         }
-        if let Some(h) = saved.hex_path.filter(|h| std::path::Path::new(h).is_file()) {
+        if let Some(h) = saved
+            .hex_path
+            .filter(|h| !h.trim().is_empty() && std::path::Path::new(h).is_file())
+        {
             cx.state.hex_path = h;
             ui::toolbar::load(&mut cx);
         }
@@ -68,7 +71,12 @@ impl App {
                 .last_project
                 .clone()
                 .or(self.saved.project_path.clone()),
-            hex_path: self.state.last_hex.clone().or(self.saved.hex_path.clone()),
+            hex_path: self
+                .state
+                .last_hex
+                .clone()
+                .or(self.saved.hex_path.clone())
+                .filter(|h| !h.trim().is_empty()),
         };
         if cur == self.saved {
             return;
