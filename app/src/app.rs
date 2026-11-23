@@ -2,8 +2,10 @@
 use crate::controller::Controller;
 use crate::emulator::Snapshot;
 use crate::settings::{self, Settings};
-use crate::state::{data_dir, AppState};
+use crate::state::{data_dir, AppState, Mode};
 use crate::ui::serial::SerialLog;
+use crate::ui::shell::{self, ShellLayout};
+use crate::ui::theme::{self, Tokens};
 use crate::ui::{self, UiCtx};
 use std::path::PathBuf;
 
@@ -17,6 +19,9 @@ pub struct App {
     /// What the settings file currently holds (or was last attempted to hold).
     saved: Settings,
     started: bool,
+    dragging: bool,
+    /// Theme last pushed to egui (re-applied only when the choice changes).
+    applied_theme: Option<crate::state::ThemeChoice>,
 }
 
 impl App {
@@ -26,8 +31,26 @@ impl App {
             .as_deref()
             .map(settings::load)
             .unwrap_or_default();
+        Self::from_settings(settings_path, saved)
+    }
+
+    /// Default settings, no settings file, no autoload: independent of the machine state.
+    #[cfg(test)]
+    fn for_test() -> Self {
+        let mut app = Self::from_settings(None, Settings::default());
+        app.started = true; // skips the first-frame autoload
+        app
+    }
+
+    fn from_settings(settings_path: Option<PathBuf>, saved: Settings) -> Self {
+        let state = AppState {
+            mode: saved.mode,
+            theme: saved.theme,
+            panels: saved.panels.clone().sanitized(),
+            ..AppState::default()
+        };
         App {
-            state: AppState::default(),
+            state,
             ctl: Controller::new(),
             snap: Snapshot::default(),
             data_dir: data_dir(),
@@ -35,6 +58,8 @@ impl App {
             settings_path,
             saved,
             started: false,
+            dragging: false,
+            applied_theme: None,
         }
     }
 
@@ -77,8 +102,15 @@ impl App {
                 .clone()
                 .or(self.saved.hex_path.clone())
                 .filter(|h| !h.trim().is_empty()),
+            mode: self.state.mode,
+            theme: self.state.theme,
+            panels: self.state.panels.clone(),
         };
         if cur == self.saved {
+            return;
+        }
+        // Do not rewrite the file on every frame of a panel drag.
+        if self.dragging {
             return;
         }
         if let Some(p) = &self.settings_path {
@@ -90,6 +122,33 @@ impl App {
     }
 }
 
+impl App {
+    /// Build mode: palette (with the properties of the selection), canvas, serial drawer.
+    fn build_body(ctx: &egui::Context, cx: &mut UiCtx, layout: &ShellLayout, t: &Tokens) {
+        if layout.drawer_visible {
+            let r = egui::TopBottomPanel::bottom("serial")
+                .resizable(true)
+                .default_height(layout.drawer_height)
+                .height_range(crate::state::DRAWER_MIN_H..=crate::state::DRAWER_MAX_H)
+                .frame(theme::panel_frame(t))
+                .show(ctx, |ui| ui::panels::serial_placeholder(ui, cx));
+            cx.state.panels.build_drawer_height = r.response.rect.height();
+        }
+        if layout.side_visible {
+            let r = egui::SidePanel::left("palette")
+                .resizable(true)
+                .default_width(layout.side_width)
+                .width_range(crate::state::PANEL_MIN_W..=crate::state::PANEL_MAX_W)
+                .frame(theme::panel_frame(t))
+                .show(ctx, |ui| ui::panels::palette_placeholder(ui, cx));
+            cx.state.panels.palette_width = r.response.rect.width();
+        }
+        egui::CentralPanel::default()
+            .frame(theme::central_frame(t).inner_margin(egui::Margin::same(0.0)))
+            .show(ctx, |ui| ui::canvas::show(ui, cx));
+    }
+}
+
 impl Default for App {
     fn default() -> Self {
         Self::new()
@@ -98,6 +157,13 @@ impl Default for App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.frame(ctx);
+    }
+}
+
+impl App {
+    /// One UI frame (separate from `eframe::App::update` so tests can run it headless).
+    fn frame(&mut self, ctx: &egui::Context) {
         if !self.started {
             self.started = true;
             self.autoload();
@@ -109,6 +175,19 @@ impl eframe::App for App {
             // Stop (or never started): no button stays held.
             self.state.editor.pressed = None;
         }
+        if self.applied_theme != Some(self.state.theme) {
+            theme::apply(ctx, &Tokens::for_choice(self.state.theme));
+            self.applied_theme = Some(self.state.theme);
+        }
+        if let Some(m) = shell::mode_shortcut(ctx) {
+            self.state.set_mode(m);
+        }
+        let t = theme::tokens(ctx);
+        let layout = ShellLayout::for_mode(
+            self.state.mode,
+            &self.state.panels,
+            ctx.screen_rect().size(),
+        );
         let mut cx = UiCtx {
             state: &mut self.state,
             emu: &self.ctl.emu,
@@ -116,19 +195,23 @@ impl eframe::App for App {
             data_dir: &self.data_dir,
             serial_log: &mut self.serial_log,
         };
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| ui::toolbar::show(ui, &mut cx));
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| ui::status::show(ui, &mut cx));
-        egui::TopBottomPanel::bottom("serial")
-            .resizable(true)
-            .default_height(120.0)
-            .show(ctx, |ui| ui::panels::serial_placeholder(ui, &mut cx));
-        egui::SidePanel::left("palette")
-            .resizable(true)
-            .show(ctx, |ui| ui::panels::palette_placeholder(ui, &mut cx));
-        egui::SidePanel::right("code")
-            .resizable(true)
-            .show(ctx, |ui| ui::panels::code_placeholder(ui, &mut cx));
-        egui::CentralPanel::default().show(ctx, |ui| ui::canvas::show(ui, &mut cx));
+        let mode = cx.state.mode;
+        egui::TopBottomPanel::top("toolbar")
+            .exact_height(theme::TOOLBAR_H)
+            .frame(theme::panel_frame(&t))
+            .show(ctx, |ui| match mode {
+                Mode::Build => ui::toolbar::show(ui, &mut cx),
+                Mode::Program => ui::program::toolbar::show(ui, &mut cx),
+            });
+        egui::TopBottomPanel::bottom("status")
+            .exact_height(theme::STATUS_H)
+            .frame(theme::panel_frame(&t))
+            .show(ctx, |ui| ui::status::show(ui, &mut cx));
+        match mode {
+            Mode::Build => Self::build_body(ctx, &mut cx, &layout, &t),
+            Mode::Program => ui::program::show_body(ctx, &mut cx, &layout),
+        }
+        shell::show_toast(ctx, cx.state);
         // Push project changes and held buttons to the emulator (cheap when unchanged).
         if let Some(lib) = self.state.editor.library.as_ref() {
             self.ctl.sync_circuit(&self.state.project, lib);
@@ -137,10 +220,42 @@ impl eframe::App for App {
             self.state.build_error = self.ctl.build_error.clone();
         }
         self.ctl.sync_buttons(self.state.editor.pressed.as_deref());
+        self.dragging = ctx.input(|i| i.pointer.any_down());
         self.persist_settings();
         // Poll the snapshot at ~30 Hz while running; idle repaints only on input.
         if self.snap.running {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::ThemeChoice;
+
+    #[test]
+    fn shell_renders_headless_in_both_modes_and_themes() {
+        let ctx = egui::Context::default();
+        let mut app = App::for_test();
+        for (w, h) in [(1280.0, 800.0), (700.0, 380.0), (0.0, 0.0)] {
+            for mode in Mode::ALL {
+                for theme in [ThemeChoice::Dark, ThemeChoice::Light] {
+                    app.state.set_mode(mode);
+                    app.state.theme = theme;
+                    app.state.panels.build_drawer_open = true;
+                    for _ in 0..2 {
+                        let raw = egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(w, h),
+                            )),
+                            ..Default::default()
+                        };
+                        let _ = ctx.run(raw, |ctx| app.frame(ctx));
+                    }
+                }
+            }
         }
     }
 }

@@ -1,4 +1,5 @@
 //! Tiny settings file remembering the last project and hex path. No dependency beyond serde.
+use crate::state::{Mode, PanelPrefs, ThemeChoice};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -7,6 +8,10 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     pub project_path: Option<String>,
     pub hex_path: Option<String>,
+    /// Last mode, theme and panel sizes (additive fields; older files lack them).
+    pub mode: Mode,
+    pub theme: ThemeChoice,
+    pub panels: PanelPrefs,
 }
 
 /// `<config dir>/pinboard/settings.json`: `PINBOARD_CONFIG_DIR`, else `%APPDATA%`,
@@ -70,10 +75,24 @@ mod tests {
         let s = Settings {
             project_path: Some("a.json".into()),
             hex_path: Some("b.hex".into()),
+            mode: Mode::Program,
+            theme: ThemeChoice::Light,
+            panels: PanelPrefs {
+                palette_width: 300.0,
+                build_drawer_open: true,
+                ..PanelPrefs::default()
+            },
         };
         save(&p, &s).unwrap();
         assert_eq!(load(&p), s);
         assert!(!p.with_file_name("settings.json.tmp").exists());
+        // Old file without the new fields still loads; an unknown mode is ignored as corrupt.
+        std::fs::write(&p, r#"{"project_path":"x.json"}"#).unwrap();
+        let old = load(&p);
+        assert_eq!(old.project_path.as_deref(), Some("x.json"));
+        assert_eq!(old.mode, Mode::Build);
+        std::fs::write(&p, r#"{"mode":"Weird"}"#).unwrap();
+        assert_eq!(load(&p), Settings::default());
         std::fs::write(&p, "{ not json").unwrap();
         assert_eq!(load(&p), Settings::default());
         std::fs::write(&p, "[1,2]").unwrap();

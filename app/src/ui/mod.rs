@@ -3,10 +3,14 @@
 pub mod board_art;
 pub mod canvas;
 pub mod code;
+pub mod icons;
 pub mod palette;
 pub mod panels;
+pub mod program;
 pub mod serial;
+pub mod shell;
 pub mod status;
+pub mod theme;
 pub mod toolbar;
 
 use crate::emulator::{EmulatorHandle, Snapshot};

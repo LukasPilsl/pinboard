@@ -121,17 +121,9 @@ fn blink_demo(cx: &mut UiCtx) {
 }
 
 pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
-    ui.horizontal(|ui| {
-        ui.menu_button("File", |ui| {
-            if ui.button("Save project...").clicked() {
-                cx.state.editor.open_dialog(true);
-                ui.close_menu();
-            }
-            if ui.button("Open project...").clicked() {
-                cx.state.editor.open_dialog(false);
-                ui.close_menu();
-            }
-        });
+    ui.horizontal_centered(|ui| {
+        super::shell::brand_and_mode(ui, &mut cx.state.mode);
+        ui.add_space(8.0);
         let label = BOARDS
             .iter()
             .find(|b| b.0 == cx.state.board)
@@ -146,31 +138,6 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
                         .changed();
                 }
             });
-        ui.menu_button("Examples", |ui| {
-            let list = quickstart::examples(cx.data_dir, &cx.state.board);
-            if list.is_empty() {
-                ui.weak("no firmware/out/*.hex for this board");
-            }
-            for (label, path) in list {
-                if ui.button(label).clicked() {
-                    cx.state.hex_path = path.to_string_lossy().into_owned();
-                    load(cx);
-                    ui.close_menu();
-                }
-            }
-        });
-        if ui
-            .button("Blink demo")
-            .on_hover_text("LED + 220 ohm on D13 (if the canvas is empty), load blink, run")
-            .clicked()
-        {
-            blink_demo(cx);
-        }
-        ui.label("Hex:");
-        ui.add(egui::TextEdit::singleline(&mut cx.state.hex_path).desired_width(240.0));
-        if ui.button("Load").clicked() || changed {
-            load(cx);
-        }
         ui.separator();
         let loaded = cx.snap.loaded;
         if cx.snap.running {
@@ -184,8 +151,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
             cx.serial_log.clear();
             cx.emu.send(Command::Reset);
         }
-        ui.separator();
-        ui.label("Speed:");
+        ui.label("Speed");
         let r = ui.add(
             egui::Slider::new(&mut cx.state.speed, MIN_SPEED..=MAX_SPEED)
                 .logarithmic(true)
@@ -194,6 +160,47 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
         if r.changed() {
             cx.emu.send(Command::SetSpeed(cx.state.speed));
         }
+        ui.separator();
+        ui.menu_button("Examples", |ui| {
+            let list = quickstart::examples(cx.data_dir, &cx.state.board);
+            if list.is_empty() {
+                ui.weak("no firmware/out/*.hex for this board");
+            }
+            for (label, path) in list {
+                if ui.button(label).clicked() {
+                    cx.state.hex_path = path.to_string_lossy().into_owned();
+                    load(cx);
+                    ui.close_menu();
+                }
+            }
+        });
+        if super::theme::primary_button(ui, "Blink demo")
+            .on_hover_text("LED + 220 ohm on D13 (if the canvas is empty), load blink, run")
+            .clicked()
+        {
+            blink_demo(cx);
+        }
+        ui.menu_button("File", |ui| {
+            if ui.button("Save project...").clicked() {
+                cx.state.editor.open_dialog(true);
+                ui.close_menu();
+            }
+            if ui.button("Open project...").clicked() {
+                cx.state.editor.open_dialog(false);
+                ui.close_menu();
+            }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            super::shell::theme_toggle(ui, &mut cx.state.theme);
+            if ui.button("Load").clicked() || changed {
+                load(cx);
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut cx.state.hex_path)
+                    .hint_text("hex path")
+                    .desired_width(150.0),
+            );
+        });
     });
 }
 

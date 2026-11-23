@@ -16,9 +16,124 @@ pub const MIN_SPEED: f32 = 0.1;
 /// Speeds at or above this run as fast as possible.
 pub const MAX_SPEED: f32 = 100.0;
 
+/// Top-level mode: the circuit canvas or the Arduino IDE style programming environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Mode {
+    #[default]
+    Build,
+    Program,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 2] = [Mode::Build, Mode::Program];
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::Build => "Build",
+            Mode::Program => "Program",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ThemeChoice {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl ThemeChoice {
+    pub fn toggled(self) -> Self {
+        match self {
+            ThemeChoice::Dark => ThemeChoice::Light,
+            ThemeChoice::Light => ThemeChoice::Dark,
+        }
+    }
+}
+
+pub const PANEL_MIN_W: f32 = 180.0;
+pub const PANEL_MAX_W: f32 = 520.0;
+pub const DRAWER_MIN_H: f32 = 90.0;
+pub const DRAWER_MAX_H: f32 = 700.0;
+
+/// Panel sizes and visibility, remembered across launches.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelPrefs {
+    /// Build mode: component palette width / visibility.
+    pub palette_width: f32,
+    pub palette_open: bool,
+    /// Program mode: sketch side panel width / visibility.
+    pub side_width: f32,
+    pub side_open: bool,
+    /// Bottom drawers (Build: serial monitor; Program: Output/Problems/Serial tabs).
+    pub build_drawer_height: f32,
+    pub build_drawer_open: bool,
+    pub program_drawer_height: f32,
+    pub program_drawer_open: bool,
+}
+
+impl Default for PanelPrefs {
+    fn default() -> Self {
+        PanelPrefs {
+            palette_width: 260.0,
+            palette_open: true,
+            side_width: 240.0,
+            side_open: true,
+            build_drawer_height: 160.0,
+            build_drawer_open: false,
+            program_drawer_height: 200.0,
+            program_drawer_open: true,
+        }
+    }
+}
+
+impl PanelPrefs {
+    /// Replace NaN/out-of-range sizes (hand-edited or corrupt settings) with sane ones.
+    pub fn sanitized(mut self) -> Self {
+        let fix = |v: f32, lo: f32, hi: f32, d: f32| {
+            if v.is_finite() {
+                v.clamp(lo, hi)
+            } else {
+                d
+            }
+        };
+        let d = PanelPrefs::default();
+        self.palette_width = fix(
+            self.palette_width,
+            PANEL_MIN_W,
+            PANEL_MAX_W,
+            d.palette_width,
+        );
+        self.side_width = fix(self.side_width, PANEL_MIN_W, PANEL_MAX_W, d.side_width);
+        self.build_drawer_height = fix(
+            self.build_drawer_height,
+            DRAWER_MIN_H,
+            DRAWER_MAX_H,
+            d.build_drawer_height,
+        );
+        self.program_drawer_height = fix(
+            self.program_drawer_height,
+            DRAWER_MIN_H,
+            DRAWER_MAX_H,
+            d.program_drawer_height,
+        );
+        self
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppState {
+    /// Build or Program; switching never touches the emulator or the canvas.
+    pub mode: Mode,
+    pub theme: ThemeChoice,
+    pub panels: PanelPrefs,
+    /// Program mode UI state (open example, drawer tab); not saved.
+    #[serde(skip)]
+    pub program_ui: crate::ui::program::ProgramUi,
+    /// Transient message (bottom right); not saved.
+    #[serde(skip)]
+    pub toast: Option<crate::ui::shell::Toast>,
     /// Directory name under `boards/`.
     pub board: String,
     pub hex_path: String,
@@ -101,6 +216,11 @@ impl Default for SerialSettings {
 impl Default for AppState {
     fn default() -> Self {
         AppState {
+            mode: Mode::default(),
+            theme: ThemeChoice::default(),
+            panels: PanelPrefs::default(),
+            program_ui: Default::default(),
+            toast: None,
             board: "uno".into(),
             hex_path: String::new(),
             running: false,
@@ -119,6 +239,13 @@ impl Default for AppState {
             last_hex: None,
             settings_error: None,
         }
+    }
+}
+
+impl AppState {
+    /// Switch mode. Pure state change: the emulator thread and canvas state are untouched.
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.mode = mode;
     }
 }
 
@@ -157,6 +284,34 @@ pub fn board_toml(data: &std::path::Path, board: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mode_switch_keeps_running_and_canvas_state() {
+        let mut st = AppState {
+            running: true,
+            speed: 4.0,
+            ..AppState::default()
+        };
+        st.set_mode(Mode::Program);
+        assert_eq!(st.mode, Mode::Program);
+        st.set_mode(Mode::Build);
+        assert_eq!(st.mode, Mode::Build);
+        assert!(st.running && st.speed == 4.0);
+    }
+
+    #[test]
+    fn panel_prefs_sanitized() {
+        let p = PanelPrefs {
+            palette_width: f32::NAN,
+            side_width: 1e9,
+            build_drawer_height: -5.0,
+            ..PanelPrefs::default()
+        }
+        .sanitized();
+        assert_eq!(p.palette_width, PanelPrefs::default().palette_width);
+        assert_eq!(p.side_width, PANEL_MAX_W);
+        assert_eq!(p.build_drawer_height, DRAWER_MIN_H);
+    }
 
     #[test]
     fn recent_files_dedupe_and_cap() {

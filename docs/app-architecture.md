@@ -5,6 +5,9 @@ egui/eframe app, GPL-3.0-only. Run: `cargo run -p pinboard-app` (needs a display
 the repo root. Quick start: toolbar `Blink demo` (places LED + 220 ohm on D13 if the canvas is empty, loads
 blink, runs) or `Examples` (firmware/out/*_<board>.hex). Or type a hex path and press Load.
 
+UI shell (Build | Program modes, theme tokens, layout model): see `docs/ui-design.md`. The old right
+"Program" panel is gone; program info now sits in the Program-mode side panel.
+
 ## Threads
 
 - **UI thread** (eframe): reads state, draws, sends commands. Never blocks on the emulator.
