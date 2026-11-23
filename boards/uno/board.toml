@@ -47,13 +47,17 @@ per_pin_ma = 20.0
 width_mm = 68.58
 height_mm = 53.34
 
-# UNVERIFIED: header positions from Eagle .brd (footprint origins). Names inferred from pin tables.
+# UNVERIFIED: header positions from Eagle .brd (footprint origins).
+# Pin names and order: VERIFIED (two sources: pinout text, Eagle netlist pads). Order is the printed pinout order.
+# Pins are listed in header order (docs/board-format.md). ICSP has no pins listed: it repeats MOSI/MISO/SCK
+# (D11-D13) and +5V/RESET/GND, and a pin name may appear in only one header.
 [[layout.headers]]
 name = "POWER"
 x_mm = 36.83
 y_mm = 2.54
 rows = 1
 cols = 8
+pins = ["NC", "IOREF", "RESET", "3V3", "5V", "GND", "GND", "VIN"]
 
 [[layout.headers]]
 name = "AD"
@@ -61,6 +65,7 @@ x_mm = 57.15
 y_mm = 2.54
 rows = 1
 cols = 6
+pins = ["A0", "A1", "A2", "A3", "A4", "A5"]
 
 [[layout.headers]]
 name = "IOH"
@@ -68,6 +73,7 @@ x_mm = 30.226
 y_mm = 50.8
 rows = 1
 cols = 10
+pins = ["SCL", "SDA", "AREF", "GND", "D13", "D12", "D11", "D10", "D9", "D8"]
 
 [[layout.headers]]
 name = "IOL"
@@ -75,6 +81,7 @@ x_mm = 54.61
 y_mm = 50.8
 rows = 1
 cols = 8
+pins = ["D7", "D6", "D5", "D4", "D3", "D2", "D1", "D0"]
 
 [[layout.headers]]
 name = "ICSP"

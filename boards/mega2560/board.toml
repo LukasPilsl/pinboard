@@ -49,8 +49,12 @@ per_pin_ma = 20.0             # VERIFIED: MEGA-FP legend and 2560 IOL 20 mA
 3v3_ma = 50.0                 # UNVERIFIED: MEGA-FP legend only (one source)
 
 # Outline and header positions come from the Eagle .brd files, carried from extracted-facts.md and not
-# re-read. UNVERIFIED: the outline needs a dimensioned drawing or a measurement, and the header names are
-# inferred from the pin tables. rows x cols follows the footprint names (1x8 = 1 row, 8 columns).
+# re-read. UNVERIFIED: the outline needs a dimensioned drawing or a measurement, and the header positions
+# have one source. Header pin names and order: VERIFIED (pinout text and Eagle netlist agree).
+# rows x cols follows the footprint names (1x8 = 1 row, 8 columns).
+# Pins are listed in header order (docs/board-format.md). For XIO (2 rows), each column is two consecutive
+# entries: the even D (left in the pinout) first. ICSP has no pins listed: it repeats MOSI/MISO/SCK
+# (D50-D52) and +5V/RESET/GND, and a pin name may appear in only one header.
 [layout]
 width_mm = 101.6
 height_mm = 53.34
@@ -61,6 +65,7 @@ x_mm = 36.83
 y_mm = 2.54
 rows = 1
 cols = 8
+pins = ["NC", "IOREF", "RESET", "3V3", "5V", "GND", "GND", "VIN"]
 
 [[layout.headers]]
 name = "ADCL"
@@ -68,6 +73,7 @@ x_mm = 59.69
 y_mm = 2.54
 rows = 1
 cols = 8
+pins = ["A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
 
 [[layout.headers]]
 name = "ADCH"
@@ -75,6 +81,7 @@ x_mm = 82.55
 y_mm = 2.54
 rows = 1
 cols = 8
+pins = ["A8", "A9", "A10", "A11", "A12", "A13", "A14", "A15"]
 
 [[layout.headers]]
 name = "JP6"
@@ -82,6 +89,7 @@ x_mm = 30.226
 y_mm = 50.8
 rows = 1
 cols = 10
+pins = ["SCL", "SDA", "AREF", "GND", "D13", "D12", "D11", "D10", "D9", "D8"]
 
 [[layout.headers]]
 name = "PWML"
@@ -89,6 +97,7 @@ x_mm = 54.61
 y_mm = 50.8
 rows = 1
 cols = 8
+pins = ["D7", "D6", "D5", "D4", "D3", "D2", "D1", "D0"]
 
 [[layout.headers]]
 name = "COMMUNICATION"
@@ -96,6 +105,7 @@ x_mm = 77.47
 y_mm = 50.8
 rows = 1
 cols = 8
+pins = ["D14", "D15", "D16", "D17", "D18", "D19", "D20", "D21"]
 
 [[layout.headers]]
 name = "XIO"
@@ -103,6 +113,26 @@ x_mm = 95.25
 y_mm = 29.21
 rows = 2
 cols = 18
+pins = [
+  "5V", "5V",
+  "D22", "D23",
+  "D24", "D25",
+  "D26", "D27",
+  "D28", "D29",
+  "D30", "D31",
+  "D32", "D33",
+  "D34", "D35",
+  "D36", "D37",
+  "D38", "D39",
+  "D40", "D41",
+  "D42", "D43",
+  "D44", "D45",
+  "D46", "D47",
+  "D48", "D49",
+  "D50", "D51",
+  "D52", "D53",
+  "GND", "GND",
+]
 
 [[layout.headers]]
 name = "ICSP"

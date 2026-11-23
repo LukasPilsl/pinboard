@@ -1,8 +1,13 @@
 //! Board definition: file format, loader and validation.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+
+/// Non-`[[pins]]` names allowed in `layout.headers[].pins`. `D<n>` and `A<n>` must name a `[[pins]]` entry.
+const HEADER_SIGNALS: &[&str] = &[
+    "NC", "GND", "5V", "3V3", "VIN", "IOREF", "RESET", "AREF", "SCL", "SDA",
+];
 
 #[derive(Debug)]
 pub enum BoardError {
@@ -209,6 +214,14 @@ pub enum I2cFunction {
     Scl,
 }
 
+/// `D<n>` or `A<n>` (digits only), the names of `[[pins]]` entries.
+fn is_arduino_pin_name(n: &str) -> bool {
+    let mut chars = n.chars();
+    matches!(chars.next(), Some('D') | Some('A'))
+        && !n[1..].is_empty()
+        && n[1..].chars().all(|c| c.is_ascii_digit())
+}
+
 impl Board {
     pub fn from_toml_str(s: &str) -> Result<Board, BoardError> {
         let b: Board = toml::from_str(s).map_err(BoardError::Parse)?;
@@ -241,6 +254,7 @@ impl Board {
         } else {
             self.validate_pins(&mut errs);
         }
+        self.validate_headers(&mut errs);
         if errs.is_empty() {
             Ok(())
         } else {
@@ -261,6 +275,66 @@ impl Board {
                 PIN_FIELD_PATHS.contains(&field) && self.pins.iter().any(|p| p.name == name)
             }
             None => false,
+        }
+    }
+
+    /// Header `pins` (names in header order, see docs/board-format.md). Checked only for headers that list pins.
+    /// When any header lists pins, every `[[pins]]` name must appear in exactly one header.
+    fn validate_headers(&self, errs: &mut Vec<String>) {
+        let Some(layout) = &self.layout else {
+            return;
+        };
+        let pin_names: HashSet<&str> = self.pins.iter().map(|p| p.name.as_str()).collect();
+        let mut owner: HashMap<&str, &str> = HashMap::new();
+        let mut any_listed = false;
+        for h in &layout.headers {
+            if h.pins.is_empty() {
+                continue;
+            }
+            any_listed = true;
+            match (h.rows, h.cols) {
+                (Some(r), Some(c)) => {
+                    let want = (r as usize).checked_mul(c as usize);
+                    if want != Some(h.pins.len()) {
+                        let shown = want.map_or_else(|| "overflow".to_string(), |w| w.to_string());
+                        errs.push(format!(
+                            "header {} lists {} pins but rows x cols = {}",
+                            h.name,
+                            h.pins.len(),
+                            shown
+                        ));
+                    }
+                }
+                _ => errs.push(format!(
+                    "header {} lists pins but rows and cols are not both set",
+                    h.name
+                )),
+            }
+            for n in &h.pins {
+                if is_arduino_pin_name(n) {
+                    if !pin_names.contains(n.as_str()) {
+                        errs.push(format!("unknown pin name {n} in header {}", h.name));
+                    } else if let Some(prev) = owner.insert(n.as_str(), h.name.as_str()) {
+                        if prev == h.name {
+                            errs.push(format!("duplicate pin name {n} in header {}", h.name));
+                        } else {
+                            errs.push(format!("pin {n} appears in headers {prev} and {}", h.name));
+                        }
+                    }
+                } else if !HEADER_SIGNALS.contains(&n.as_str()) {
+                    errs.push(format!(
+                        "header {} pin name {n} is not an allowed name",
+                        h.name
+                    ));
+                }
+            }
+        }
+        if any_listed {
+            for p in &self.pins {
+                if !owner.contains_key(p.name.as_str()) {
+                    errs.push(format!("pin {} is not listed in any header", p.name));
+                }
+            }
         }
     }
 
