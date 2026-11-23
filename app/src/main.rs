@@ -8,6 +8,7 @@ mod project;
 mod quickstart;
 mod settings;
 mod state;
+mod toolchain;
 mod ui;
 mod view;
 
