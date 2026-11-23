@@ -34,8 +34,10 @@ Not yet wired: circuit/breadboard (`Circuit::update`), button presses, LED brigh
 Published to `Arc<Mutex<Snapshot>>` after every slice and command (latest wins).
 `EmulatorHandle::snapshot()` clones it; fields: `loaded`, `running`, `cycles`, `sim_seconds`,
 `pins` (driven/level for all 70 pins), `toggles` (level changes per pin), `leds` (empty until
-the circuit is wired), `serial_tx` (`(usart, byte)`, handed out exactly once; `App` appends
-them to `serial_log`), `error`, `mcycles_per_s`.
+the circuit is wired), `serial_tx` (`TxByte{usart, byte, cycle}`, handed out exactly once;
+`App` appends them to `ui::serial::SerialLog`, which keeps the last 200 000 bytes per USART),
+`usart_count`, `usart_baud` (per USART, from UBRR/U2X read off the data bus; `None` while
+RX and TX are off), `error`, `mcycles_per_s`.
 
 ## Panels and extension points
 
@@ -48,7 +50,7 @@ them to `serial_log`), `error`, `mcycles_per_s`.
 | bottom bar | `status::show` | `ui/status.rs` | foundation |
 | centre | `panels::canvas_placeholder` | `ui/panels.rs` | canvas worker |
 | left | `panels::palette_placeholder` | `ui/panels.rs` | placement worker |
-| bottom | `panels::serial_placeholder` | `ui/panels.rs` | serial monitor worker |
+| bottom | `panels::serial_placeholder` (calls `ui/serial.rs::show`) | `ui/serial.rs` | serial monitor |
 | right | `panels::code_placeholder` | `ui/panels.rs` | code panel worker |
 
 To take over a panel: add `ui/<name>.rs`, `pub mod <name>;` in `ui/mod.rs`, change one call in

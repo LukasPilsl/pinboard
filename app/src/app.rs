@@ -1,6 +1,7 @@
 //! Thin eframe shell: owns state + emulator handle, lays out the panels.
 use crate::emulator::{EmulatorHandle, Snapshot};
 use crate::state::{data_dir, AppState};
+use crate::ui::serial::SerialLog;
 use crate::ui::{self, UiCtx};
 use std::path::PathBuf;
 
@@ -9,7 +10,7 @@ pub struct App {
     emu: EmulatorHandle,
     snap: Snapshot,
     data_dir: PathBuf,
-    serial_log: Vec<u8>,
+    serial_log: SerialLog,
 }
 
 impl App {
@@ -19,7 +20,7 @@ impl App {
             emu: EmulatorHandle::spawn(),
             snap: Snapshot::default(),
             data_dir: data_dir(),
-            serial_log: Vec::new(),
+            serial_log: SerialLog::default(),
         }
     }
 }
@@ -33,8 +34,7 @@ impl Default for App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.snap = self.emu.snapshot();
-        self.serial_log
-            .extend(self.snap.serial_tx.iter().map(|(_, b)| *b));
+        self.serial_log.extend(&self.snap.serial_tx);
         self.state.running = self.snap.running;
         let mut cx = UiCtx {
             state: &mut self.state,

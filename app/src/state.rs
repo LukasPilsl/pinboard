@@ -17,9 +17,48 @@ pub struct AppState {
     pub hex_path: String,
     pub running: bool,
     pub speed: f32,
+    /// Serial monitor settings.
+    pub serial: SerialSettings,
     /// Last hex-file read error, shown in the status bar; cleared on a successful load.
     #[serde(skip)]
     pub load_error: Option<String>,
+}
+
+/// What a line ending adds to text the user sends to the board (Arduino IDE's options).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum LineEnding {
+    None,
+    #[default]
+    Newline,
+    CarriageReturn,
+    Both,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SerialSettings {
+    /// Selected USART (0 on the Uno; 0..=3 on the Mega 2560).
+    pub usart: usize,
+    pub line_ending: LineEnding,
+    pub auto_scroll: bool,
+    pub timestamps: bool,
+    pub hex: bool,
+    /// Text being typed for the next send; not saved.
+    #[serde(skip)]
+    pub input: String,
+}
+
+impl Default for SerialSettings {
+    fn default() -> Self {
+        SerialSettings {
+            usart: 0,
+            line_ending: LineEnding::default(),
+            auto_scroll: true,
+            timestamps: false,
+            hex: false,
+            input: String::new(),
+        }
+    }
 }
 
 impl Default for AppState {
@@ -29,6 +68,7 @@ impl Default for AppState {
             hex_path: String::new(),
             running: false,
             speed: 1.0,
+            serial: SerialSettings::default(),
             load_error: None,
         }
     }

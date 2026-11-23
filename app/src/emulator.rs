@@ -3,6 +3,7 @@
 use crate::state::MAX_SPEED;
 use pinboard_core::board::Board;
 use pinboard_core::mcu::assemble::{mcu_for_board, McuHandles, McuOptions};
+use pinboard_core::mcu::regmap_atmega2560 as m2560;
 use pinboard_core::mcu::Mcu;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
@@ -20,6 +21,25 @@ const CHUNK: u64 = 20_000;
 const MAX_DT: Duration = Duration::from_millis(10);
 /// Backlog kept after a slice, in seconds of emulated time at the current speed.
 const MAX_BACKLOG_S: f64 = 0.01;
+
+/// USART register addresses by index: (UCSRnA, UCSRnB, UBRRnL, UBRRnH). The same on the
+/// ATmega328P (index 0 only) and the ATmega2560.
+const USART_REGS: [(u16, u16, u16, u16); 4] = [
+    (m2560::UCSR0A, m2560::UCSR0B, m2560::UBRR0L, m2560::UBRR0H),
+    (m2560::UCSR1A, m2560::UCSR1B, m2560::UBRR1L, m2560::UBRR1H),
+    (m2560::UCSR2A, m2560::UCSR2B, m2560::UBRR2L, m2560::UBRR2H),
+    (m2560::UCSR3A, m2560::UCSR3B, m2560::UBRR3L, m2560::UBRR3H),
+];
+/// UCSRnA U2X bit and UCSRnB RXEN/TXEN bits (ATmega datasheet, USART section).
+const U2X_BIT: u8 = 1 << 1;
+const TXEN_BIT: u8 = 1 << 3;
+const RXEN_BIT: u8 = 1 << 4;
+
+/// Baud rate implied by UBRR and U2X at `clock_hz` (rounded to the nearest whole baud).
+pub fn baud_from_regs(u2x: bool, ubrr: u16, clock_hz: f64) -> u32 {
+    let div = if u2x { 8.0 } else { 16.0 } * (f64::from(ubrr) + 1.0);
+    (clock_hz / div).round() as u32
+}
 
 #[derive(Debug)]
 #[allow(dead_code)] // API for later panels (stimulus, serial input)
@@ -43,7 +63,7 @@ pub enum Command {
         pin: u8,
         volts: f32,
     },
-    /// Bytes for the receiver of USART `index`.
+    /// Bytes for the receiver of USART `index` (ignored when no board is loaded).
     SerialRx {
         index: usize,
         bytes: Vec<u8>,
@@ -60,6 +80,14 @@ pub struct PinState {
     pub level: bool,
 }
 
+/// A byte the transmitter finished: USART index, byte, and the CPU cycle its stop bit ended on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TxByte {
+    pub usart: usize,
+    pub byte: u8,
+    pub cycle: u64,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
     pub loaded: bool,
@@ -72,8 +100,12 @@ pub struct Snapshot {
     /// Filled by the circuit integration later (LED brightness 0..=1).
     #[allow(dead_code)]
     pub leds: Vec<f32>,
-    /// Serial TX bytes `(usart index, byte)`; handed out once by [`EmulatorHandle::snapshot`].
-    pub serial_tx: Vec<(usize, u8)>,
+    /// Serial TX bytes; handed out once by [`EmulatorHandle::snapshot`].
+    pub serial_tx: Vec<TxByte>,
+    /// USARTs the loaded board has (0 before a successful load).
+    pub usart_count: usize,
+    /// Baud rate per USART from its UBRR/U2X registers; `None` while RX and TX are both off.
+    pub usart_baud: Vec<Option<u32>>,
     pub error: Option<String>,
     /// Measured emulation speed in Mcycles per wall second.
     pub mcycles_per_s: f64,
@@ -387,8 +419,26 @@ impl Worker {
         for (i, h) in s.handles.usarts.iter().enumerate() {
             self.snap
                 .serial_tx
-                .extend(h.take_tx().into_iter().map(|b| (i, b)));
+                .extend(h.take_tx_frames().into_iter().map(|f| TxByte {
+                    usart: i,
+                    byte: f.data as u8,
+                    cycle: f.cycle,
+                }));
         }
+        self.snap.usart_count = s.handles.usarts.len();
+        self.snap.usart_baud = (0..s.handles.usarts.len())
+            .map(|i| {
+                let (a, b, lo, hi) = USART_REGS[i.min(USART_REGS.len() - 1)];
+                let cpu = &mut s.mcu.cpu;
+                if cpu.read_data(b) & (RXEN_BIT | TXEN_BIT) == 0 {
+                    return None;
+                }
+                let u2x = cpu.read_data(a) & U2X_BIT != 0;
+                let ubrr =
+                    (u16::from(cpu.read_data(hi) & 0x0F) << 8) | u16::from(cpu.read_data(lo));
+                Some(baud_from_regs(u2x, ubrr, CLOCK_HZ))
+            })
+            .collect();
     }
 }
 
@@ -552,6 +602,86 @@ mod tests {
             "old bytes leaked: {:?}",
             s.serial_tx
         );
+    }
+
+    #[test]
+    fn baud_from_regs_matches_datasheet_formula() {
+        // 16 MHz, UBRR 103 -> 9600 baud; U2X halves the divider; UBRR 0 -> 1 Mbaud.
+        assert_eq!(baud_from_regs(false, 103, 16e6), 9615);
+        assert_eq!(baud_from_regs(true, 207, 16e6), 9615);
+        assert_eq!(baud_from_regs(false, 0, 16e6), 1_000_000);
+        assert_eq!(baud_from_regs(true, 0, 16e6), 2_000_000);
+    }
+
+    #[test]
+    fn serial_hello_text_reaches_log() {
+        use crate::ui::serial::SerialLog;
+        let h = EmulatorHandle::spawn();
+        let hello =
+            std::fs::read_to_string(root().join("firmware/out/serial_hello_uno.hex")).unwrap();
+        load(&h, hello);
+        h.send(Command::SetSpeed(MAX_SPEED));
+        h.send(Command::Run);
+        let mut log = SerialLog::default();
+        let t = std::time::Instant::now();
+        loop {
+            let s = h.snapshot();
+            log.extend(&s.serial_tx);
+            if s.usart_count == 1 && log.bytes(0).windows(10).any(|w| w == b"Hello 42\r\n") {
+                break;
+            }
+            assert!(
+                t.elapsed() < Duration::from_secs(5),
+                "no hello: {:?}",
+                log.bytes(0)
+            );
+            wait(10);
+        }
+        // serial_hello runs Serial.begin(9600): the snapshot must report it.
+        let baud = h.snapshot().usart_baud;
+        assert_eq!(baud.first().copied().flatten(), Some(9615));
+        let text = String::from_utf8_lossy(&log.bytes(0)).into_owned();
+        assert!(text.contains("Hello 42\r\n"), "{text:?}");
+    }
+
+    #[test]
+    fn serial_rx_command_reaches_usart() {
+        use m2560::{UBRR0L, UCSR0A, UCSR0B, UDR0};
+        const RXC: u8 = 1 << 7; // UCSRnA receive-complete flag
+        const RXEN: u8 = 1 << 4; // UCSRnB receiver enable
+                                 // Worker runs on this thread, so the Mcu can be inspected directly.
+        let mut w = Worker::new(Arc::new(Mutex::new(Snapshot::default())));
+        // Without a session the command is ignored.
+        w.handle(Command::SerialRx {
+            index: 0,
+            bytes: b"x".to_vec(),
+        });
+        assert!(w.session.is_none());
+        // A one-instruction spin loop (rjmp .-2). The blink program's startup code clears
+        // UCSR0B, which would switch the receiver off before the byte arrives.
+        w.handle(Command::Load {
+            board_toml: root().join("boards/uno/board.toml"),
+            hex: ":02000000FFCF30\n:00000001FF\n".into(),
+        });
+        let s = w.session.as_mut().expect("loaded");
+        // 9600 baud at 16 MHz, 8N1, receiver on.
+        s.mcu.cpu.write_data(UBRR0L, 103);
+        s.mcu.cpu.write_data(UCSR0B, RXEN);
+        w.handle(Command::SerialRx {
+            index: 0,
+            bytes: b"A".to_vec(),
+        });
+        // One 10-bit frame at this baud is 16 * 104 * 10 = 16640 cycles.
+        let s = w.session.as_mut().expect("loaded");
+        s.mcu.run_cycles(20_000).expect("run");
+        assert!(s.mcu.cpu.read_data(UCSR0A) & RXC != 0, "RXC not set");
+        assert_eq!(s.mcu.cpu.read_data(UDR0), b'A');
+        // An index with no USART is ignored, not a panic.
+        w.handle(Command::SerialRx {
+            index: 7,
+            bytes: b"B".to_vec(),
+        });
+        assert!(w.session.is_some());
     }
 
     #[test]

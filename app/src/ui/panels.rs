@@ -19,15 +19,9 @@ pub fn palette_placeholder(ui: &mut egui::Ui, _cx: &mut UiCtx) {
     ui.label("Placeholder: component palette.");
 }
 
-/// PLACEHOLDER (serial monitor worker): serial output and input.
+/// Bottom serial monitor panel (`ui/serial.rs`).
 pub fn serial_placeholder(ui: &mut egui::Ui, cx: &mut UiCtx) {
-    ui.heading("Serial monitor");
-    ui.label("Placeholder: serial monitor. Raw TX output so far:");
-    egui::ScrollArea::vertical()
-        .stick_to_bottom(true)
-        .show(ui, |ui| {
-            ui.monospace(String::from_utf8_lossy(cx.serial_log));
-        });
+    super::serial::show(ui, cx);
 }
 
 /// PLACEHOLDER (code panel worker): program/sketch info.
