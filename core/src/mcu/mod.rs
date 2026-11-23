@@ -1,6 +1,7 @@
 //! MCU = CPU + peripherals. See `docs/peripherals.md` for how to add a peripheral.
 pub mod adc;
 pub mod bus;
+pub mod gpio;
 pub mod irq;
 pub mod regmap_atmega2560;
 pub mod regmap_atmega328p;
