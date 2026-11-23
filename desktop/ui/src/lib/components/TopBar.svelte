@@ -16,7 +16,7 @@
     <ModeSwitch bind:mode />
   </div>
   <div class="group centre">
-    <IconButton icon={Maximize} label="Fit to view" text="Fit" />
+    <IconButton icon={Maximize} label="Fit to view" text="Fit" onclick={() => window.dispatchEvent(new Event('pinboard:fit'))} />
     <span class="div"></span>
     <IconButton icon={Undo2} label="Undo" />
     <IconButton icon={Redo2} label="Redo" />

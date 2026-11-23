@@ -9,12 +9,14 @@
     "build": "svelte-check --tsconfig ./tsconfig.json && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "shots": "playwright test"
+    "shots": "playwright test",
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.0",
     "@lucide/svelte": "^1.78.0",
-    "@tauri-apps/api": "^2.10.0"
+    "@tauri-apps/api": "^2.10.0",
+    "smol-toml": "^1.9.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
@@ -24,6 +26,7 @@
     "svelte": "^5.40.0",
     "svelte-check": "^4.3.0",
     "typescript": "^5.9.0",
-    "vite": "^7.0.0"
+    "vite": "^7.0.0",
+    "vitest": "^3.2.7"
   }
 }

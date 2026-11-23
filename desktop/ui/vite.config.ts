@@ -1,8 +1,14 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { fileURLToPath } from 'node:url';
+
+// Single source for board data: the repo's boards/ folder (also embedded by src-tauri).
+const boards = fileURLToPath(new URL('../../boards', import.meta.url));
 
 export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
-  server: { port: 1420, strictPort: true },
+  resolve: { alias: { '@boards': boards } },
+  server: { port: 1420, strictPort: true, fs: { allow: ['../..'] } },
+  test: { include: ['src/**/*.test.ts'] },
 });
