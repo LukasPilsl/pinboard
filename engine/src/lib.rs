@@ -4,6 +4,7 @@ pub mod emulator;
 pub mod placement;
 pub mod program;
 pub mod project;
+pub mod projectfolder;
 pub mod quickstart;
 pub mod settings;
 pub mod state;
