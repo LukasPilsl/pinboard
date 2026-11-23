@@ -23,6 +23,53 @@ impl std::fmt::Display for BoardError {
 
 impl std::error::Error for BoardError {}
 
+/// Field paths of `Board` that may be listed in `unverified` (besides `pins.<name>.<field>`).
+const BOARD_FIELD_PATHS: &[&str] = &[
+    "name",
+    "mcu",
+    "clock_hz",
+    "digital_pins",
+    "analog_pins",
+    "uarts",
+    "pins",
+    "voltages",
+    "voltages.operating_v",
+    "voltages.vin_recommended_min_v",
+    "voltages.vin_recommended_max_v",
+    "voltages.vin_limit_min_v",
+    "voltages.vin_limit_max_v",
+    "memory",
+    "memory.flash_bytes",
+    "memory.sram_bytes",
+    "memory.eeprom_bytes",
+    "current",
+    "current.per_pin_ma",
+    "current.total_ma",
+    "current.3v3_ma",
+    "layout",
+    "layout.width_mm",
+    "layout.height_mm",
+    "layout.headers",
+];
+
+/// Field paths of `Pin` that may follow `pins.<name>.` in `unverified`.
+const PIN_FIELD_PATHS: &[&str] = &[
+    "name",
+    "digital",
+    "port",
+    "bit",
+    "pwm",
+    "pwm.timer",
+    "pwm.channel",
+    "analog",
+    "uart",
+    "uart.n",
+    "uart.role",
+    "spi",
+    "i2c",
+    "ext_interrupt",
+];
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Board {
@@ -99,14 +146,16 @@ pub struct Pin {
     pub name: String,
     /// Arduino digital index (analog pins continue after the digital ones).
     pub digital: u32,
+    /// AVR port letter, "A" to "L" (uppercase).
     pub port: String,
+    /// Bit within the port, 0 to 7.
     pub bit: u8,
     pub pwm: Option<Pwm>,
     /// Analog channel number (ADC input).
     pub analog: Option<u8>,
     pub uart: Option<Uart>,
-    pub spi: Option<String>,
-    pub i2c: Option<String>,
+    pub spi: Option<SpiFunction>,
+    pub i2c: Option<I2cFunction>,
     pub ext_interrupt: Option<u8>,
 }
 
@@ -114,15 +163,50 @@ pub struct Pin {
 #[serde(deny_unknown_fields)]
 pub struct Pwm {
     pub timer: u8,
-    pub channel: String,
+    pub channel: PwmChannel,
+}
+
+/// Timer output channel: `channel = "A"`, `"B"` or `"C"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum PwmChannel {
+    A,
+    B,
+    C,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Uart {
+    /// UART index, must be below the board's `uarts`.
     pub n: u8,
-    /// "rx" or "tx".
-    pub role: String,
+    pub role: UartRole,
+}
+
+/// `role = "rx"` or `"tx"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UartRole {
+    Rx,
+    Tx,
+}
+
+/// SPI signal: `spi = "mosi"`, `"miso"`, `"sck"` or `"ss"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpiFunction {
+    Mosi,
+    Miso,
+    Sck,
+    Ss,
+}
+
+/// I2C signal: `i2c = "sda"` or `"scl"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum I2cFunction {
+    Sda,
+    Scl,
 }
 
 impl Board {
@@ -143,6 +227,13 @@ impl Board {
 
     pub fn validate(&self) -> Result<(), BoardError> {
         let mut errs = Vec::new();
+        for u in &self.unverified {
+            if !self.is_known_field_path(u) {
+                errs.push(format!(
+                    "unverified entry {u:?} is not a known field path of this board"
+                ));
+            }
+        }
         if self.pins.is_empty() {
             if !self.is_unverified("pins") {
                 errs.push("pins list is empty but \"pins\" is not marked unverified".into());
@@ -157,11 +248,28 @@ impl Board {
         }
     }
 
+    /// True if `u` is a `Board` field path, or `pins.<existing pin name>.<Pin field path>`.
+    fn is_known_field_path(&self, u: &str) -> bool {
+        if BOARD_FIELD_PATHS.contains(&u) {
+            return true;
+        }
+        match u
+            .strip_prefix("pins.")
+            .and_then(|rest| rest.split_once('.'))
+        {
+            Some((name, field)) => {
+                PIN_FIELD_PATHS.contains(&field) && self.pins.iter().any(|p| p.name == name)
+            }
+            None => false,
+        }
+    }
+
     fn validate_pins(&self, errs: &mut Vec<String>) {
         let mut names = HashSet::new();
         let mut digitals = HashSet::new();
         let mut ports = HashSet::new();
         let mut analog_n = 0;
+        let uarts = self.uarts.unwrap_or(0);
         for p in &self.pins {
             if !names.insert(p.name.as_str()) {
                 errs.push(format!("duplicate pin name {}", p.name));
@@ -169,8 +277,26 @@ impl Board {
             if !digitals.insert(p.digital) {
                 errs.push(format!("duplicate digital index {}", p.digital));
             }
+            let port_ok = p.port.len() == 1 && matches!(p.port.as_bytes()[0], b'A'..=b'L');
+            if !port_ok {
+                errs.push(format!(
+                    "pin {} port {:?} must be one uppercase letter A-L",
+                    p.name, p.port
+                ));
+            }
+            if p.bit > 7 {
+                errs.push(format!("pin {} bit {} must be 0-7", p.name, p.bit));
+            }
             if !ports.insert((p.port.as_str(), p.bit)) {
                 errs.push(format!("duplicate port/bit P{}{}", p.port, p.bit));
+            }
+            if let Some(u) = &p.uart {
+                if u32::from(u.n) >= uarts {
+                    errs.push(format!(
+                        "pin {} uart.n {} must be below uarts {uarts}",
+                        p.name, u.n
+                    ));
+                }
             }
             if let Some(ch) = p.analog {
                 analog_n += 1;
