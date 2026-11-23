@@ -125,13 +125,20 @@ Decisions taken by the CEO (correct if wrong): in-app compile uses `arduino-cli`
 Epics: E1 app shell and design system (modes); E2 board art from Eagle; E3 breadboard as placeable component (core multi-breadboard) + wire tool fixes; E4 program mode: editor and sketches; E5 toolchain backend (arduino-cli); E6 serial monitor + plotter in program mode; E7 upload-to-virtual-board; then Phases 5-6 for path A.
 
 
-### Phase 4c: product redesign requirements (shareholder, 2026-11-23 evening; framework decision PENDING, no new workers until decided)
+### Phase 4c: product redesign requirements (shareholder, 2026-11-23 evening; framework DECIDED: Tauri 2)
 - Start screen: pick a microcontroller from cards (Uno, Mega 2560 for now) plus recent projects/open project; no board switcher in the top bar; a menu item returns to the start screen.
 - Top bar: menu button with the app logo at the far left (placeholder logo for now; holds New/Open/Save/Templates/Examples/Load hex...); Fit/Undo/Redo/Check in the middle; Run/Stop/Reset, speed (0.01x to 10x, log slider) and theme toggle at the right. Remove the hex path box and the Jumper wire part: the Wire tool is a normal entry in the Components panel.
 - Components: search field with left-aligned text and the shortcut (Cmd+K) right-aligned; templates live in a 'Templates' menu with a hover flyout to the right.
 - Wires: thicker, black squared Dupont-style ends, ONLY horizontal/vertical segments (90 degree bends). Remove tiny pin-name labels on the board art (tooltip is enough). Smooth text scaling on zoom (no jitter), fix 'ANALOG IN' overlapping a mounting hole. Board art needs a more unified art style; on-board L/TX/RX/ON LEDs should follow pin/serial activity. A part whose legs share one strip must explain the short ('LED legs share a strip').
 - Program mode: resembles the Arduino IDE code editor only (tabs .ino/.c/.h, Verify/Upload, board dropdown, Output, Serial Monitor, Serial Plotter). NO Sketchbook or Boards Manager. First time in a project: everything greyed out and asks 'Enable program mode for this project?' (Enable = internal programming owns the virtual board and releases/does not expose the COM port to the Arduino IDE; Keep disabled = back to Build). A switch at the top disables it again at any time (state saved) so the real Arduino IDE can connect through the virtual COM port. Most users build the circuit and then use the official Arduino IDE.
 - Project = a folder (VS Code style): `<Name>/<Name>.pinboard` (project file: name, description, controller, simulation settings, program-mode flag; double-click opens), the schematic file for Build mode, and the user's source files (.ino, .c, .h, .cpp). Folder and .pinboard name must match; folders are copyable/renameable (rename both); files pasted into the folder (.c/.h) are picked up like in the Arduino IDE. New project via menu: choose controller, name, optional description, location -> creates the folder.
+
+### Phase 8: Tauri migration (DECIDED 2026-11-23: all in on Tauri 2, no spike)
+Stack: Tauri 2 + Vite + Svelte 5 + TypeScript, SVG canvas, Monaco editor, uPlot; Playwright headless screenshots as the visual feedback loop for every UI worker. Rust side: `core` (unchanged), new egui-free `engine` crate (emulator thread, controller, toolchain, project format, placement; GPL-3.0), `desktop/src-tauri` (thin command/event glue), `desktop/ui` (frontend). Old `app` (egui) stays until the Tauri UI reaches parity, then is deleted.
+- [ ] T1 `engine` crate extracted from `app` (no egui).  T2 `desktop/` scaffold: shell, theme tokens, start screen, Playwright screenshot loop.
+- [ ] T3 project folder format in `engine` (`<Name>/<Name>.pinboard`, schematic file, sources, recent list).
+- [ ] T4 board SVG renderer (art.json -> SVG), pan/zoom, pin hover; T5 breadboard + parts + orthogonal Dupont wires; T6 palette (search, Templates flyout, Wire entry); T7 simulation wiring (run/stop/reset, speed 0.01-10x, LEDs, board LEDs); T8 Program mode (enable flow, Monaco editor, verify/upload, serial monitor, plotter).
+- [ ] T9 delete `app`; Phase 5/6/7 continue on top.
 
 ## Phase 5: Virtual serial ports
 
