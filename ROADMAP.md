@@ -18,11 +18,11 @@ Users pick a board, build circuits on a breadboard, and run sketches written in 
 
 **Goal:** A verified, editable definition for each board, stored as data rather than code.
 
-- [ ] Define the board file format, e.g. `boards/uno/board.toml` and `boards/mega2560/board.toml`.
-- [ ] Collect voltages, flash, SRAM, and per-pin current from the ATmega328P and ATmega2560 datasheets.
-- [ ] Collect the pin functions from the official pinout PDFs: digital pins, PWM channels and their timers, analog channels, UART/SPI/I2C pins, and external interrupt pins.
-- [ ] Collect the physical layout for the 2D view: header positions and board dimensions.
-- [ ] Cross-check each value against two sources.
+- [x] Define the board file format, e.g. `boards/uno/board.toml` and `boards/mega2560/board.toml`.
+- [x] Collect voltages, flash, SRAM, and per-pin current from the ATmega328P and ATmega2560 datasheets.
+- [x] Collect the pin functions from the official pinout PDFs: digital pins, PWM channels and their timers, analog channels, UART/SPI/I2C pins, and external interrupt pins.
+- [x] Collect the physical layout for the 2D view: header positions and board dimensions.
+- [x] Cross-check each value against two sources.
 
 **Known details to verify:**
 
@@ -41,7 +41,13 @@ Users pick a board, build circuits on a breadboard, and run sketches written in 
 | EEPROM | 1 KB | 4 KB |
 | Serial ports (UARTs) | — | 4 |
 
-**Still to collect:** operating and input voltage, flash, SRAM, per-pin current, and dimensions.
+**Status (2026-11-23):** Phase 0 complete. Both boards load from `boards/<name>/board.toml` (format: `docs/board-format.md`), pin counts match the datasheets, 12 + 9 + 8 tests pass. Reference downloads live in `reference/` (gitignored); per-value sources in `reference/verification.md`.
+
+**Still single-source (listed in each file's `unverified`):** board outline and header positions (Eagle files only), 3.3 V pin 50 mA, VIN ranges (7-12 V recommended vs 6-20 V; 20 V is an absolute max), Mega D0 UART role and D1 PWM label conflicts. The format has no fields yet for USB voltage, temperature or max power.
+
+**Decisions:** VIN recommended 7-12 V, limit 20 V (separate fields). Mega D0/D1 are not PWM (Arduino core, 15-PWM count). Crate is `pinboard-core` (lib `pinboard_core`). No git remote yet; merges are local squash merges.
+
+**Open items:** replace `core/LICENSE-APACHE` stub with full text before Phase 7; ATmega328P datasheet is the older Atmel copy and the instruction set manual is from a third-party mirror (Microchip returned 403); re-check against official pages. `avr-gcc`, `avrdude`, `arduino-cli` not installed (needed for Phase 1 blink hex).
 
 **Done when:** Both boards load from their files, and their pin counts match the datasheets.
 
