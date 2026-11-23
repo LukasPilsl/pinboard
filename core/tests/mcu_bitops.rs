@@ -2,8 +2,9 @@
 use pinboard_core::board::Board;
 use pinboard_core::cpu::{Cpu, McuConfig};
 use pinboard_core::mcu::gpio::Gpio;
+use pinboard_core::mcu::timer16::{Chip, Timer16};
 use pinboard_core::mcu::timer8::{Timer8, Variant};
-use pinboard_core::mcu::{regmap_atmega328p as m, Mcu};
+use pinboard_core::mcu::{regmap_atmega2560 as m2560, regmap_atmega328p as m, Mcu, Peripheral};
 
 fn sbi(a: u16, b: u16) -> u16 {
     0x9A00 | (a << 3) | b
@@ -110,4 +111,101 @@ fn eifr_and_pcifr_sbi_clear_only_addressed_flag() {
     assert_eq!(mcu.cpu.read_data(m::PCIFR), 0b101);
     mcu.step().unwrap();
     assert_eq!(mcu.cpu.read_data(m::PCIFR), 0b001);
+}
+
+/// Timer16 alone on a chip; flash is NOPs until `run` writes a program over it.
+fn timer16_mcu(chip: Chip, index: u8) -> Mcu {
+    let cfg = match chip {
+        Chip::Atmega328p => McuConfig::atmega328p(),
+        Chip::Atmega2560 => McuConfig::atmega2560(),
+    };
+    let mut cpu = Cpu::from_config(cfg);
+    cpu.flash.fill(0);
+    let t: Box<dyn Peripheral> = Box::new(Timer16::new(chip, index).unwrap());
+    Mcu::new(cpu, vec![t]).unwrap()
+}
+
+fn run(mcu: &mut Mcu, prog: &[u16]) {
+    mcu.cpu.flash[..prog.len()].copy_from_slice(prog);
+    mcu.cpu.pc = 0;
+}
+
+/// Raise TOV, OCFnA, OCFnB (and OCFnC and ICFn on Mega) through the timer itself, then stop it
+/// so the flags stay put. `base` is the data address of TCCRnA.
+fn raise_flags(mcu: &mut Mcu, base: u16, mega: bool) {
+    mcu.cpu.write_data(base + 1, 1); // Normal mode, prescaler 1
+    mcu.cpu.write_data(base + 8, 0x10); // OCRnA
+    mcu.cpu.write_data(base + 10, 0x20); // OCRnB
+    if mega {
+        mcu.cpu.write_data(base + 12, 0x30); // OCRnC
+    }
+    mcu.run_cycles(70_000).unwrap(); // past the 16-bit wrap: TOV
+    if mega {
+        // CTC with ICRn as TOP (WGM 12): reaching TOP sets ICFn.
+        mcu.cpu.write_data(base + 1, 0x19);
+        mcu.cpu.write_data(base + 7, 0x00); // ICRnH via TEMP
+        mcu.cpu.write_data(base + 6, 0x40); // ICRnL: TOP = 0x40
+        mcu.run_cycles(70_000).unwrap();
+    }
+    mcu.cpu.write_data(base + 1, 0); // stop the timer
+}
+
+#[test]
+fn uno_tifr1_sbi_clears_only_addressed_flag_cbi_nothing() {
+    let mut mcu = timer16_mcu(Chip::Atmega328p, 1);
+    raise_flags(&mut mcu, 0x80, false);
+    let tifr = m::TIFR1;
+    assert_eq!(mcu.cpu.read_data(tifr), 0b111, "TOV1, OCF1A, OCF1B set");
+    run(
+        &mut mcu,
+        &[cbi(io(tifr), 0), sbi(io(tifr), 0), sbi(io(tifr), 1)],
+    );
+    mcu.step().unwrap(); // CBI: no effect
+    assert_eq!(mcu.cpu.read_data(tifr), 0b111);
+    mcu.step().unwrap(); // SBI bit 0: clears TOV1 only
+    assert_eq!(mcu.cpu.read_data(tifr), 0b110);
+    mcu.step().unwrap(); // SBI bit 1: clears OCF1A only
+    assert_eq!(mcu.cpu.read_data(tifr), 0b100);
+}
+
+fn mega_tifr_bitops(n: u8, base: u16, tifr: u16) {
+    let mut mcu = timer16_mcu(Chip::Atmega2560, n);
+    raise_flags(&mut mcu, base, true);
+    // TOV, OCFA, OCFB, OCFC (bit 3), ICF (bit 5)
+    assert_eq!(mcu.cpu.read_data(tifr), 0x2F, "all five flags set");
+    run(
+        &mut mcu,
+        &[
+            cbi(io(tifr), 0),
+            sbi(io(tifr), 0),
+            cbi(io(tifr), 5),
+            sbi(io(tifr), 3),
+            sbi(io(tifr), 5),
+        ],
+    );
+    mcu.step().unwrap(); // CBI TOV: no effect
+    assert_eq!(mcu.cpu.read_data(tifr), 0x2F);
+    mcu.step().unwrap(); // SBI TOV: clears TOV only
+    assert_eq!(mcu.cpu.read_data(tifr), 0x2E);
+    mcu.step().unwrap(); // CBI ICF: no effect
+    assert_eq!(mcu.cpu.read_data(tifr), 0x2E);
+    mcu.step().unwrap(); // SBI OCFC: clears OCFC only
+    assert_eq!(mcu.cpu.read_data(tifr), 0x26);
+    mcu.step().unwrap(); // SBI ICF: clears ICF only
+    assert_eq!(mcu.cpu.read_data(tifr), 0x06);
+}
+
+#[test]
+fn mega_tifr3_sbi_clears_only_addressed_flag_cbi_nothing() {
+    mega_tifr_bitops(3, 0x90, m2560::TIFR3);
+}
+
+#[test]
+fn mega_tifr4_sbi_clears_only_addressed_flag_cbi_nothing() {
+    mega_tifr_bitops(4, 0xA0, m2560::TIFR4);
+}
+
+#[test]
+fn mega_tifr5_sbi_clears_only_addressed_flag_cbi_nothing() {
+    mega_tifr_bitops(5, 0x120, m2560::TIFR5);
 }

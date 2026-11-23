@@ -18,7 +18,7 @@ Registers read mid-instruction show the state from the start of that instruction
      reachable). Real hardware writes only the addressed bit. Default is read-modify-write via
      `read`/`write`. Override for write-1-to-clear flag registers (TIFRn, EIFR, PCIFR) and PINx:
      SBI must write only `1 << bit` (CBI writes 0: no effect, return the current value), so other
-     set flags are not cleared. Timer16 (TIFR1/3/4/5) still has to adopt this.
+     set flags are not cleared.
    - `tick(cycles, ctx)`: advance time; `ctx.irq` and `ctx.pins` are shared state.
    - `on_irq_ack(vector, ctx)`: the CPU took your vector; clear your hardware flag (TIFR bit).
    - `reset()`: power-on state.
