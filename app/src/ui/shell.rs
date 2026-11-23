@@ -69,16 +69,31 @@ impl ShellLayout {
     }
 }
 
+/// Border colour of a toast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ToastTone {
+    #[default]
+    Info,
+    Success,
+    Error,
+}
+
 /// Short message shown bottom right until `until` (egui time, seconds).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Toast {
+    pub tone: ToastTone,
     pub text: String,
     pub until: f64,
 }
 
 pub fn push_toast(st: &mut AppState, ctx: &Context, text: &str) {
+    push_toast_tone(st, ctx, text, ToastTone::Info);
+}
+
+pub fn push_toast_tone(st: &mut AppState, ctx: &Context, text: &str, tone: ToastTone) {
     let now = ctx.input(|i| i.time);
     st.toast = Some(Toast {
+        tone,
         text: text.to_string(),
         until: now + TOAST_SECS,
     });
@@ -100,7 +115,14 @@ pub fn show_toast(ctx: &Context, st: &mut AppState) {
         .show(ctx, |ui| {
             egui::Frame::none()
                 .fill(tk.panel_alt)
-                .stroke(Stroke::new(1.0, tk.accent))
+                .stroke(Stroke::new(
+                    1.0,
+                    match t.tone {
+                        ToastTone::Info => tk.accent,
+                        ToastTone::Success => tk.ok,
+                        ToastTone::Error => tk.danger,
+                    },
+                ))
                 .rounding(Rounding::same(8.0))
                 .inner_margin(egui::Margin::symmetric(14.0, 10.0))
                 .show(ui, |ui| {

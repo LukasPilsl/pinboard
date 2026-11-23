@@ -14,6 +14,7 @@ pub enum Icon {
     Boards,
     Sun,
     Moon,
+    Close,
 }
 
 /// Draw `icon` inside the square `r`. `cut` is the surface colour (used by the moon crescent).
@@ -66,6 +67,10 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, color: Color32, cut: Color32) {
                     (0.5 + 0.36 * cs, 0.5 + 0.36 * sn),
                 ]);
             }
+        }
+        Icon::Close => {
+            line(&[(0.28, 0.28), (0.72, 0.72)]);
+            line(&[(0.72, 0.28), (0.28, 0.72)]);
         }
         Icon::Moon => {
             p.circle_filled(at(0.46, 0.5), 0.3 * rad, color);

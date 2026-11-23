@@ -10,7 +10,7 @@ use crate::ui::{self, UiCtx};
 use std::path::PathBuf;
 
 pub struct App {
-    state: AppState,
+    pub(crate) state: AppState,
     ctl: Controller,
     snap: Snapshot,
     data_dir: PathBuf,
@@ -36,7 +36,7 @@ impl App {
 
     /// Default settings, no settings file, no autoload: independent of the machine state.
     #[cfg(test)]
-    fn for_test() -> Self {
+    pub(crate) fn for_test() -> Self {
         let mut app = Self::from_settings(None, Settings::default());
         app.started = true; // skips the first-frame autoload
         app
@@ -163,7 +163,7 @@ impl eframe::App for App {
 
 impl App {
     /// One UI frame (separate from `eframe::App::update` so tests can run it headless).
-    fn frame(&mut self, ctx: &egui::Context) {
+    pub(crate) fn frame(&mut self, ctx: &egui::Context) {
         if !self.started {
             self.started = true;
             self.autoload();
@@ -195,6 +195,7 @@ impl App {
             data_dir: &self.data_dir,
             serial_log: &mut self.serial_log,
         };
+        ui::program::build::drive(&mut cx, ctx);
         let mode = cx.state.mode;
         egui::TopBottomPanel::top("toolbar")
             .exact_height(theme::TOOLBAR_H)

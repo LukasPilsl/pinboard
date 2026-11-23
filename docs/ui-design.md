@@ -85,3 +85,13 @@ egui 0.29.
 
 - Monitor: message box + Send on top; output; bottom bar: Autoscroll, Show timestamp, Hex, line ending (No line ending / Newline / Carriage return / Both NL & CR), baud (300 to 2000000), USART (Mega), Pause, Copy all, Save log (typed path), Clear output. A baud picked differently from the sketch's shows a red `Baud rate mismatch: the sketch uses N`; output stays raw (no garbling).
 - Plotter: fed per USART by `SerialLog::extend` (`PlotterData::feed`). Lines parse as `v1,v2`, `v1 v2`, tab separated, or `label:value`; unlabeled get `Value N`. Max 16 series, 2000 points each; window 100/500/1000/2000. Legend click hides a series. Pause freezes the view (window, extent, drawing, CSV export = what is visible); data keeps arriving and shows on Resume. Save log / Export CSV write via a temp file, refuse an existing file unless Overwrite is ticked. Y autoscale or manual range; x = sample or simulated time; min/max decimation per pixel column; hover crosshair; CSV export to a typed path.
+## Compile / upload (Program mode)
+Toolbar: Verify (check) and Upload (arrow) are disabled while compiling; a spinner and a
+Cancel (x) button appear instead. The board/port box shows the selected Build board read-only
+(`Pinboard virtual board (Arduino Uno|Mega 2560) - virtual port`) plus a disabled
+`Virtual serial port (for Arduino IDE) - coming soon`. Toasts: green `Done compiling` /
+`Done uploading`, red `Compilation error: <first error>` (`shell::push_toast_tone`).
+Output drawer: live monospace lines, Copy all, Clear, progress bar after upload; setup panel
+when arduino-cli or the AVR core is missing. Problems drawer: severity, message, file:line:col.
+The selected drawer tab is saved in `PanelPrefs::program_drawer_tab`. Seams for the editor:
+`ProgramUi::current_sketch()`, `ProgramUi::goto_line()`, `ProgramUi::diagnostics`.

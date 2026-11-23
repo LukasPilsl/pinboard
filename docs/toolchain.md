@@ -63,3 +63,26 @@ No network: a missing `arduino:avr` core yields `CoreMissing`. Plan: a
 consent dialog showing the download size and source, then
 `arduino-cli core install arduino:avr` with progress, only after the user
 agrees. Bundling the CLI needs a GPL-3.0 notice and source offer.
+
+## In-app flow (Program mode, `ui/program/build.rs`)
+- Verify (Ctrl/Cmd+R) and Upload (Ctrl/Cmd+U, Program mode only) call `build::request`:
+  `ProgramUi::current_sketch()` (the editor seam) -> `build_job` (single file: in-memory
+  text in a temp folder; several files + saved dir: the folder; several files unsaved: error)
+  -> `toolchain::compile` on its thread. The UI thread only drains events (`BuildRunner::poll`,
+  per frame, bounded); the buttons are disabled while compiling and a second start is refused.
+- State: `BuildState {Idle, Compiling, Succeeded, Failed(diags), Cancelled, NeedsSetup}`;
+  `BuildRunner::on_event` folds `CompileEvent`s (pure, tested with hand-built results).
+- Output drawer streams lines (error/warning coloured), then the IDE summary lines
+  (`Sketch uses N bytes (P%) of program storage space. Maximum is M bytes.` and
+  `Global variables use ...`). Problems lists `ProgramUi.diagnostics`; a click calls
+  `ProgramUi::goto_line(file, line, col)` (no-op until the editor implements it).
+- `build::drive` runs once per frame from `app.rs` (any mode). The job records its board; if the board changed before the compile finished, the upload is skipped with an error. "Done uploading" shows only after the emulator snapshot reports `loaded` without error. Shortcuts are ignored while a modal is open.
+- Upload: after a successful compile, `upload_hex` sends `Command::Load` + `Run` (restarts a
+  running program), prints honest lines (`Programming N bytes...`, `Upload complete (virtual
+  board, no serial port used)`), sets `AppState::program` and the status-bar hint, and shows
+  `program::analyze` warnings. No serial port or real `avrdude` is involved.
+- Missing CLI / core: `setup_help` panel in Output (instructions, copyable
+  `arduino-cli core install arduino:avr`, Re-check re-runs the last action). Nothing is
+  installed and no network is used by Pinboard.
+- Tests: `ui/program/build/tests.rs` (fake CLI via `CompileJob.cli`; one real-CLI compile of
+  `firmware/blink/blink.ino`, skipped without a CLI/core).

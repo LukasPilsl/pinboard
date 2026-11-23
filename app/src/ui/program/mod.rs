@@ -10,11 +10,14 @@
 //! | `console.rs` | drawer tabs: Output, Problems, Serial Monitor, Serial Plotter    |
 //! | `monitor.rs` | Serial Monitor tab body                                          |
 //! | `plotter.rs` | Serial Plotter tab body                                          |
+pub mod build;
 pub mod console;
 pub mod editor;
 pub mod monitor;
 pub mod plotter;
 pub mod plotter_data;
+pub mod problems;
+pub mod setup_help;
 pub mod sidebar;
 pub mod toolbar;
 
@@ -22,7 +25,10 @@ use super::shell::ShellLayout;
 use super::theme::{self, RAIL_W};
 use super::UiCtx;
 use crate::state::{PANEL_MAX_W, PANEL_MIN_W};
+use crate::toolchain::diagnostics::Diagnostic;
 use crate::toolchain::sketch::Example;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RailTab {
@@ -32,7 +38,7 @@ pub enum RailTab {
     Boards,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum DrawerTab {
     #[default]
     Output,
@@ -67,11 +73,58 @@ pub struct ProgramUi {
     /// Allow Save log / Export CSV to replace an existing file.
     pub mon_overwrite: bool,
     pub plot_overwrite: bool,
+    /// Compile/upload state machine and Output text (compile worker; `build.rs`).
+    pub build: build::BuildRunner,
+    /// Compiler diagnostics of the last Verify, for the Problems tab and the editor gutter
+    /// markers (the editor worker reads this: `file` is the sketch file name, `line`/`col`
+    /// are 1-based). Cleared when a new compile starts.
+    pub diagnostics: Vec<Diagnostic>,
+    /// The saved drawer tab was applied to `drawer` (first frame only).
+    pub drawer_restored: bool,
+    /// A modal dialog is open: Verify/Upload shortcuts are ignored.
+    pub modal_open: bool,
+}
+
+/// The sketch Verify/Upload compiles. `dir` is the saved sketch folder (None = never saved).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SketchSnapshot {
+    pub name: String,
+    pub dir: Option<PathBuf>,
+    /// `(file name, text)`; the first is the main `.ino`.
+    pub files: Vec<(String, String)>,
+}
+
+impl ProgramUi {
+    /// SEAM (editor worker): the text Verify/Upload compiles. Return the CURRENT buffer
+    /// text, including unsaved edits. The default reads the single placeholder tab; the
+    /// editor worker replaces the body (keep the signature). With several files and a saved
+    /// `dir` the folder is compiled as is (the editor must save first); with several files
+    /// and no `dir` Verify asks the user to save.
+    pub fn current_sketch(&self) -> Option<SketchSnapshot> {
+        let o = self.open.as_ref()?;
+        let name = o.name.trim_end_matches(".ino").to_string();
+        Some(SketchSnapshot {
+            files: vec![(format!("{name}.ino"), o.text.clone())],
+            name,
+            dir: None,
+        })
+    }
+
+    /// SEAM (editor worker): select `file` at 1-based `line`/`col` in the editor (open the
+    /// tab if needed, move the caret, scroll). Called when a Problems row is clicked.
+    /// Default: no-op until the editor lands.
+    pub fn goto_line(&mut self, _file: &str, _line: u32, _col: u32) {}
 }
 
 /// Rail, side panel, bottom drawer and editor. Top toolbar and status bar are added by `app.rs`.
 pub fn show_body(ctx: &egui::Context, cx: &mut UiCtx, layout: &ShellLayout) {
     let t = theme::tokens(ctx);
+    // Remember the drawer tab across launches.
+    if !cx.state.program_ui.drawer_restored {
+        cx.state.program_ui.drawer_restored = true;
+        cx.state.program_ui.drawer = cx.state.panels.program_drawer_tab;
+    }
+    cx.state.panels.program_drawer_tab = cx.state.program_ui.drawer;
     sidebar::ensure_loaded(cx);
     egui::SidePanel::left("rail")
         .exact_width(RAIL_W)

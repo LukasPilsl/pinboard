@@ -70,6 +70,8 @@ pub struct PanelPrefs {
     pub build_drawer_open: bool,
     pub program_drawer_height: f32,
     pub program_drawer_open: bool,
+    /// Program mode: last selected drawer tab (Output, Problems, Serial ...).
+    pub program_drawer_tab: crate::ui::program::DrawerTab,
 }
 
 impl Default for PanelPrefs {
@@ -83,6 +85,7 @@ impl Default for PanelPrefs {
             build_drawer_open: false,
             program_drawer_height: 200.0,
             program_drawer_open: true,
+            program_drawer_tab: Default::default(),
         }
     }
 }

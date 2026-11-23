@@ -5,6 +5,11 @@ use crate::state::Mode;
 pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     let t = theme::tokens(ui.ctx());
     ui.horizontal_centered(|ui| {
+        if cx.state.program_ui.build.is_busy() {
+            ui.add(egui::Spinner::new().size(12.0));
+            ui.label("Compiling...");
+            ui.separator();
+        }
         ui.label(format!("Simulated time: {:.3} s", cx.snap.sim_seconds));
         ui.separator();
         ui.label(format!("{:.1} Mcycles/s", cx.snap.mcycles_per_s));
@@ -65,7 +70,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
                 }
             }
             if cx.state.mode == Mode::Program {
-                ui.weak(super::program::toolbar::BOARD_PORT_LABEL);
+                ui.weak(super::program::toolbar::board_port_label(&cx.state.board));
             }
         });
     });
