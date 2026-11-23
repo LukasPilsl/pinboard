@@ -68,16 +68,25 @@ Users pick a board, build circuits on a breadboard, and run sketches written in 
 
 **Goal:** The chip's I/O behaves like real hardware.
 
-- [ ] GPIO.
-- [ ] Timer0, which drives `millis()` and `delay()`.
-- [ ] The other timers.
-- [ ] USART for serial output, plus interrupts.
-- [ ] ADC and PWM.
-- [ ] I2C and SPI.
+- [x] GPIO.
+- [x] Timer0, which drives `millis()` and `delay()`.
+- [x] The other timers.
+- [x] USART for serial output, plus interrupts.
+- [x] ADC and PWM.
+- [x] I2C and SPI.
 
 Each peripheral gets tests against the reference emulator.
 
-**Done when:** `Serial.println` output, `analogWrite`, and `millis()` match the reference.
+**Done when:** `Serial.println` output, `analogWrite`, and `millis()` match the reference. **DONE 2026-11-23:** real compiled firmware (`firmware/`, `core/tests/e2e_firmware.rs`) verified on Uno and Mega; mutation-tested by the reviewer (e2e tests need `cargo test --release`).
+
+**Phase 2 follow-ups (cleanup queue):**
+- PERFORMANCE (blocks Phase 4 real-time): release speed Uno 14.5 Mcycles/s (0.9x real time), Mega 6.6 Mcycles/s (0.41x). Needs ~2-3x hot-path speedup or run-ahead/throttle. Task: profile Mcu::step, peripheral dispatch, tick skipping when idle.
+- adc_read e2e: make 2.5 V check exact (512) to catch scale off-by-one; fix BYTE_CYCLES comment (Arduino uses U2X UBRR 207).
+- USART: no RX while RXEN=0 (drop host bytes), DOR cleared only when FIFO drained, debug_assert on index, tests for UBRR mid-frame / TXEN=0 / UCSRA RMW.
+- Timer16: ICFn in mode 14 one clock early; noise canceler samples per timer clock.
+- PinBus: make `Pin.override_level` private. SpiBus/TwiBus attach on borrowed cell silently drops: add comment.
+- ADC temp-sensor test float-luck (352): use tolerance.
+- SPM stub (Phase 6); GPIO PUD bit not modelled; Timer2 async (AS2) and ext clock (T0/T1) not modelled; SPI/TWI do not drive pins yet (breadboard wiring).
 
 ## Phase 3: Breadboard and components
 
