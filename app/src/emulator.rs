@@ -674,7 +674,7 @@ fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
 mod tests {
     use super::*;
     use pinboard_core::circuit::{
-        Breadboard, Hole, Node, PlacedComponent, Polarity, RailSide, Wire,
+        BreadboardPreset, BreadboardSpec, Hole, Node, PlacedComponent, Polarity, RailSide, Wire,
     };
 
     fn root() -> PathBuf {
@@ -953,7 +953,7 @@ mod tests {
             holes: h.iter().map(|&(c, r)| (0, Hole::strip(c, r))).collect(),
         };
         CircuitSpec {
-            breadboards: vec![Breadboard::full()],
+            breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
             wires: vec![
                 wire(bp("D13"), hole('a', 10)),
                 wire(bp("GND"), rail(0)),
@@ -967,7 +967,7 @@ mod tests {
     }
     fn button_spec() -> CircuitSpec {
         CircuitSpec {
-            breadboards: vec![Breadboard::full()],
+            breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
             wires: vec![
                 wire(bp("D2"), hole('a', 10)),
                 wire(bp("GND"), hole('a', 12)),
@@ -1079,7 +1079,7 @@ mod tests {
         wait(100);
         assert!(h.snapshot().circuit_error.is_none());
         let bad = CircuitSpec {
-            breadboards: vec![Breadboard::full()],
+            breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
             wires: vec![wire(bp("5V"), hole('a', 1)), wire(bp("GND"), hole('b', 1))],
             components: vec![],
         };
@@ -1107,7 +1107,7 @@ mod tests {
 
     fn short_spec() -> CircuitSpec {
         CircuitSpec {
-            breadboards: vec![Breadboard::full()],
+            breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
             wires: vec![wire(bp("5V"), hole('a', 1)), wire(bp("GND"), hole('b', 1))],
             components: vec![],
         }

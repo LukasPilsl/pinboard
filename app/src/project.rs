@@ -4,7 +4,9 @@
 use crate::placement::{self, PlaceError};
 use crate::state::BOARDS;
 use pinboard_core::board::Board;
-use pinboard_core::circuit::breadboard::{Breadboard, Hole};
+use pinboard_core::circuit::breadboard::{
+    Breadboard, BreadboardId, BreadboardPreset, BreadboardSpec, Hole,
+};
 use pinboard_core::circuit::circuit::{Circuit, CircuitSpec, PlacedComponent};
 use pinboard_core::circuit::component::{Behavior, Component, LedColor};
 use pinboard_core::circuit::component_loader::ComponentLibrary;
@@ -32,23 +34,11 @@ fn internal_partner(b: &Behavior, pin: &str) -> Option<&'static str> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum BreadboardKind {
-    #[default]
-    Full,
-    Half,
-    FullSplit,
-}
+/// Breadboard size catalogue (old name of `BreadboardPreset`; serialized names are unchanged).
+pub type BreadboardKind = BreadboardPreset;
 
-impl BreadboardKind {
-    pub fn build(self) -> Breadboard {
-        match self {
-            BreadboardKind::Full => Breadboard::full(),
-            BreadboardKind::Half => Breadboard::half(),
-            BreadboardKind::FullSplit => Breadboard::full_split(),
-        }
-    }
-}
+/// A breadboard on the canvas: id, size preset, origin cell and clockwise quarter turns.
+pub type PlacedBreadboard = BreadboardSpec;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Rotation {
@@ -161,7 +151,7 @@ impl std::error::Error for ProjectError {}
 pub enum WireError {
     ZeroLength,
     Duplicate,
-    /// Only breadboard 0 exists in the UI.
+    /// The wire names a breadboard id the project does not have.
     UnknownBreadboard,
 }
 
@@ -179,6 +169,7 @@ impl std::error::Error for WireError {}
 /// What undo restores: parts and wires.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edit {
+    breadboards: Vec<PlacedBreadboard>,
     components: Vec<PlacedPart>,
     wires: Vec<Wire>,
 }
@@ -195,6 +186,7 @@ impl History {
 
     fn snap(p: &Project) -> Edit {
         Edit {
+            breadboards: p.breadboards.clone(),
             components: p.components.clone(),
             wires: p.wires.clone(),
         }
@@ -214,7 +206,7 @@ impl History {
             return false;
         };
         self.redo.push(Self::snap(p));
-        (p.components, p.wires) = (e.components, e.wires);
+        (p.breadboards, p.components, p.wires) = (e.breadboards, e.components, e.wires);
         p.touch();
         true
     }
@@ -224,7 +216,7 @@ impl History {
             return false;
         };
         self.undo.push(Self::snap(p));
-        (p.components, p.wires) = (e.components, e.wires);
+        (p.breadboards, p.components, p.wires) = (e.breadboards, e.components, e.wires);
         p.touch();
         true
     }
@@ -255,14 +247,16 @@ impl PartialEq for Rev {
     }
 }
 
+/// Project file. Old files (one `breadboard` preset plus `breadboard_origin`) load as a single
+/// breadboard with id 0, which is what their parts and wires already reference.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "ProjectFile")]
 pub struct Project {
     /// Directory name under `boards/`.
     pub board: String,
-    pub breadboard: BreadboardKind,
+    /// Breadboards, each with a unique id; parts and wires refer to them by id.
+    pub breadboards: Vec<PlacedBreadboard>,
     pub board_origin: GridPos,
-    pub breadboard_origin: GridPos,
     pub components: Vec<PlacedPart>,
     pub wires: Vec<Wire>,
     pub hex_path: String,
@@ -270,13 +264,62 @@ pub struct Project {
     rev: Rev,
 }
 
+/// Serde shape accepting both the current and the old single-breadboard layout.
+#[derive(Deserialize)]
+#[serde(default)]
+struct ProjectFile {
+    board: String,
+    breadboards: Option<Vec<PlacedBreadboard>>,
+    breadboard: Option<BreadboardKind>,
+    board_origin: GridPos,
+    breadboard_origin: Option<GridPos>,
+    components: Vec<PlacedPart>,
+    wires: Vec<Wire>,
+    hex_path: String,
+}
+
+impl Default for ProjectFile {
+    fn default() -> Self {
+        let d = Project::default();
+        ProjectFile {
+            board: d.board,
+            breadboards: None,
+            breadboard: None,
+            board_origin: d.board_origin,
+            breadboard_origin: None,
+            components: Vec::new(),
+            wires: Vec::new(),
+            hex_path: String::new(),
+        }
+    }
+}
+
+impl From<ProjectFile> for Project {
+    fn from(f: ProjectFile) -> Project {
+        let breadboards = f.breadboards.unwrap_or_else(|| {
+            let origin = f.breadboard_origin.unwrap_or(GridPos::new(30, 0));
+            vec![PlacedBreadboard::new(0, f.breadboard.unwrap_or_default()).at(origin, 0)]
+        });
+        Project {
+            board: f.board,
+            breadboards,
+            board_origin: f.board_origin,
+            components: f.components,
+            wires: f.wires,
+            hex_path: f.hex_path,
+            rev: Rev::default(),
+        }
+    }
+}
+
 impl Default for Project {
     fn default() -> Self {
         Project {
             board: "uno".into(),
-            breadboard: BreadboardKind::Full,
+            breadboards: vec![
+                PlacedBreadboard::new(0, BreadboardKind::Full).at(GridPos::new(30, 0), 0)
+            ],
             board_origin: GridPos::new(0, 0),
-            breadboard_origin: GridPos::new(30, 0),
             components: Vec::new(),
             wires: Vec::new(),
             hex_path: String::new(),
@@ -294,7 +337,9 @@ impl Project {
         let cells = (w / PITCH_MM).ceil() as i32 + 2;
         Project {
             board: name.into(),
-            breadboard_origin: GridPos::new(cells, 0),
+            breadboards: vec![
+                PlacedBreadboard::new(0, BreadboardKind::Full).at(GridPos::new(cells, 0), 0)
+            ],
             ..Project::default()
         }
     }
@@ -303,7 +348,9 @@ impl Project {
     pub fn workspace(&self, board: &Board) -> Result<Workspace, GridError> {
         let mut ws = Workspace::new();
         ws.place_board(self.board_origin, board)?;
-        ws.place_breadboard(self.breadboard_origin, &self.breadboard.build())?;
+        for bb in &self.breadboards {
+            ws.place_spec(bb.clone())?;
+        }
         Ok(ws)
     }
 
@@ -353,8 +400,8 @@ impl Project {
     /// Core circuit description: breadboard, wires, and every part with its leg holes.
     /// Part names refer to `instance_library(lib)`.
     pub fn to_circuit_spec(&self, lib: &ComponentLibrary) -> Result<CircuitSpec, ProjectError> {
-        let bb = self.breadboard.build();
-        let mut occ = placement::Occupancy::new();
+        let mut occ: std::collections::HashMap<(usize, Hole), String> =
+            std::collections::HashMap::new();
         let mut components = Vec::new();
         for p in &self.components {
             let err = |error| ProjectError::Placement {
@@ -367,12 +414,13 @@ impl Project {
                     id: p.id.clone(),
                     component: p.component.clone(),
                 })?;
-            if p.origin.0 != 0 {
-                return Err(err(PlaceError::NoAnchor));
-            }
+            let bb = self
+                .breadboard(p.origin.0)
+                .ok_or_else(|| err(PlaceError::NoAnchor))?
+                .build();
             let holes = placement::leg_holes(&bb, def, p.origin.1, p.rotation).map_err(err)?;
             for (pin, h) in holes.iter().enumerate() {
-                if let Some(by) = occ.insert(*h, p.id.clone()) {
+                if let Some(by) = occ.insert((p.origin.0, *h), p.id.clone()) {
                     return Err(err(PlaceError::Occupied { pin, by }));
                 }
             }
@@ -383,11 +431,11 @@ impl Project {
             components.push(PlacedComponent {
                 id: p.id.clone(),
                 component: name,
-                holes: holes.into_iter().map(|h| (0, h)).collect(),
+                holes: holes.into_iter().map(|h| (p.origin.0, h)).collect(),
             });
         }
         Ok(CircuitSpec {
-            breadboards: vec![bb],
+            breadboards: self.breadboards.clone(),
             wires: self.wires.clone(),
             components,
         })
@@ -396,9 +444,11 @@ impl Project {
     /// Warnings for the UI: strip shorts, unconnected legs, anything the circuit rejects.
     pub fn validate(&self, lib: &ComponentLibrary, board: &Board) -> Vec<String> {
         let mut out = Vec::new();
-        let bb = self.breadboard.build();
         let none = placement::Occupancy::new();
         for p in &self.components {
+            let Some(bb) = self.breadboard(p.origin.0).map(|b| b.build()) else {
+                continue;
+            };
             if let Some(def) = lib.get(&p.component) {
                 let c = placement::check(&bb, def, p.origin.1, p.rotation, &none, None);
                 out.extend(c.warnings.iter().map(|w| format!("{}: {w}", p.id)));
@@ -495,7 +545,7 @@ impl Project {
 
     /// Whether `add_wire(a, b)` would succeed.
     pub fn check_wire(&self, a: &Node, b: &Node) -> Result<(), WireError> {
-        let bad = |n: &Node| matches!(n, Node::Hole { breadboard, .. } if *breadboard != 0);
+        let bad = |n: &Node| matches!(n, Node::Hole { breadboard, .. } if self.breadboard(*breadboard).is_none());
         if bad(a) || bad(b) {
             return Err(WireError::UnknownBreadboard);
         }
@@ -600,25 +650,138 @@ impl Project {
     pub fn board_origin_mm(&self) -> (f64, f64) {
         self.board_origin.to_mm()
     }
+    /// Origin (mm) of the first breadboard, or the board origin if there is none.
     pub fn breadboard_origin_mm(&self) -> (f64, f64) {
-        self.breadboard_origin.to_mm()
+        self.breadboards
+            .first()
+            .map_or(self.board_origin, |b| b.origin_cell)
+            .to_mm()
     }
 
-    /// Bounding box of board and breadboard in mm: `(min_x, min_y, max_x, max_y)`.
-    pub fn bounds_mm(&self, board: Option<&Board>) -> (f64, f64, f64, f64) {
-        let bb = self.breadboard.build();
-        let (cw, ch) = bb.size_cells();
-        let (bx, by) = self.breadboard_origin_mm();
-        let (mut x0, mut y0) = (bx, by);
-        let (mut x1, mut y1) = (bx + cw as f64 * PITCH_MM, by + ch as f64 * PITCH_MM);
-        if let Some(l) = board.and_then(|b| b.layout.as_ref()) {
-            let (ox, oy) = self.board_origin_mm();
-            x0 = x0.min(ox);
-            y0 = y0.min(oy);
-            x1 = x1.max(ox + l.width_mm);
-            y1 = y1.max(oy + l.height_mm);
+    /// Breadboard with this id (the value stored in `Node::Hole::breadboard` and part origins).
+    pub fn breadboard(&self, id: usize) -> Option<&PlacedBreadboard> {
+        self.breadboards.iter().find(|b| b.id.index() == id)
+    }
+
+    /// Model of the first breadboard (full-size default when the project has none).
+    pub fn primary_breadboard(&self) -> Breadboard {
+        self.breadboards
+            .first()
+            .map_or_else(Breadboard::full, |b| b.build())
+    }
+
+    /// Unused breadboard id above all existing ones.
+    pub fn next_breadboard_id(&self) -> BreadboardId {
+        BreadboardId(
+            self.breadboards
+                .iter()
+                .map(|b| b.id.0.saturating_add(1))
+                .max()
+                .unwrap_or(0),
+        )
+    }
+
+    /// Add a breadboard (bumps the revision); fails on overlap with the board or another
+    /// breadboard.
+    pub fn add_breadboard(
+        &mut self,
+        board: &Board,
+        preset: BreadboardPreset,
+        origin: GridPos,
+        rotation: u8,
+    ) -> Result<BreadboardId, GridError> {
+        let id = self.next_breadboard_id();
+        let spec = PlacedBreadboard::new(id.0, preset).at(origin, rotation);
+        let mut trial = self.clone();
+        trial.breadboards.push(spec.clone());
+        trial.workspace(board)?;
+        self.breadboards.push(spec);
+        self.touch();
+        Ok(id)
+    }
+
+    /// Remove a breadboard with every part and wire that touches it.
+    pub fn remove_breadboard(&mut self, id: BreadboardId) -> bool {
+        let n = self.breadboards.len();
+        self.breadboards.retain(|b| b.id != id);
+        if self.breadboards.len() == n {
+            return false;
         }
-        (x0, y0, x1, y1)
+        let on = |bb: usize| bb == id.index();
+        self.components.retain(|p| !on(p.origin.0));
+        self.wires.retain(|w| {
+            ![&w.a, &w.b]
+                .iter()
+                .any(|n| matches!(n, Node::Hole { breadboard, .. } if on(*breadboard)))
+        });
+        self.touch();
+        true
+    }
+
+    /// Hole nearest to `mm` within `radius_mm`, over all breadboards. Breadboards whose
+    /// (rotated) bounding box, grown by the radius, misses the point are skipped.
+    pub fn nearest_hole_mm(&self, mm: (f64, f64), radius_mm: f64) -> Option<(usize, Hole)> {
+        if !mm.0.is_finite() || !mm.1.is_finite() || !radius_mm.is_finite() {
+            return None;
+        }
+        let mut best: Option<(f64, usize, Hole)> = None;
+        for spec in &self.breadboards {
+            let (w, h) = spec.size_cells();
+            let (ox, oy) = spec.origin_cell.to_mm();
+            let r = radius_mm + PITCH_MM;
+            if mm.0 < ox - r
+                || mm.1 < oy - r
+                || mm.0 > ox + w as f64 * PITCH_MM + r
+                || mm.1 > oy + h as f64 * PITCH_MM + r
+            {
+                continue;
+            }
+            let bb = spec.build();
+            let (bw, bh) = bb.size_cells();
+            let rot = spec.rotation % 4;
+            let cx = ((mm.0 - ox) / PITCH_MM).round() as i64;
+            let cy = ((mm.1 - oy) / PITCH_MM).round() as i64;
+            for dy in -1..=1_i64 {
+                for dx in -1..=1_i64 {
+                    let (gx, gy) = (cx + dx, cy + dy);
+                    // Inverse of `Breadboard::hole_cell_rot`.
+                    let (lx, ly) = match rot {
+                        0 => (gx, gy),
+                        1 => (gy, bh as i64 - 1 - gx),
+                        2 => (bw as i64 - 1 - gx, bh as i64 - 1 - gy),
+                        _ => (bw as i64 - 1 - gy, gx),
+                    };
+                    let Some(hole) = crate::view::hole_at_cell(&bb, lx, ly) else {
+                        continue;
+                    };
+                    let Some(p) = spec.hole_mm(hole) else {
+                        continue;
+                    };
+                    let d = ((p.0 - mm.0).powi(2) + (p.1 - mm.1).powi(2)).sqrt();
+                    if d <= radius_mm && best.is_none_or(|b| d < b.0) {
+                        best = Some((d, spec.id.index(), hole));
+                    }
+                }
+            }
+        }
+        best.map(|(_, id, hole)| (id, hole))
+    }
+
+    /// Bounding box of board and breadboards in mm: `(min_x, min_y, max_x, max_y)`.
+    pub fn bounds_mm(&self, board: Option<&Board>) -> (f64, f64, f64, f64) {
+        let (ox, oy) = self.board_origin_mm();
+        let mut b = (ox, oy, ox, oy);
+        if let Some(l) = board.and_then(|b| b.layout.as_ref()) {
+            b.2 = ox + l.width_mm;
+            b.3 = oy + l.height_mm;
+        }
+        for spec in &self.breadboards {
+            let (cw, ch) = spec.size_cells();
+            let (x, y) = spec.origin_cell.to_mm();
+            let (x1, y1) = (x + cw as f64 * PITCH_MM, y + ch as f64 * PITCH_MM);
+            b = (b.0.min(x), b.1.min(y), b.2.max(x1), b.3.max(y1));
+        }
+        b
     }
 }
 
@@ -645,7 +808,7 @@ mod tests {
                 BreadboardKind::FullSplit,
             ] {
                 let mut p = Project::default_for(n, &b);
-                p.breadboard = kind;
+                p.breadboards[0].preset = kind;
                 p.workspace(&b).unwrap();
             }
         }
@@ -655,7 +818,7 @@ mod tests {
     fn overlap_is_detected() {
         let b = load("uno");
         let mut p = Project::default_for("uno", &b);
-        p.breadboard_origin = GridPos::new(1, 1);
+        p.breadboards[0].origin_cell = GridPos::new(1, 1);
         assert!(p.workspace(&b).is_err());
     }
 
@@ -663,7 +826,7 @@ mod tests {
     fn serde_round_trip() {
         let b = load("uno");
         let mut p = Project::default_for("uno", &b);
-        p.breadboard = BreadboardKind::Half;
+        p.breadboards[0].preset = BreadboardKind::Half;
         p.hex_path = "x.hex".into();
         p.wires.push(Wire {
             a: Node::BoardPin("D13".into()),
@@ -844,7 +1007,9 @@ mod tests {
         let p: Project = serde_json::from_str(old).unwrap();
         assert_eq!(p.components[0].rotation, Rotation::R0);
         assert_eq!(p.components[0].color, None);
-        assert_eq!(p.breadboard, BreadboardKind::Full);
+        assert_eq!(p.breadboards.len(), 1);
+        assert_eq!(p.breadboards[0].preset, BreadboardKind::Full);
+        assert_eq!(p.breadboards[0].origin_cell, GridPos::new(30, 0));
         let path = std::env::temp_dir().join(format!("pinboard_proj_{}.json", std::process::id()));
         let q = led_project();
         q.save(&path).unwrap();
@@ -975,5 +1140,75 @@ mod tests {
         let p = Project::default_for("uno", &b);
         let (x0, y0, x1, y1) = p.bounds_mm(Some(&b));
         assert!(x0 <= 0.0 && y0 <= 0.0 && x1 > 68.58 && y1 >= 53.34);
+    }
+
+    #[test]
+    fn old_single_breadboard_json_migrates() {
+        let old = r#"{"board":"uno","breadboard":"Half","board_origin":{"x":0,"y":0},"breadboard_origin":{"x":12,"y":3},"components":[{"id":"r1","component":"resistor","origin":[0,{"Strip":{"col":"b","row":3}}]}],"wires":[{"a":{"BoardPin":"D13"},"b":{"Hole":{"breadboard":0,"hole":{"Strip":{"col":"a","row":5}}}}}],"hex_path":"x.hex"}"#;
+        let p: Project = serde_json::from_str(old).unwrap();
+        assert_eq!(p.breadboards.len(), 1);
+        assert_eq!(p.breadboards[0].id, BreadboardId(0));
+        assert_eq!(p.breadboards[0].preset, BreadboardKind::Half);
+        assert_eq!(p.breadboards[0].origin_cell, GridPos::new(12, 3));
+        assert_eq!(p.hex_path, "x.hex");
+        assert!(p
+            .check_wire(&p.wires[0].a, &Node::BoardPin("D12".into()))
+            .is_ok());
+        let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+    }
+
+    #[test]
+    fn two_breadboards_spec_hit_test_and_history() {
+        let b = load("uno");
+        let mut p = Project::default_for("uno", &b);
+        let id = p
+            .add_breadboard(&b, BreadboardPreset::Mini, GridPos::new(30, 30), 1)
+            .unwrap();
+        assert_eq!(id, BreadboardId(1));
+        assert!(p
+            .add_breadboard(&b, BreadboardPreset::Mini, GridPos::new(30, 30), 0)
+            .is_err());
+        let lib = ComponentLibrary::scan(format!("{}/../components", env!("CARGO_MANIFEST_DIR")))
+            .unwrap();
+        let mut part = PlacedPart::new("r1", "resistor", Hole::strip('b', 3), Rotation::R0);
+        part.origin.0 = 1;
+        p.add_part(part);
+        let spec = p.to_circuit_spec(&lib).unwrap();
+        assert_eq!(spec.breadboards.len(), 2);
+        assert!(spec.components[0].holes.iter().all(|h| h.0 == 1));
+        // Hit test finds holes on the rotated second breadboard and not on empty canvas.
+        let target = p.breadboards[1].hole_mm(Hole::strip('c', 4)).unwrap();
+        assert_eq!(
+            p.nearest_hole_mm(target, 1.0),
+            Some((1, Hole::strip('c', 4)))
+        );
+        assert_eq!(p.nearest_hole_mm((-500.0, -500.0), 1.0), None);
+        let first = p.breadboards[0].hole_mm(Hole::strip('a', 1)).unwrap();
+        assert_eq!(
+            p.nearest_hole_mm(first, 1.0),
+            Some((0, Hole::strip('a', 1)))
+        );
+        // Wires may use either breadboard; unknown ids are rejected.
+        let n = |bb, r| Node::Hole {
+            breadboard: bb,
+            hole: Hole::strip('a', r),
+        };
+        assert!(p.add_wire(n(0, 1), n(1, 1)).is_ok());
+        assert_eq!(
+            p.add_wire(n(0, 1), n(5, 1)),
+            Err(WireError::UnknownBreadboard)
+        );
+        // Revision and undo cover breadboards.
+        let rev = p.revision();
+        let mut h = History::default();
+        h.record(&p);
+        assert!(p.remove_breadboard(BreadboardId(1)));
+        assert_ne!(p.revision(), rev);
+        assert_eq!(p.breadboards.len(), 1);
+        assert!(p.components.is_empty() && p.wires.is_empty());
+        assert!(h.undo(&mut p));
+        assert_eq!(p.breadboards.len(), 2);
+        assert_eq!(p.components.len(), 1);
     }
 }

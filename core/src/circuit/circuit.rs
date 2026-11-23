@@ -1,6 +1,6 @@
 //! Circuit: board pins + breadboard + components -> nets -> DC solve -> MCU pin levels.
 use super::behavior::{kind_of, Kind};
-use super::breadboard::{Breadboard, Hole};
+use super::breadboard::{de_breadboards, BreadboardSpec, Hole};
 use super::component_loader::ComponentLibrary;
 use super::netlist::{
     board_pin_names, Leg, Netlist, NetlistError, NetlistSpec, Node, PinRef, Wire,
@@ -25,13 +25,35 @@ pub struct PlacedComponent {
 /// Saveable circuit description (the board comes separately).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct CircuitSpec {
-    pub breadboards: Vec<Breadboard>,
+    /// Placed breadboards. Old files with bare `Breadboard` entries and index-addressed holes
+    /// load as breadboards with id = index.
+    #[serde(default, deserialize_with = "de_breadboards")]
+    pub breadboards: Vec<BreadboardSpec>,
+    #[serde(default)]
     pub wires: Vec<Wire>,
+    #[serde(default)]
     pub components: Vec<PlacedComponent>,
+}
+
+impl CircuitSpec {
+    /// One breadboard with id 0 at the origin (the pre-multi-breadboard shape).
+    pub fn single_breadboard(
+        bb: &super::breadboard::Breadboard,
+        wires: Vec<Wire>,
+        components: Vec<PlacedComponent>,
+    ) -> Self {
+        CircuitSpec {
+            breadboards: vec![BreadboardSpec::from_breadboard(0, bb)],
+            wires,
+            components,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CircuitError {
+    /// Legs of a non-jumper part sit on different breadboards.
+    LegsOnDifferentBreadboards(String),
     Netlist(NetlistError),
     UnknownComponent(String),
     DuplicateId(String),
@@ -51,6 +73,9 @@ impl std::fmt::Display for CircuitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CircuitError::Netlist(e) => write!(f, "{e}"),
+            CircuitError::LegsOnDifferentBreadboards(c) => {
+                write!(f, "{c}: legs are on different breadboards")
+            }
             CircuitError::UnknownComponent(c) => write!(f, "unknown component {c}"),
             CircuitError::DuplicateId(c) => write!(f, "duplicate instance id {c}"),
             CircuitError::UnsupportedBehavior { id, reason } => write!(f, "{id}: {reason}"),
@@ -164,6 +189,9 @@ impl Circuit {
                     got: pc.holes.len(),
                 }
                 .into());
+            }
+            if !matches!(kind, Kind::Jumper) && pc.holes.iter().any(|h| h.0 != pc.holes[0].0) {
+                return Err(CircuitError::LegsOnDifferentBreadboards(pc.id.clone()));
             }
             for (p, (bb, hole)) in comp.pins.iter().zip(&pc.holes) {
                 ns.legs.push(Leg {

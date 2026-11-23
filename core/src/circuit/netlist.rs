@@ -1,5 +1,5 @@
 //! Net calculation with union-find over holes, board pins and component pins.
-use super::breadboard::{Breadboard, GroupKey, Hole};
+use super::breadboard::{de_breadboards, Breadboard, BreadboardSpec, GroupKey, Hole};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -47,7 +47,9 @@ pub struct Leg {
 /// Plain, saveable description of a circuit.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct NetlistSpec {
-    pub breadboards: Vec<Breadboard>,
+    /// Old files with bare `Breadboard` entries still load (id = list index).
+    #[serde(deserialize_with = "de_breadboards")]
+    pub breadboards: Vec<BreadboardSpec>,
     pub board_pins: Vec<String>,
     pub wires: Vec<Wire>,
     pub legs: Vec<Leg>,
@@ -57,7 +59,7 @@ impl NetlistSpec {
     pub fn build(&self) -> Result<Netlist, NetlistError> {
         let mut n = Netlist::new();
         for b in &self.breadboards {
-            n.add_breadboard(b.clone());
+            n.add_breadboard_spec(b.clone())?;
         }
         for p in &self.board_pins {
             n.add_board_pin(p);
@@ -75,6 +77,7 @@ impl NetlistSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NetlistError {
     UnknownBreadboard(usize),
+    DuplicateBreadboard(usize),
     UnknownHole {
         breadboard: usize,
         hole: Hole,
@@ -97,6 +100,7 @@ impl std::fmt::Display for NetlistError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             NetlistError::UnknownBreadboard(i) => write!(f, "no breadboard {i}"),
+            NetlistError::DuplicateBreadboard(i) => write!(f, "duplicate breadboard id {i}"),
             NetlistError::UnknownHole { breadboard, hole } => {
                 write!(f, "breadboard {breadboard} has no hole {hole:?}")
             }
@@ -142,6 +146,8 @@ pub struct Netlist {
     parent: Vec<usize>,
     size: Vec<usize>,
     occupied: HashMap<(usize, Hole), PinRef>,
+    /// Breadboard models by id value.
+    boards: HashMap<usize, Breadboard>,
 }
 
 impl Netlist {
@@ -184,10 +190,29 @@ impl Netlist {
         self.size[a] += self.size[b];
     }
 
-    /// Add a breadboard (all its holes become nodes, strips/rails connected).
-    /// Returns its index.
+    /// Add a breadboard under the next free id (convenience for one-off use). Returns the id.
     pub fn add_breadboard(&mut self, bb: Breadboard) -> usize {
-        let idx = self.spec.breadboards.len();
+        let id = self
+            .spec
+            .breadboards
+            .iter()
+            .map(|b| b.id.index() + 1)
+            .max()
+            .unwrap_or(0);
+        let spec = BreadboardSpec::from_breadboard(id as u32, &bb);
+        // The id is fresh, so this cannot fail.
+        let _ = self.add_breadboard_spec(spec);
+        id
+    }
+
+    /// Add a breadboard (all its holes become nodes; strips and rails connect per breadboard).
+    /// Ids are unique; strips of different breadboards never share a net.
+    pub fn add_breadboard_spec(&mut self, spec: BreadboardSpec) -> Result<usize, NetlistError> {
+        let idx = spec.id.index();
+        if self.boards.contains_key(&idx) {
+            return Err(NetlistError::DuplicateBreadboard(idx));
+        }
+        let bb = spec.build();
         let mut anchors: HashMap<GroupKey, usize> = HashMap::new();
         for hole in bb.holes() {
             let n = self.node(Node::Hole {
@@ -203,8 +228,9 @@ impl Netlist {
                 }
             }
         }
-        self.spec.breadboards.push(bb);
-        idx
+        self.boards.insert(idx, bb);
+        self.spec.breadboards.push(spec);
+        Ok(idx)
     }
 
     /// Register a board header pin by name. Re-adding a name is a no-op, so
@@ -220,9 +246,8 @@ impl Netlist {
         match n {
             Node::Hole { breadboard, hole } => {
                 let bb = self
-                    .spec
-                    .breadboards
-                    .get(*breadboard)
+                    .boards
+                    .get(breadboard)
                     .ok_or(NetlistError::UnknownBreadboard(*breadboard))?;
                 if !bb.contains(*hole) {
                     return Err(NetlistError::UnknownHole {

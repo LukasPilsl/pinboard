@@ -1,8 +1,10 @@
 //! Phase 3 end-to-end: real blink firmware drives an LED through a 220 ohm resistor on a breadboard.
 use pinboard_core::board::Board;
 use pinboard_core::circuit::component_loader::ComponentLibrary;
+use pinboard_core::circuit::GridPos;
 use pinboard_core::circuit::{
-    Breadboard, Circuit, CircuitSpec, Hole, Node, PlacedComponent, Polarity, RailSide, Wire,
+    BreadboardPreset, BreadboardSpec, Circuit, CircuitSpec, Hole, Node, PlacedComponent, Polarity,
+    RailSide, Wire,
 };
 use pinboard_core::mcu::assemble::{mcu_for_board, McuOptions};
 
@@ -25,7 +27,7 @@ fn spec() -> CircuitSpec {
         hole: Hole::rail(RailSide::Bottom, Polarity::Minus, i),
     };
     CircuitSpec {
-        breadboards: vec![Breadboard::full()],
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
         wires: vec![
             Wire {
                 a: Node::BoardPin("D13".into()),
@@ -56,8 +58,12 @@ fn spec() -> CircuitSpec {
 }
 
 fn run(name: &str, hex: &str) {
+    run_spec(name, hex, &spec());
+}
+
+fn run_spec(name: &str, hex: &str, spec: &CircuitSpec) {
     let b = board(name);
-    let mut circuit = Circuit::build(&b, &lib(), &spec()).unwrap();
+    let mut circuit = Circuit::build(&b, &lib(), spec).unwrap();
     let (mut mcu, _h) = mcu_for_board(&b, McuOptions::default()).unwrap();
     mcu.load_hex(hex).unwrap();
     let mut samples: Vec<(u64, bool, f64)> = Vec::new();
@@ -98,5 +104,50 @@ fn led_blinks_on_mega() {
     run(
         "mega2560",
         include_str!("../../firmware/out/blink_mega2560.hex"),
+    );
+}
+
+/// Same blink circuit on a SECOND breadboard (bb0 stays empty), reached with jumper wires.
+fn spec_second_breadboard() -> CircuitSpec {
+    let h = |c, r| Node::Hole {
+        breadboard: 1,
+        hole: Hole::strip(c, r),
+    };
+    let rail = |i| Node::Hole {
+        breadboard: 1,
+        hole: Hole::rail(RailSide::Bottom, Polarity::Minus, i),
+    };
+    let wire = |a, b| Wire { a, b };
+    CircuitSpec {
+        breadboards: vec![
+            BreadboardSpec::new(0, BreadboardPreset::Full),
+            BreadboardSpec::new(1, BreadboardPreset::Half).at(GridPos::new(0, 30), 0),
+        ],
+        wires: vec![
+            wire(Node::BoardPin("D13".into()), h('a', 10)),
+            wire(Node::BoardPin("GND".into()), rail(0)),
+            wire(h('a', 14), rail(3)),
+        ],
+        components: vec![
+            PlacedComponent {
+                id: "led1".into(),
+                component: "led".into(),
+                holes: vec![(1, Hole::strip('b', 10)), (1, Hole::strip('b', 11))],
+            },
+            PlacedComponent {
+                id: "r1".into(),
+                component: "resistor".into(),
+                holes: vec![(1, Hole::strip('c', 11)), (1, Hole::strip('c', 14))],
+            },
+        ],
+    }
+}
+
+#[test]
+fn led_blinks_on_second_breadboard() {
+    run_spec(
+        "uno",
+        include_str!("../../firmware/out/blink_uno.hex"),
+        &spec_second_breadboard(),
     );
 }

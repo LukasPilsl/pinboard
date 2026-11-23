@@ -2,7 +2,8 @@ use pinboard_core::board::Board;
 use pinboard_core::circuit::component_loader::ComponentLibrary;
 use pinboard_core::circuit::solver::{solve, Element, SolveError, SolverOptions};
 use pinboard_core::circuit::{
-    Breadboard, Circuit, CircuitError, CircuitSpec, Hole, Node, PlacedComponent, Wire,
+    BreadboardPreset, BreadboardSpec, Circuit, CircuitError, CircuitSpec, Hole, Node,
+    PlacedComponent, Wire,
 };
 use pinboard_core::mcu::PinBus;
 
@@ -130,7 +131,7 @@ fn led_circuit(reversed: bool) -> Circuit {
         [('b', 10), ('b', 11)]
     };
     let spec = CircuitSpec {
-        breadboards: vec![Breadboard::full()],
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
         wires: vec![
             wire(bp("D13"), strip('a', 10)),
             wire(bp("GND"), strip('a', 14)),
@@ -175,7 +176,7 @@ fn reversed_led_off_in_circuit() {
 #[test]
 fn pullup_button() {
     let spec = CircuitSpec {
-        breadboards: vec![Breadboard::full()],
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
         wires: vec![
             wire(bp("D2"), strip('a', 10)),
             wire(bp("GND"), strip('a', 12)),
@@ -208,7 +209,7 @@ fn pullup_button() {
 #[test]
 fn rail_short_is_rejected() {
     let spec = CircuitSpec {
-        breadboards: vec![Breadboard::full()],
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
         wires: vec![
             wire(bp("5V"), strip('a', 1)),
             wire(bp("GND"), strip('b', 1)),
@@ -221,7 +222,7 @@ fn rail_short_is_rejected() {
     ));
     // Through a jumper component too.
     let spec = CircuitSpec {
-        breadboards: vec![Breadboard::full()],
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
         wires: vec![
             wire(bp("5V"), strip('a', 1)),
             wire(bp("GND"), strip('a', 2)),
@@ -234,7 +235,7 @@ fn rail_short_is_rejected() {
 #[test]
 fn build_errors() {
     let mut spec = CircuitSpec {
-        breadboards: vec![Breadboard::full()],
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
         wires: vec![],
         components: vec![part("x", "nothing", &[('a', 1)])],
     };

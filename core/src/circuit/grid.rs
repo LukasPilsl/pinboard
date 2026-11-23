@@ -1,5 +1,5 @@
 //! 2.54 mm grid snapping and placement of the board and breadboards.
-use super::breadboard::Breadboard;
+use super::breadboard::{Breadboard, BreadboardSpec};
 use crate::board::Board;
 use serde::{Deserialize, Serialize};
 
@@ -9,7 +9,9 @@ pub const PITCH_MM: f64 = 2.54;
 pub const MAX_CELL: i32 = 1_000_000;
 
 /// A cell on the 2.54 mm grid. `x` grows right, `y` grows down.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize,
+)]
 pub struct GridPos {
     pub x: i32,
     pub y: i32,
@@ -105,7 +107,7 @@ fn check_origin(o: GridPos) -> Result<(), GridError> {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Workspace {
     pub board: Option<Rect>,
-    pub breadboards: Vec<(Breadboard, GridPos)>,
+    pub breadboards: Vec<BreadboardSpec>,
 }
 
 impl Workspace {
@@ -141,8 +143,8 @@ impl Workspace {
             w: cells(width_mm)?,
             h: cells(height_mm)?,
         };
-        for (i, (bb, p)) in self.breadboards.iter().enumerate() {
-            if r.overlaps(&bb_rect(bb, *p)) {
+        for (i, bb) in self.breadboards.iter().enumerate() {
+            if r.overlaps(&spec_rect(bb)) {
                 return Err(GridError::Overlap {
                     new: "board".into(),
                     existing: format!("breadboard {i}"),
@@ -153,14 +155,38 @@ impl Workspace {
         Ok(())
     }
 
-    /// Place a breadboard; returns its index.
+    /// Place an unrotated breadboard under the next free id; returns its index.
     pub fn place_breadboard(
         &mut self,
         origin: GridPos,
         bb: &Breadboard,
     ) -> Result<usize, GridError> {
-        check_origin(origin)?;
-        let r = bb_rect(bb, origin);
+        let id = self
+            .breadboards
+            .iter()
+            .map(|b| b.id.0 + 1)
+            .max()
+            .unwrap_or(0);
+        self.place_spec(BreadboardSpec::from_breadboard(id, bb).at(origin, 0))
+    }
+
+    /// Place a breadboard (origin and rotation from the spec); returns its index.
+    /// Touching edges are allowed, interiors may not overlap the board or another breadboard.
+    pub fn place_spec(&mut self, spec: BreadboardSpec) -> Result<usize, GridError> {
+        self.check_spec(&spec, None)?;
+        self.breadboards.push(spec);
+        Ok(self.breadboards.len() - 1)
+    }
+
+    /// Whether `spec` could be placed (e.g. while dragging). `ignore` is the id of a
+    /// breadboard being moved, which does not count as an obstacle.
+    pub fn check_spec(
+        &self,
+        spec: &BreadboardSpec,
+        ignore: Option<super::breadboard::BreadboardId>,
+    ) -> Result<(), GridError> {
+        check_origin(spec.origin_cell)?;
+        let r = spec_rect(spec);
         if let Some(b) = &self.board {
             if r.overlaps(b) {
                 return Err(GridError::Overlap {
@@ -169,16 +195,20 @@ impl Workspace {
                 });
             }
         }
-        for (i, (o, p)) in self.breadboards.iter().enumerate() {
-            if r.overlaps(&bb_rect(o, *p)) {
+        for (i, o) in self.breadboards.iter().enumerate() {
+            if Some(o.id) != ignore && r.overlaps(&spec_rect(o)) {
                 return Err(GridError::Overlap {
                     new: "breadboard".into(),
                     existing: format!("breadboard {i}"),
                 });
             }
         }
-        self.breadboards.push((bb.clone(), origin));
-        Ok(self.breadboards.len() - 1)
+        Ok(())
+    }
+
+    /// Index of the breadboard with this id.
+    pub fn index_of(&self, id: super::breadboard::BreadboardId) -> Option<usize> {
+        self.breadboards.iter().position(|b| b.id == id)
     }
 }
 
@@ -190,7 +220,11 @@ fn cells(mm: f64) -> Result<u32, GridError> {
     Ok((c as u32).max(1))
 }
 
-fn bb_rect(bb: &Breadboard, origin: GridPos) -> Rect {
-    let (w, h) = bb.size_cells();
-    Rect { origin, w, h }
+fn spec_rect(spec: &BreadboardSpec) -> Rect {
+    let (w, h) = spec.size_cells();
+    Rect {
+        origin: spec.origin_cell,
+        w,
+        h,
+    }
 }

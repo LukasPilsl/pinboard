@@ -54,3 +54,32 @@ from zero. `Workspace` places the board (`place_board`) and breadboards
 no per-pin names, so GND/5V/3V3/VIN are not present. `board_pin_names` falls
 back to `"<HEADER>.<index>"`. Header `pins` lists need to be added for named
 power nets.
+
+## Several breadboards
+
+A circuit holds N breadboards. Each is a `BreadboardSpec { id, preset, origin_cell, rotation }`:
+`id` is a `BreadboardId(u32)`, unique per circuit; `Node::Hole { breadboard, hole }`, legs and
+`PlacedComponent::holes` carry the id value (`id.index()`) as `breadboard`. Strips and rails are
+joined per breadboard, so `a1` on breadboard 0 and `a1` on breadboard 1 are different nets until a
+wire joins them. A wire endpoint is a hole of any breadboard or a board header pin.
+
+Presets (`BreadboardPreset::all()`, for the palette): `Full` "Breadboard 830" (63 x 10 + 4 x 50),
+`Half` "Breadboard 400" (30 x 10 + 4 x 25), `FullSplit` "Breadboard 830 (split rails)", `Mini`
+"Breadboard 170" (17 rows x 10 = 170 tie points, no rails: the common mini board), plus
+`Custom { name, rows, rail_len, rails_split }`.
+
+Placement: `origin_cell` is the top-left cell, `rotation` is clockwise quarter turns (taken mod 4; odd
+turns swap width and height). `Breadboard::hole_mm_at(origin, quarter_turns, hole)` gives the hole
+position in mm on the workspace (`hole_cell_rot` in cells); unknown holes return `None`.
+`Workspace::place_spec` / `check_spec(spec, ignore)` refuse overlap with the board or another
+breadboard (touching is fine); `ignore` lets a breadboard being dragged skip itself.
+
+Rule for parts: all legs of one part must be on the same breadboard
+(`CircuitError::LegsOnDifferentBreadboards`), except the `jumper` component type, which may bridge
+breadboards. Use wires to link breadboards.
+
+Migration: old specs have `breadboards: [ { name, rows, rail_len, rails_split } ]` and holes that
+address a breadboard by list index. They still deserialize (`NetlistSpec` and `CircuitSpec`): each
+bare entry becomes a `BreadboardSpec` with `id = index`, matching preset (or `Custom`), origin
+(0, 0) and no rotation, so existing hole addresses stay valid. `CircuitSpec::single_breadboard` and
+`Netlist::add_breadboard(Breadboard)` remain as conveniences.

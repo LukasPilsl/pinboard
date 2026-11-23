@@ -1,7 +1,7 @@
 # Circuit layer and DC solver (`core/src/circuit/`)
 
 `Circuit::build(&Board, &ComponentLibrary, &CircuitSpec)` joins the board header pins, breadboards, wires and
-placed components into one netlist (`netlist.rs`). `CircuitSpec` (serde) holds `breadboards`, `wires` and
+placed components into one netlist (`netlist.rs`). `CircuitSpec` (serde) holds `breadboards` (a list of `BreadboardSpec`: id, preset, origin, rotation; see docs/breadboard.md, "Several breadboards"), `wires` and
 `components: Vec<PlacedComponent { id, component, holes }>`; `holes` has one `(breadboard, Hole)` per pin in the
 component's pin order. `build_with` takes `SolverOptions`.
 

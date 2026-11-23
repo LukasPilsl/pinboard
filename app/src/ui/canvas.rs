@@ -202,7 +202,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     let painter = painter.with_clip_rect(rect);
     painter.rect_filled(rect, 0.0, pal.bg);
     let v = canvas.view;
-    let bb = project.breadboard.build();
+    let bb = project.primary_breadboard();
     let (bo, bbo) = (project.board_origin_mm(), project.breadboard_origin_mm());
     draw_board(&painter, &v, min, rect, board, bo, &pal, cx.snap);
     draw_breadboard(&painter, &v, min, rect, &bb, bbo, &pal);

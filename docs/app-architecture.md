@@ -97,7 +97,7 @@ if it must be saved; it derives serde with `#[serde(default)]`).
 
 ## Canvas, project, view
 
-- `project.rs` `Project` (serde, in `AppState.project`): board name, `BreadboardKind` (Full/Half/FullSplit),
+- `project.rs` `Project` (serde, in `AppState.project`): board name, `breadboards: Vec<PlacedBreadboard>` (id, preset, origin, rotation; old single-breadboard files migrate to id 0),
   board and breadboard `GridPos` origins (2.54 mm cells), `components: Vec<PlacedPart>` (id, component,
   origin `(breadboard, Hole)`, `Rotation`, optional `resistance_ohm` / LED `color` overrides), `wires`, `hex_path`.
   `default_for(name, &Board)` puts the breadboard 2 cells right of the board; `workspace()` validates with
