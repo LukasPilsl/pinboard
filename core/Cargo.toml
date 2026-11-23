@@ -1,0 +1,10 @@
+[package]
+name = "pinboard-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Pinboard core: board definitions and AVR emulation"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"

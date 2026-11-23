@@ -1,0 +1,7 @@
+# PLACEHOLDER: real data entry is a later Phase 0 task.
+name = "Arduino Mega 2560 Rev3"
+mcu = "ATmega2560"
+digital_pins = 54
+analog_pins = 16
+uarts = 4
+unverified = ["pins"]

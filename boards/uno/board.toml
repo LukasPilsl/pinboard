@@ -1,0 +1,6 @@
+# PLACEHOLDER: real data entry is a later Phase 0 task.
+name = "Arduino Uno Rev3"
+mcu = "ATmega328P"
+digital_pins = 14
+analog_pins = 6
+unverified = ["pins"]
