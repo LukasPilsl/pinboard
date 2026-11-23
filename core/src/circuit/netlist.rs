@@ -1,0 +1,388 @@
+//! Net calculation with union-find over holes, board pins and component pins.
+use super::breadboard::{Breadboard, GroupKey, Hole};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// A component pin: component instance id plus pin name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PinRef {
+    pub component: String,
+    pub pin: String,
+}
+
+impl PinRef {
+    pub fn new(component: &str, pin: &str) -> Self {
+        PinRef {
+            component: component.into(),
+            pin: pin.into(),
+        }
+    }
+}
+
+/// Minimal view of a component for netlisting.
+pub trait Pinned {
+    fn pins(&self) -> &[PinRef];
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Node {
+    Hole { breadboard: usize, hole: Hole },
+    BoardPin(String),
+    Pin(PinRef),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wire {
+    pub a: Node,
+    pub b: Node,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Leg {
+    pub pin: PinRef,
+    pub breadboard: usize,
+    pub hole: Hole,
+}
+
+/// Plain, saveable description of a circuit.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct NetlistSpec {
+    pub breadboards: Vec<Breadboard>,
+    pub board_pins: Vec<String>,
+    pub wires: Vec<Wire>,
+    pub legs: Vec<Leg>,
+}
+
+impl NetlistSpec {
+    pub fn build(&self) -> Result<Netlist, NetlistError> {
+        let mut n = Netlist::new();
+        for b in &self.breadboards {
+            n.add_breadboard(b.clone());
+        }
+        for p in &self.board_pins {
+            n.add_board_pin(p);
+        }
+        for w in &self.wires {
+            n.add_wire(w.a.clone(), w.b.clone())?;
+        }
+        for l in &self.legs {
+            n.insert_leg(l.pin.clone(), l.breadboard, l.hole)?;
+        }
+        Ok(n)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NetlistError {
+    UnknownBreadboard(usize),
+    UnknownHole {
+        breadboard: usize,
+        hole: Hole,
+    },
+    UnknownBoardPin(String),
+    /// A hole already holds a leg.
+    HoleOccupied {
+        breadboard: usize,
+        hole: Hole,
+        by: PinRef,
+    },
+    PinAlreadyPlaced(PinRef),
+    WrongLegCount {
+        expected: usize,
+        got: usize,
+    },
+}
+
+impl std::fmt::Display for NetlistError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NetlistError::UnknownBreadboard(i) => write!(f, "no breadboard {i}"),
+            NetlistError::UnknownHole { breadboard, hole } => {
+                write!(f, "breadboard {breadboard} has no hole {hole:?}")
+            }
+            NetlistError::UnknownBoardPin(p) => write!(f, "unknown board pin {p}"),
+            NetlistError::HoleOccupied {
+                breadboard,
+                hole,
+                by,
+            } => write!(
+                f,
+                "hole {hole:?} on breadboard {breadboard} already holds {}.{}",
+                by.component, by.pin
+            ),
+            NetlistError::PinAlreadyPlaced(p) => {
+                write!(f, "pin {}.{} is already placed", p.component, p.pin)
+            }
+            NetlistError::WrongLegCount { expected, got } => {
+                write!(f, "expected {expected} holes, got {got}")
+            }
+        }
+    }
+}
+impl std::error::Error for NetlistError {}
+
+/// Stable net id: index into [`Netlist::nets`] (nets are ordered by their
+/// smallest member under `Node`'s `Ord`).
+pub type NetId = usize;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Net {
+    pub id: NetId,
+    pub members: Vec<Node>,
+}
+
+/// Names recognised as power nets, matched against board pin names.
+pub const POWER_NAMES: [&str; 4] = ["GND", "5V", "3V3", "VIN"];
+
+#[derive(Debug, Clone, Default)]
+pub struct Netlist {
+    spec: NetlistSpec,
+    index: HashMap<Node, usize>,
+    nodes: Vec<Node>,
+    parent: Vec<usize>,
+    size: Vec<usize>,
+    occupied: HashMap<(usize, Hole), PinRef>,
+}
+
+impl Netlist {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn spec(&self) -> &NetlistSpec {
+        &self.spec
+    }
+
+    fn node(&mut self, n: Node) -> usize {
+        if let Some(&i) = self.index.get(&n) {
+            return i;
+        }
+        let i = self.nodes.len();
+        self.nodes.push(n.clone());
+        self.index.insert(n, i);
+        self.parent.push(i);
+        self.size.push(1);
+        i
+    }
+
+    fn find(&self, mut i: usize) -> usize {
+        while self.parent[i] != i {
+            i = self.parent[i];
+        }
+        i
+    }
+
+    fn union(&mut self, a: usize, b: usize) {
+        let (mut a, mut b) = (self.find(a), self.find(b));
+        if a == b {
+            return;
+        }
+        if self.size[a] < self.size[b] {
+            std::mem::swap(&mut a, &mut b);
+        }
+        self.parent[b] = a;
+        self.size[a] += self.size[b];
+    }
+
+    /// Add a breadboard (all its holes become nodes, strips/rails connected).
+    /// Returns its index.
+    pub fn add_breadboard(&mut self, bb: Breadboard) -> usize {
+        let idx = self.spec.breadboards.len();
+        let mut anchors: HashMap<GroupKey, usize> = HashMap::new();
+        for hole in bb.holes() {
+            let n = self.node(Node::Hole {
+                breadboard: idx,
+                hole,
+            });
+            if let Some(g) = bb.group(hole) {
+                match anchors.get(&g) {
+                    Some(&a) => self.union(a, n),
+                    None => {
+                        anchors.insert(g, n);
+                    }
+                }
+            }
+        }
+        self.spec.breadboards.push(bb);
+        idx
+    }
+
+    /// Register a board header pin by name. Re-adding a name is a no-op, so
+    /// several physical pins with the same name (e.g. GND) share one node.
+    pub fn add_board_pin(&mut self, name: &str) {
+        if !self.spec.board_pins.iter().any(|p| p == name) {
+            self.spec.board_pins.push(name.to_string());
+        }
+        self.node(Node::BoardPin(name.to_string()));
+    }
+
+    fn check_node(&self, n: &Node) -> Result<(), NetlistError> {
+        match n {
+            Node::Hole { breadboard, hole } => {
+                let bb = self
+                    .spec
+                    .breadboards
+                    .get(*breadboard)
+                    .ok_or(NetlistError::UnknownBreadboard(*breadboard))?;
+                if !bb.contains(*hole) {
+                    return Err(NetlistError::UnknownHole {
+                        breadboard: *breadboard,
+                        hole: *hole,
+                    });
+                }
+                Ok(())
+            }
+            Node::BoardPin(p) => {
+                if self.spec.board_pins.contains(p) {
+                    Ok(())
+                } else {
+                    Err(NetlistError::UnknownBoardPin(p.clone()))
+                }
+            }
+            Node::Pin(_) => Ok(()),
+        }
+    }
+
+    /// Jumper wire between two nodes (hole/hole or hole/board pin).
+    pub fn add_wire(&mut self, a: Node, b: Node) -> Result<(), NetlistError> {
+        self.check_node(&a)?;
+        self.check_node(&b)?;
+        let (ia, ib) = (self.node(a.clone()), self.node(b.clone()));
+        self.union(ia, ib);
+        self.spec.wires.push(Wire { a, b });
+        Ok(())
+    }
+
+    /// Insert one component leg into a hole. A hole holds at most one leg and
+    /// a pin has one leg.
+    pub fn insert_leg(
+        &mut self,
+        pin: PinRef,
+        breadboard: usize,
+        hole: Hole,
+    ) -> Result<(), NetlistError> {
+        let hn = Node::Hole { breadboard, hole };
+        self.check_node(&hn)?;
+        if let Some(by) = self.occupied.get(&(breadboard, hole)) {
+            return Err(NetlistError::HoleOccupied {
+                breadboard,
+                hole,
+                by: by.clone(),
+            });
+        }
+        if self.spec.legs.iter().any(|l| l.pin == pin) {
+            return Err(NetlistError::PinAlreadyPlaced(pin));
+        }
+        let (ih, ip) = (self.node(hn), self.node(Node::Pin(pin.clone())));
+        self.union(ih, ip);
+        self.occupied.insert((breadboard, hole), pin.clone());
+        self.spec.legs.push(Leg {
+            pin,
+            breadboard,
+            hole,
+        });
+        Ok(())
+    }
+
+    /// Insert all legs of a component (one hole per pin, in pin order).
+    /// Nothing is changed if any leg is rejected.
+    pub fn insert_component<P: Pinned>(
+        &mut self,
+        c: &P,
+        holes: &[(usize, Hole)],
+    ) -> Result<(), NetlistError> {
+        let pins = c.pins();
+        if pins.len() != holes.len() {
+            return Err(NetlistError::WrongLegCount {
+                expected: pins.len(),
+                got: holes.len(),
+            });
+        }
+        let mut trial = self.clone();
+        for (p, (bb, h)) in pins.iter().zip(holes) {
+            trial.insert_leg(p.clone(), *bb, *h)?;
+        }
+        *self = trial;
+        Ok(())
+    }
+
+    /// Net id of a node, if it is known.
+    pub fn net_of(&self, n: &Node) -> Option<NetId> {
+        let i = *self.index.get(n)?;
+        let root = self.find(i);
+        self.nets_internal().1.get(&root).copied()
+    }
+
+    pub fn same_net(&self, a: &Node, b: &Node) -> bool {
+        match (self.index.get(a), self.index.get(b)) {
+            (Some(&x), Some(&y)) => self.find(x) == self.find(y),
+            _ => false,
+        }
+    }
+
+    fn nets_internal(&self) -> (Vec<Net>, HashMap<usize, NetId>) {
+        let mut groups: HashMap<usize, Vec<Node>> = HashMap::new();
+        for (i, n) in self.nodes.iter().enumerate() {
+            groups.entry(self.find(i)).or_default().push(n.clone());
+        }
+        let mut lists: Vec<(usize, Vec<Node>)> = groups.into_iter().collect();
+        for (_, m) in lists.iter_mut() {
+            m.sort();
+        }
+        lists.sort_by(|a, b| a.1[0].cmp(&b.1[0]));
+        let mut map = HashMap::new();
+        let nets = lists
+            .into_iter()
+            .enumerate()
+            .map(|(id, (root, members))| {
+                map.insert(root, id);
+                Net { id, members }
+            })
+            .collect();
+        (nets, map)
+    }
+
+    /// All nets (including single-node ones), with stable ids.
+    pub fn nets(&self) -> Vec<Net> {
+        self.nets_internal().0
+    }
+
+    /// Power names (GND, 5V, 3V3, VIN) of board pins on this net.
+    pub fn power_names(&self, id: NetId) -> Vec<String> {
+        let nets = self.nets();
+        nets.get(id)
+            .map(|n| {
+                n.members
+                    .iter()
+                    .filter_map(|m| match m {
+                        Node::BoardPin(p) if POWER_NAMES.contains(&p.as_str()) => Some(p.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Net carrying the board pin with this name (e.g. "GND").
+    pub fn named_net(&self, name: &str) -> Option<NetId> {
+        self.net_of(&Node::BoardPin(name.to_string()))
+    }
+}
+
+/// Pin names for a board's headers: `Header.pins` when given, otherwise
+/// `"<header>.<index>"` (0-based). Boards without layout give an empty list.
+pub fn board_pin_names(board: &crate::board::Board) -> Vec<String> {
+    let Some(l) = &board.layout else {
+        return Vec::new();
+    };
+    let mut v = Vec::new();
+    for h in &l.headers {
+        if h.pins.is_empty() {
+            let n = h.rows.unwrap_or(1).saturating_mul(h.cols.unwrap_or(1));
+            v.extend((0..n).map(|i| format!("{}.{}", h.name, i)));
+        } else {
+            v.extend(h.pins.iter().cloned());
+        }
+    }
+    v
+}
