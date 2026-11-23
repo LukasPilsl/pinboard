@@ -1,10 +1,17 @@
-//! Circuit layer (GUI-free): breadboard model, net calculation, grid placement and components.
+//! Circuit layer (GUI-free): breadboard model, net calculation, grid placement, components,
+//! and the DC solver that couples them to MCU pins.
+pub mod behavior;
 pub mod breadboard;
+#[allow(clippy::module_inception)]
+pub mod circuit;
 pub mod component;
 pub mod component_loader;
 pub mod grid;
 pub mod netlist;
+pub mod solver;
 
 pub use breadboard::{Breadboard, Hole, Polarity, RailSide};
+pub use circuit::{Circuit, CircuitError, CircuitSpec, CircuitState, PlacedComponent};
 pub use grid::{GridError, GridPos, Workspace, PITCH_MM};
-pub use netlist::{Netlist, NetlistError, NetlistSpec, Node, PinRef, Pinned};
+pub use netlist::{Netlist, NetlistError, NetlistSpec, Node, PinRef, Pinned, Wire};
+pub use solver::{Element, Solution, SolveError, SolverOptions};

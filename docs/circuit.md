@@ -1,0 +1,42 @@
+# Circuit layer and DC solver (`core/src/circuit/`)
+
+`Circuit::build(&Board, &ComponentLibrary, &CircuitSpec)` joins the board header pins, breadboards, wires and
+placed components into one netlist (`netlist.rs`). `CircuitSpec` (serde) holds `breadboards`, `wires` and
+`components: Vec<PlacedComponent { id, component, holes }>`; `holes` has one `(breadboard, Hole)` per pin in the
+component's pin order. `build_with` takes `SolverOptions`.
+
+## Model (DC only, f64, units V / ohm / mA)
+- Rails (fixed voltage): GND 0 (reference), 5V = `vcc`, 3V3, VIN, IOREF, taken from board pins of those names.
+- MCU output pin: Thevenin source (5 V or 0) behind `pin_out_ohm` (25). Input: `hiz_ohm` (1e9) to ground, or with
+  pull-up enabled 35 kOhm to 5 V. Pins on nets with nothing else attached are skipped.
+- Resistor: `resistance_ohm`. Jumper: 0 ohm, nets merged before solving (current reported as 0).
+- Pushbutton: a1-a2 and b1-b2 are merged; side a to b is `button_closed_ohm` (0.01) when pressed
+  (inverted if `normally_open = false`), else `button_open_ohm` (1e12). `set_pressed(id, bool)`.
+- LED: piecewise-linear diode. Off below Vf (leakage 1e-12 S), on above it with `series_resistance_ohm`.
+  Iterates on the on/off states; more than `max_iterations` (50) gives `SolveError::NoConvergence`.
+  Brightness = clamp(I / `max_current_ma`, 0, 1).
+- Every node gets 1e-12 S to ground, so floating subnets give 0 V instead of a singular matrix.
+
+## Outputs (`CircuitState`)
+`net_voltages` (per netlist net id, `None` = floating, i.e. no path of at least 0.1 uS to a source),
+`component_ma` (a->b, anode->cathode), `led_brightness`, `mcu_pin_ma` (positive = pin sources current),
+`overcurrent` (pins above `overcurrent_ma`, 40), `floating_nets`, `iterations`.
+
+## Options and limits (`SolverOptions`)
+`pin_out_ohm`, `hiz_ohm`, `pullup_ohm`, `vcc`, `v3v3`, `vin` (5), `ioref`, `button_*_ohm`, `max_iterations`,
+`max_nets` (256, counted after merging, only nets that touch an element; more is `TooManyNets`),
+`overcurrent_ma`. Resistances must be finite and > 0 (clamped to 1e-6..1e15); NaN/inf give `InvalidValue`.
+Dense Gaussian elimination, O(n^3) with n <= 256: fine per pin change, not per instruction.
+`build` rejects rails of different voltage on one net (`ShortCircuit`, jumpers and buttons included).
+Dynamic parts such as bounce, capacitors or inductors are not modelled.
+
+## Coupling to the MCU
+`circuit.update(&mut PinBus)` or `circuit.update_mcu(&Mcu)`:
+1. Returns `Ok(false)` at once unless `PinBus::version()` changed or a button moved.
+2. Otherwise solves with the current pin drive state (`read_pin`, direction, pull-up).
+3. For every input pin: digital `set_external` (>= 0.6 VCC high, <= 0.3 VCC low, in between keeps the previous
+   level, floating = `None`), and `set_external_analog(pin, volts)` on analog-capable pins.
+Call it after `Mcu::step` when `drain_events()` is non-empty (see `core/tests/e2e_circuit.rs`).
+Feedback limit: the CPU sees pushed levels from its next instruction (one-step lag), and the circuit never
+changes what an output pin drives, so no MCU/circuit iteration is needed. Output pins ignore `external`.
+Not covered yet: an INPUT_PULLUP button end to end with firmware (unit-tested on `PinBus` only).
