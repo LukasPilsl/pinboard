@@ -12,8 +12,11 @@ use std::rc::Rc;
 pub struct Pin {
     /// MCU drives the pin (DDR bit set).
     pub output: bool,
-    /// Level the MCU drives when `output`.
+    /// Level the MCU drives when `output` (the PORTx bit).
     pub out_level: bool,
+    /// Level driven by an alternate function (timer OCn, USART TX, ...). `Some` overrides
+    /// `out_level` while `output` is set, as on real hardware; `None` = no override.
+    pub override_level: Option<bool>,
     /// Internal pull-up enabled (input mode, PORT bit set).
     pub pullup: bool,
     /// Digital level applied from outside; `None` = floating.
@@ -52,8 +55,10 @@ impl PinBus {
     pub fn pin(&self, pin: u8) -> Option<&Pin> {
         self.pins.get(pin as usize)
     }
+    /// Effective driven state: an active alternate-function override beats the PORT level,
+    /// but only while the pin is an output (DDR set).
     fn driven(p: &Pin) -> Option<bool> {
-        p.output.then_some(p.out_level)
+        p.output.then(|| p.override_level.unwrap_or(p.out_level))
     }
     /// Peripheral side: set direction, driven level and pull-up. Logs an event if the
     /// driven state changed. Out-of-range pins are ignored.
@@ -65,6 +70,21 @@ impl PinBus {
         p.output = output;
         p.out_level = out_level;
         p.pullup = pullup;
+        let after = Self::driven(p);
+        if before != after {
+            self.events.push(PinEvent { pin, driven: after });
+        }
+    }
+    /// Peripheral side: an alternate function takes over the pin's output with `Some(level)`,
+    /// or releases it with `None` (the PORT level applies again). Only effective while the
+    /// pin's DDR output flag is set. Logs an event if the driven state changed.
+    /// Out-of-range pins are ignored.
+    pub fn set_override(&mut self, pin: u8, level: Option<bool>) {
+        let Some(p) = self.pins.get_mut(pin as usize) else {
+            return;
+        };
+        let before = Self::driven(p);
+        p.override_level = level;
         let after = Self::driven(p);
         if before != after {
             self.events.push(PinEvent { pin, driven: after });
@@ -82,11 +102,11 @@ impl PinBus {
             p.analog = volts;
         }
     }
-    /// Digital level as the MCU sees it (PINx): own level when output, else the external
-    /// level, else the pull-up, else low.
+    /// Digital level as the MCU sees it (PINx): effective driven level when output (including
+    /// any alternate-function override), else the external level, else the pull-up, else low.
     pub fn read_pin(&self, pin: u8) -> bool {
         match self.pins.get(pin as usize) {
-            Some(p) if p.output => p.out_level,
+            Some(p) if p.output => Self::driven(p).unwrap_or(p.out_level),
             Some(p) => p.external.unwrap_or(p.pullup),
             None => false,
         }

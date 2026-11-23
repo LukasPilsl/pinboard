@@ -46,6 +46,13 @@ instruction runs after SEI and after RETI before the next interrupt can be taken
 `set_external(pin, Some(level))`, `set_external_analog(pin, volts)` and `drain_events()` to
 see MCU output changes (`PinEvent { pin, driven }`, `driven: None` = input/hi-Z).
 
+Alternate functions (timer OCn outputs, later USART/SPI/TWI) take over an output with
+`pins.set_override(pin, Some(level))` and release it with `pins.set_override(pin, None)`. As on
+hardware, the override beats the PORTx level only while DDR marks the pin as an output; the
+PORT level is kept and applies again after release. The effective driven level is what
+`read_pin` returns and what `PinEvent` reports, and events fire only when that level changes.
+`reset()` clears all overrides.
+
 ## Notes
 
 - `Mcu` is single-threaded (`Rc<RefCell<..>>` inside); run it on one thread.
