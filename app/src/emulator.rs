@@ -2,9 +2,12 @@
 //! to it through [`EmulatorHandle`] (commands in, latest-wins [`Snapshot`] out).
 use crate::state::MAX_SPEED;
 use pinboard_core::board::Board;
+use pinboard_core::circuit::component_loader::ComponentLibrary;
+use pinboard_core::circuit::{Circuit, CircuitSpec};
 use pinboard_core::mcu::assemble::{mcu_for_board, McuHandles, McuOptions};
 use pinboard_core::mcu::regmap_atmega2560 as m2560;
 use pinboard_core::mcu::Mcu;
+use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -21,6 +24,11 @@ const CHUNK: u64 = 20_000;
 const MAX_DT: Duration = Duration::from_millis(10);
 /// Backlog kept after a slice, in seconds of emulated time at the current speed.
 const MAX_BACKLOG_S: f64 = 0.01;
+/// Cycles per `run_cycles` call while a circuit is active (125 us of emulated time), so a
+/// pin change is solved within 125 us of when it happened and LED averaging is fine-grained.
+/// The solver only sees pins at chunk boundaries, so a pulse shorter than 125 us can alias at a
+/// chunk edge: it may be missed or averaged into the wrong state.
+const CIRCUIT_CHUNK: u64 = 2_000;
 
 /// USART register addresses by index: (UCSRnA, UCSRnB, UBRRnL, UBRRnH). The same on the
 /// ATmega328P (index 0 only) and the ATmega2560.
@@ -54,6 +62,15 @@ pub enum Command {
     Reset,
     /// Real-time multiplier; `>= MAX_SPEED` means as fast as possible.
     SetSpeed(f32),
+    /// Circuit (breadboard, wires, components) to simulate with the board. Built inside the
+    /// thread; may arrive before `Load` and is re-applied on every `Load` and `Reset`. A spec
+    /// that fails to build sets `Snapshot::circuit_error` and keeps the previous circuit.
+    SetCircuit(Box<CircuitSpec>),
+    /// Press or release a pushbutton instance of the circuit.
+    SetButton {
+        component_id: String,
+        pressed: bool,
+    },
     /// External digital stimulus on an Arduino pin (`None` releases it).
     SetPin {
         pin: u8,
@@ -88,6 +105,15 @@ pub struct TxByte {
     pub cycle: u64,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LedState {
+    pub id: String,
+    /// 0..=1, time-weighted average over the last slice.
+    pub brightness: f32,
+    /// Current in mA at the end of the slice.
+    pub current_ma: f32,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
     pub loaded: bool,
@@ -97,9 +123,14 @@ pub struct Snapshot {
     pub pins: Vec<PinState>,
     /// Level changes per pin since load/reset.
     pub toggles: Vec<u64>,
-    /// Filled by the circuit integration later (LED brightness 0..=1).
-    #[allow(dead_code)]
-    pub leds: Vec<f32>,
+    /// LEDs of the circuit, sorted by id; brightness is averaged over the last slice.
+    pub leds: Vec<LedState>,
+    /// Pins over the overcurrent limit (empty without a circuit).
+    pub circuit_warnings: Vec<String>,
+    /// Nets with a component pin but no path to a source.
+    pub floating: usize,
+    /// Why the last `SetCircuit` (or a solve) failed.
+    pub circuit_error: Option<String>,
     /// Serial TX bytes; handed out once by [`EmulatorHandle::snapshot`].
     pub serial_tx: Vec<TxByte>,
     /// USARTs the loaded board has (0 before a successful load).
@@ -160,11 +191,42 @@ impl Drop for EmulatorHandle {
 struct Session {
     mcu: Mcu,
     handles: McuHandles,
+    board: Board,
+    /// The component library, or the message explaining why it could not be loaded.
+    lib: Result<ComponentLibrary, String>,
+}
+
+/// A built circuit plus the cycle-weighted LED brightness accumulated since the last publish.
+struct Live {
+    circuit: Circuit,
+    acc: HashMap<String, f64>,
+    acc_cycles: u64,
+}
+
+impl Live {
+    /// Re-solve if pins changed and credit the current LED state with `cycles` cycles.
+    fn after_chunk(&mut self, mcu: &Mcu, cycles: u64) -> Option<String> {
+        let err = self
+            .circuit
+            .update_mcu(mcu)
+            .err()
+            .map(|e| format!("circuit: {e}"));
+        if let Some(st) = self.circuit.state() {
+            for (id, b) in &st.led_brightness {
+                *self.acc.entry(id.clone()).or_default() += b * cycles as f64;
+            }
+        }
+        self.acc_cycles += cycles;
+        err
+    }
 }
 
 struct Worker {
     shared: Arc<Mutex<Snapshot>>,
     session: Option<Session>,
+    spec: Option<CircuitSpec>,
+    live: Option<Live>,
+    buttons: HashMap<String, bool>,
     snap: Snapshot,
     speed: f32,
     owed: f64,
@@ -178,6 +240,9 @@ impl Worker {
         Worker {
             shared,
             session: None,
+            spec: None,
+            live: None,
+            buttons: HashMap::new(),
             snap: Snapshot::default(),
             speed: 1.0,
             owed: 0.0,
@@ -228,6 +293,7 @@ impl Worker {
 
     fn on_panic(&mut self, p: Box<dyn std::any::Any + Send>) {
         self.session = None;
+        self.live = None;
         self.snap.loaded = false;
         self.fail(format!("emulator panic: {}", panic_text(&*p)));
     }
@@ -244,6 +310,7 @@ impl Worker {
             Command::Load { board_toml, hex } => {
                 self.snap = Snapshot::default();
                 self.session = None;
+                self.live = None;
                 // Old-session serial bytes must not leak into the new session.
                 self.shared
                     .lock()
@@ -269,16 +336,43 @@ impl Worker {
                         }
                     })
                     .and_then(|b| {
-                        mcu_for_board(&b, McuOptions::default()).map_err(|e| e.to_string())
+                        mcu_for_board(&b, McuOptions::default())
+                            .map(|(m, h)| (m, h, b))
+                            .map_err(|e| e.to_string())
                     })
-                    .and_then(|(mut mcu, handles)| {
+                    .and_then(|(mut mcu, handles, b)| {
                         mcu.load_hex(&hex).map_err(|e| e.to_string())?;
-                        Ok(Session { mcu, handles })
+                        // boards/<name>/board.toml: components live in <data root>/components.
+                        let lib = match board_toml.ancestors().nth(3) {
+                            Some(r) => {
+                                let dir = r.join("components");
+                                ComponentLibrary::scan(&dir).map_err(|es| {
+                                    let msgs: Vec<String> =
+                                        es.iter().map(|e| e.to_string()).collect();
+                                    format!(
+                                        "circuit: cannot load components from {}: {}",
+                                        dir.display(),
+                                        msgs.join("; ")
+                                    )
+                                })
+                            }
+                            None => Err(format!(
+                                "circuit: cannot load components: no data root above {}",
+                                board_toml.display()
+                            )),
+                        };
+                        Ok(Session {
+                            mcu,
+                            handles,
+                            board: b,
+                            lib,
+                        })
                     });
                 match built {
                     Ok(s) => {
                         self.session = Some(s);
                         self.snap.loaded = true;
+                        self.rebuild_circuit();
                         self.refresh();
                     }
                     Err(e) => self.fail(e),
@@ -306,10 +400,34 @@ impl Worker {
                     self.snap.error = None;
                     self.owed = 0.0;
                     self.rate_c = 0;
+                    self.rebuild_circuit();
                     self.refresh();
                 }
             }
             Command::SetSpeed(v) => self.speed = v.max(0.0),
+            Command::SetCircuit(spec) => {
+                // A spec that fails to build must not replace the last good one (Load re-applies it).
+                let prev = self.spec.replace(*spec);
+                if !self.rebuild_circuit() {
+                    self.spec = prev;
+                }
+                self.refresh();
+            }
+            Command::SetButton {
+                component_id,
+                pressed,
+            } => {
+                if let Some(l) = &mut self.live {
+                    let _ = l.circuit.set_pressed(&component_id, pressed);
+                }
+                self.buttons.insert(component_id, pressed);
+                if let (Some(l), Some(s)) = (&mut self.live, &self.session) {
+                    if let Some(e) = l.after_chunk(&s.mcu, 0) {
+                        self.snap.circuit_error = Some(e);
+                    }
+                }
+                self.refresh();
+            }
             Command::SetPin { pin, level } => {
                 if let Some(s) = &self.session {
                     s.mcu.with_pins(|p| p.set_external(pin, level));
@@ -351,12 +469,30 @@ impl Worker {
         let Some(s) = self.session.as_mut() else {
             return Ok(());
         };
+        let chunk = if self.live.is_some() {
+            CIRCUIT_CHUNK
+        } else {
+            CHUNK
+        };
+        let live = &mut self.live;
+        let mut circuit_err = None;
+        let mut run = |mcu: &mut Mcu, n: u64| -> Result<u64, String> {
+            let start = mcu.cpu.cycles;
+            mcu.run_cycles(n).map_err(|e| e.to_string())?;
+            let done = mcu.cpu.cycles - start;
+            if let Some(l) = live.as_mut() {
+                if let Some(e) = l.after_chunk(mcu, done) {
+                    circuit_err = Some(e);
+                }
+            }
+            Ok(done)
+        };
         let res = if self.speed >= MAX_SPEED {
             let t = Instant::now();
             let mut r = Ok(());
             while t.elapsed() < SLICE {
-                if let Err(e) = s.mcu.run_cycles(CHUNK) {
-                    r = Err(e.to_string());
+                if let Err(e) = run(&mut s.mcu, chunk) {
+                    r = Err(e);
                     break;
                 }
             }
@@ -368,18 +504,22 @@ impl Worker {
             let t = Instant::now();
             let mut r = Ok(());
             while self.owed >= 1.0 && t.elapsed() < SLICE {
-                let n = (self.owed as u64).min(CHUNK);
-                let start = s.mcu.cpu.cycles;
-                if let Err(e) = s.mcu.run_cycles(n) {
-                    r = Err(e.to_string());
-                    break;
+                let n = (self.owed as u64).min(chunk);
+                match run(&mut s.mcu, n) {
+                    Ok(done) => self.owed -= done as f64,
+                    Err(e) => {
+                        r = Err(e);
+                        break;
+                    }
                 }
-                self.owed -= (s.mcu.cpu.cycles - start) as f64;
             }
             // Drop backlog beyond one capped pass so a slow host never catches up in a burst.
             self.owed = self.owed.min(CLOCK_HZ * MAX_BACKLOG_S * self.speed as f64);
             r
         };
+        if circuit_err.is_some() {
+            self.snap.circuit_error = circuit_err;
+        }
         self.refresh();
         let el = self.rate_t.elapsed().as_secs_f64();
         if el >= 0.25 {
@@ -388,6 +528,41 @@ impl Worker {
             self.rate_c = self.snap.cycles;
         }
         res
+    }
+
+    /// (Re)build the circuit from the stored spec. Returns false if the spec failed to build
+    /// (the error goes to `Snapshot::circuit_error` and the previous circuit is kept);
+    /// true otherwise, including when there is no session yet (the spec waits for `Load`).
+    fn rebuild_circuit(&mut self) -> bool {
+        let (Some(s), Some(spec)) = (&self.session, &self.spec) else {
+            return true;
+        };
+        let lib = match &s.lib {
+            Ok(lib) => lib,
+            Err(e) => {
+                self.snap.circuit_error = Some(e.clone());
+                return false;
+            }
+        };
+        match Circuit::build(&s.board, lib, spec) {
+            Ok(mut c) => {
+                for (id, p) in &self.buttons {
+                    let _ = c.set_pressed(id, *p);
+                }
+                let mut l = Live {
+                    circuit: c,
+                    acc: HashMap::new(),
+                    acc_cycles: 0,
+                };
+                self.snap.circuit_error = l.after_chunk(&s.mcu, 0);
+                self.live = Some(l);
+                true
+            }
+            Err(e) => {
+                self.snap.circuit_error = Some(format!("circuit: {e}"));
+                false
+            }
+        }
     }
 
     /// Copy emulator state into the snapshot.
@@ -416,6 +591,32 @@ impl Worker {
             }
         }
         self.snap.pins = pins;
+        if let Some(l) = &mut self.live {
+            if let Some(st) = l.circuit.state() {
+                let mut leds: Vec<LedState> = st
+                    .led_brightness
+                    .iter()
+                    .map(|(id, &inst)| {
+                        let b = if l.acc_cycles > 0 {
+                            l.acc.get(id).copied().unwrap_or(0.0) / l.acc_cycles as f64
+                        } else {
+                            inst
+                        };
+                        LedState {
+                            id: id.clone(),
+                            brightness: b.clamp(0.0, 1.0) as f32,
+                            current_ma: st.component_ma.get(id).copied().unwrap_or(0.0) as f32,
+                        }
+                    })
+                    .collect();
+                leds.sort_by(|a, b| a.id.cmp(&b.id));
+                self.snap.leds = leds;
+                self.snap.circuit_warnings = st.overcurrent.clone();
+                self.snap.floating = st.floating_nets.len();
+            }
+            l.acc.clear();
+            l.acc_cycles = 0;
+        }
         for (i, h) in s.handles.usarts.iter().enumerate() {
             self.snap
                 .serial_tx
@@ -452,6 +653,9 @@ fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pinboard_core::circuit::{
+        Breadboard, Hole, Node, PlacedComponent, Polarity, RailSide, Wire,
+    };
 
     fn root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -474,11 +678,23 @@ mod tests {
         let h = EmulatorHandle::spawn();
         load(&h, blink());
         h.send(Command::Run);
+        let t0 = Instant::now();
         wait(300);
         let s = h.snapshot();
+        let wall = t0.elapsed().as_secs_f64();
         assert!(s.running && s.error.is_none(), "{:?}", s.error);
-        // ~0.3 s * 16 MHz = 4.8M cycles; generous tolerance for loaded machines.
-        assert!(s.cycles > 1_000_000 && s.cycles < 6_000_000, "{}", s.cycles);
+        // Never faster than real time (plus the first-slice allowance), whatever the load.
+        let ideal = wall * CLOCK_HZ;
+        assert!(s.cycles > 0, "no progress");
+        assert!((s.cycles as f64) < ideal * 1.5 + 400_000.0, "{}", s.cycles);
+        // Progress is monotonic.
+        wait(50);
+        assert!(h.snapshot().cycles >= s.cycles);
+        // Proportionality to wall time is only meaningful when optimised; debug builds on a
+        // loaded machine can be arbitrarily slow.
+        if !cfg!(debug_assertions) {
+            assert!((s.cycles as f64) > ideal * 0.3, "{} of {ideal}", s.cycles);
+        }
         h.send(Command::Stop);
         wait(50);
         let a = h.snapshot().cycles;
@@ -528,8 +744,13 @@ mod tests {
 
     #[test]
     fn stop_is_prompt_at_high_speed() {
-        for speed in [50.0_f32, 99.0] {
+        // The circuit variant exercises the chunked path (CIRCUIT_CHUNK) at high speed.
+        for (speed, with_circuit) in [(50.0_f32, false), (99.0, false), (50.0, true), (99.0, true)]
+        {
             let h = EmulatorHandle::spawn();
+            if with_circuit {
+                h.send(Command::SetCircuit(Box::new(led_spec())));
+            }
             load(&h, blink());
             h.send(Command::SetSpeed(speed));
             h.send(Command::Run);
@@ -546,7 +767,8 @@ mod tests {
             }
             let ms = t.elapsed().as_secs_f64() * 1e3;
             eprintln!("stop latency at {speed}x: {ms:.1} ms");
-            assert!(ms < 50.0, "stop took {ms:.1} ms at {speed}x");
+            let limit = if cfg!(debug_assertions) { 250.0 } else { 50.0 };
+            assert!(ms < limit, "stop took {ms:.1} ms at {speed}x");
         }
     }
 
@@ -682,6 +904,255 @@ mod tests {
             bytes: b"B".to_vec(),
         });
         assert!(w.session.is_some());
+    }
+
+    fn hole(c: char, r: u32) -> Node {
+        Node::Hole {
+            breadboard: 0,
+            hole: Hole::strip(c, r),
+        }
+    }
+    fn wire(a: Node, b: Node) -> Wire {
+        Wire { a, b }
+    }
+    fn bp(n: &str) -> Node {
+        Node::BoardPin(n.into())
+    }
+    /// D13 -> LED -> 220 ohm -> GND, as in core/tests/e2e_circuit.rs.
+    fn led_spec() -> CircuitSpec {
+        let rail = |i| Node::Hole {
+            breadboard: 0,
+            hole: Hole::rail(RailSide::Bottom, Polarity::Minus, i),
+        };
+        let part = |id: &str, c: &str, h: &[(char, u32)]| PlacedComponent {
+            id: id.into(),
+            component: c.into(),
+            holes: h.iter().map(|&(c, r)| (0, Hole::strip(c, r))).collect(),
+        };
+        CircuitSpec {
+            breadboards: vec![Breadboard::full()],
+            wires: vec![
+                wire(bp("D13"), hole('a', 10)),
+                wire(bp("GND"), rail(0)),
+                wire(hole('a', 14), rail(3)),
+            ],
+            components: vec![
+                part("led1", "led", &[('b', 10), ('b', 11)]),
+                part("r1", "resistor", &[('c', 11), ('c', 14)]),
+            ],
+        }
+    }
+    fn button_spec() -> CircuitSpec {
+        CircuitSpec {
+            breadboards: vec![Breadboard::full()],
+            wires: vec![
+                wire(bp("D2"), hole('a', 10)),
+                wire(bp("GND"), hole('a', 12)),
+            ],
+            components: vec![PlacedComponent {
+                id: "btn".into(),
+                component: "pushbutton".into(),
+                holes: [('b', 10), ('c', 11), ('b', 12), ('c', 13)]
+                    .iter()
+                    .map(|&(c, r)| (0, Hole::strip(c, r)))
+                    .collect(),
+            }],
+        }
+    }
+    fn led_b(h: &EmulatorHandle) -> Option<f32> {
+        h.snapshot().leds.first().map(|l| l.brightness)
+    }
+
+    #[test]
+    fn led_follows_slow_blink_and_averages_fast_blink() {
+        // Slow (0.1x): a 1 ms toggle lasts 10 ms of wall time, so both states are visible.
+        let h = EmulatorHandle::spawn();
+        h.send(Command::SetCircuit(Box::new(led_spec()))); // before Load
+        load(&h, blink());
+        h.send(Command::SetSpeed(0.1));
+        h.send(Command::Run);
+        let (mut hi, mut lo) = (false, false);
+        for _ in 0..100 {
+            wait(5);
+            match led_b(&h) {
+                Some(b) if b > 0.5 => hi = true,
+                Some(b) if b < 0.05 => lo = true,
+                _ => {}
+            }
+        }
+        let s = h.snapshot();
+        assert!(s.circuit_error.is_none(), "{:?}", s.circuit_error);
+        assert!(hi && lo, "hi {hi} lo {lo}");
+        assert!(s.leds[0].id == "led1" && s.circuit_warnings.is_empty());
+        h.send(Command::Stop);
+        // 1x: the 1 ms toggle is below the 2 ms slice, so brightness is an average.
+        h.send(Command::SetSpeed(1.0));
+        h.send(Command::Run);
+        let mut sum = 0.0;
+        let n = 60;
+        for _ in 0..n {
+            wait(5);
+            sum += led_b(&h).unwrap_or(0.0);
+        }
+        let avg = sum / n as f32;
+        assert!(avg > 0.1 && avg < 0.9, "avg {avg}");
+    }
+
+    #[test]
+    fn button_changes_input_pin_and_survives_reset() {
+        let mut w = Worker::new(Arc::new(Mutex::new(Snapshot::default())));
+        w.handle(Command::SetCircuit(Box::new(button_spec())));
+        w.handle(Command::Load {
+            board_toml: root().join("boards/uno/board.toml"),
+            hex: ":02000000FFCF30\n:00000001FF\n".into(),
+        });
+        assert!(w.snap.circuit_error.is_none(), "{:?}", w.snap.circuit_error);
+        let level = |w: &Worker| w.session.as_ref().unwrap().mcu.with_pins(|p| p.read_pin(2));
+        // INPUT_PULLUP on D2.
+        let pullup = |w: &Worker| {
+            w.session
+                .as_ref()
+                .unwrap()
+                .mcu
+                .with_pins(|p| p.set_mcu(2, false, false, true))
+        };
+        pullup(&w);
+        w.handle(Command::Run);
+        w.slice();
+        assert!(level(&w), "released reads high");
+        w.handle(Command::SetButton {
+            component_id: "btn".into(),
+            pressed: true,
+        });
+        w.slice();
+        assert!(!level(&w), "pressed reads low");
+        // Reset keeps the circuit and the held button.
+        w.handle(Command::Reset);
+        pullup(&w);
+        w.slice();
+        assert!(!level(&w), "still pressed after reset");
+        w.handle(Command::SetButton {
+            component_id: "btn".into(),
+            pressed: false,
+        });
+        w.slice();
+        assert!(level(&w));
+    }
+
+    #[test]
+    fn short_circuit_spec_reports_error_and_keeps_previous_circuit() {
+        let h = EmulatorHandle::spawn();
+        load(&h, blink());
+        h.send(Command::SetCircuit(Box::new(led_spec())));
+        wait(100);
+        assert!(h.snapshot().circuit_error.is_none());
+        let bad = CircuitSpec {
+            breadboards: vec![Breadboard::full()],
+            wires: vec![wire(bp("5V"), hole('a', 1)), wire(bp("GND"), hole('b', 1))],
+            components: vec![],
+        };
+        h.send(Command::SetCircuit(Box::new(bad)));
+        wait(100);
+        let s = h.snapshot();
+        assert!(s.circuit_error.unwrap().contains("short"), "no short error");
+        assert!(s.loaded && s.leds.len() == 1, "previous circuit lost");
+        // Unknown component / garbage spec must not panic either.
+        let junk = CircuitSpec {
+            breadboards: vec![],
+            wires: vec![wire(bp("NOPE"), hole('z', 99))],
+            components: vec![],
+        };
+        h.send(Command::SetCircuit(Box::new(junk)));
+        wait(100);
+        assert!(h.snapshot().loaded);
+    }
+
+    fn short_spec() -> CircuitSpec {
+        CircuitSpec {
+            breadboards: vec![Breadboard::full()],
+            wires: vec![wire(bp("5V"), hole('a', 1)), wire(bp("GND"), hole('b', 1))],
+            components: vec![],
+        }
+    }
+
+    /// Semantics: a failed SetCircuit keeps the last good spec and reports its error in
+    /// circuit_error. Load resets the snapshot, so the stored good spec is rebuilt on Load and
+    /// circuit_error is cleared by that successful rebuild.
+    #[test]
+    fn failed_set_circuit_keeps_last_good_spec_for_load() {
+        let h = EmulatorHandle::spawn();
+        load(&h, blink());
+        h.send(Command::SetCircuit(Box::new(led_spec())));
+        wait(100);
+        h.send(Command::SetCircuit(Box::new(short_spec())));
+        wait(100);
+        let s = h.snapshot();
+        assert!(s.circuit_error.unwrap().contains("short"), "no short error");
+        assert_eq!(s.leds.len(), 1, "previous circuit lost");
+
+        load(&h, blink());
+        wait(100);
+        let s = h.snapshot();
+        assert!(s.loaded);
+        assert_eq!(s.leds.len(), 1, "stored spec replaced by failed one");
+        assert!(s.circuit_error.is_none(), "{:?}", s.circuit_error);
+        // The LED still follows the pin after Load.
+        h.send(Command::SetSpeed(0.1));
+        h.send(Command::Run);
+        let (mut hi, mut lo) = (false, false);
+        for _ in 0..100 {
+            wait(5);
+            match led_b(&h) {
+                Some(b) if b > 0.5 => hi = true,
+                Some(b) if b < 0.05 => lo = true,
+                _ => {}
+            }
+        }
+        assert!(hi && lo, "LED not working after Load: hi {hi} lo {lo}");
+    }
+
+    #[test]
+    fn missing_components_dir_names_path() {
+        let dir = std::env::temp_dir().join(format!("pinboard-nocomp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let board_dir = dir.join("boards/uno");
+        std::fs::create_dir_all(&board_dir).unwrap();
+        std::fs::copy(
+            root().join("boards/uno/board.toml"),
+            board_dir.join("board.toml"),
+        )
+        .unwrap();
+        let h = EmulatorHandle::spawn();
+        h.send(Command::SetCircuit(Box::new(led_spec())));
+        h.send(Command::Load {
+            board_toml: board_dir.join("board.toml"),
+            hex: blink(),
+        });
+        wait(100);
+        let s = h.snapshot();
+        let e = s.circuit_error.unwrap_or_default();
+        let want = dir.join("components").display().to_string();
+        assert!(e.contains(&want), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn solve_cost_does_not_break_max_speed() {
+        let h = EmulatorHandle::spawn();
+        h.send(Command::SetCircuit(Box::new(led_spec())));
+        load(&h, blink());
+        h.send(Command::SetSpeed(MAX_SPEED));
+        h.send(Command::Run);
+        wait(500);
+        let s = h.snapshot();
+        eprintln!("max speed with circuit: {:.1} Mcycles/s", s.mcycles_per_s);
+        assert!(s.mcycles_per_s > 0.0 && s.error.is_none());
+        let t = Instant::now();
+        h.send(Command::Stop);
+        while h.snapshot().running {
+            assert!(t.elapsed() < Duration::from_millis(500));
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     #[test]

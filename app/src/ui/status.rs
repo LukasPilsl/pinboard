@@ -16,6 +16,17 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
             ui.separator();
             ui.colored_label(egui::Color32::LIGHT_RED, e);
         }
+        if let Some(e) = &cx.snap.circuit_error {
+            ui.separator();
+            ui.colored_label(egui::Color32::LIGHT_RED, e);
+        }
+        if !cx.snap.circuit_warnings.is_empty() {
+            ui.separator();
+            ui.colored_label(
+                egui::Color32::YELLOW,
+                format!("overcurrent: {}", cx.snap.circuit_warnings.join(", ")),
+            );
+        }
         if let Some(e) = &cx.state.load_error {
             ui.separator();
             ui.colored_label(egui::Color32::LIGHT_RED, e);

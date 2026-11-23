@@ -27,14 +27,29 @@ the repo root. Type a hex path (e.g. `firmware/out/blink_uno.hex`) in the toolba
 
 `Load{board_toml, hex}` (paused, from reset), `Run`, `Stop`, `Reset`, `SetSpeed(f32)`,
 `SetPin{pin, level}` / `SetAnalog{pin, volts}` (external stimulus), `SerialRx{index, bytes}`.
-Not yet wired: circuit/breadboard (`Circuit::update`), button presses, LED brightness.
+`SetCircuit(Box<CircuitSpec>)` is built inside the thread (components are scanned from
+`<data root>/components`, derived from the board path), may precede `Load`, and is rebuilt on
+`Load` and `Reset`. A spec that fails to build (short circuit, unknown part) sets
+`Snapshot::circuit_error` and keeps the previous circuit. `SetButton{component_id, pressed}`
+presses a pushbutton (remembered across rebuilds); `SetPin` doubles as the generic external pin.
+
+## Circuit in the loop
+
+With a circuit, the run loop uses 2000-cycle chunks (125 us emulated) instead of 20 000.
+After each chunk `Circuit::update_mcu` runs; it only solves when the `PinBus` version changed
+(or a button toggled), so idle pins cost nothing. `PinEvent`s carry no cycle stamp, so a pin
+change is resolved to chunk granularity (<= 125 us). LED brightness in the snapshot is the
+cycle-weighted average of the per-chunk brightness over the last slice (~2 ms wall): slow
+blinks show full on/off, PWM or kHz toggling shows its duty cycle. Limit: pulses shorter than
+a chunk can alias at the chunk edge. Snapshot fields: `leds` (`LedState{id, brightness,
+current_ma}`), `circuit_warnings` (overcurrent pins), `floating` (floating net count),
+`circuit_error`.
 
 ## Snapshots (`emulator::Snapshot`)
 
 Published to `Arc<Mutex<Snapshot>>` after every slice and command (latest wins).
 `EmulatorHandle::snapshot()` clones it; fields: `loaded`, `running`, `cycles`, `sim_seconds`,
-`pins` (driven/level for all 70 pins), `toggles` (level changes per pin), `leds` (empty until
-the circuit is wired), `serial_tx` (`TxByte{usart, byte, cycle}`, handed out exactly once;
+`pins` (driven/level for all 70 pins), `toggles` (level changes per pin), `leds`, `circuit_warnings`, `floating`, `circuit_error` (see below), `serial_tx` (`TxByte{usart, byte, cycle}`, handed out exactly once;
 `App` appends them to `ui::serial::SerialLog`, which keeps the last 200 000 bytes per USART),
 `usart_count`, `usart_baud` (per USART, from UBRR/U2X read off the data bus; `None` while
 RX and TX are off), `error`, `mcycles_per_s`.
