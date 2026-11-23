@@ -1,0 +1,3 @@
+# Placeholder board so arduino-cli accepts the platform. Real boards (arduino:avr:uno,
+# arduino:avr:mega) are matched by the vid/pid our discovery advertises.
+pinboard.name=Pinboard (virtual, use Arduino AVR boards)
