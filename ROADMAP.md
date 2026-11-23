@@ -112,6 +112,18 @@ Each peripheral gets tests against the reference emulator.
 
 **Done when:** A student can pick a board, wire an LED, and run a sketch inside the app.
 
+## Phase 4b: UI overhaul and in-app programming (shareholder redirect, 2026-11-23)
+
+The first run of the app showed the UI is far from the intended product. Requirements (verbatim intent):
+- R1 The board must LOOK like the real Arduino: use the official design files (Eagle `.brd` in `reference/arduino/`, Arduino hardware is CC BY-SA: record attribution) rendered as vector art; no store photos.
+- R2 The breadboard is a COMPONENT you place and draw with (several, movable, sizes), not a fixed object.
+- R3 Jumper wires must connect to Arduino header pins (bug: only breadboard holes worked).
+- R4 Remove the 'Program' side panel. A top-level mode switch: **Build** (the canvas) and **Program** (an Arduino IDE 2 style environment). Build mode also adopts the Arduino IDE 2 look.
+- R5 Program mode has the same functions as the simple Arduino IDE: sketch editor, Verify/Upload, output console, **Serial Monitor** and **Serial Plotter**.
+- R6 Two ways to program the virtual board: (A) the real Arduino IDE sending a sketch through the virtual COM port (Phases 5-6), and (B) everything inside Pinboard (edit, compile, upload to the virtual board).
+Decisions taken by the CEO (correct if wrong): in-app compile uses `arduino-cli` found on the machine (IDE-bundled or PATH or env var; never auto-installs cores without consent); arduino-cli is GPL-3.0 and run as an external tool; Arduino IDE 2 look is imitated (layout, dark/light theme), not its logos.
+Epics: E1 app shell and design system (modes); E2 board art from Eagle; E3 breadboard as placeable component (core multi-breadboard) + wire tool fixes; E4 program mode: editor and sketches; E5 toolchain backend (arduino-cli); E6 serial monitor + plotter in program mode; E7 upload-to-virtual-board; then Phases 5-6 for path A.
+
 ## Phase 5: Virtual serial ports
 
 **Goal:** The IDE and other apps can talk to the emulated board through a normal port.
