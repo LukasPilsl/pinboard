@@ -2,3 +2,8 @@ target
 .claude/
 tools/avr8js-oracle/node_modules
 appscreenshots/
+
+desktop/ui/node_modules
+desktop/ui/dist
+desktop/ui/shots
+desktop/src-tauri/gen
