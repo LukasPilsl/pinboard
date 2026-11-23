@@ -27,4 +27,4 @@ The toolchain is installed by the Arduino IDE under `~/Library/Arduino15`. Nothi
 
 ## License
 
-The `.hex` files contain code from the Arduino AVR core, which is LGPL-2.1. They are test fixtures only and are not part of the `core` crate's sources. The `core` crate (MIT OR Apache-2.0) does not depend on them at runtime.
+The `.hex` files contain code from the Arduino AVR core, which is LGPL-2.1 and avr-libc (modified BSD license). They are test fixtures only and are not part of the `core` crate's sources. The `core` crate (MIT OR Apache-2.0) does not depend on them at runtime.

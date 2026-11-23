@@ -60,7 +60,7 @@ Users pick a board, build circuits on a breadboard, and run sketches written in 
 - [x] Load `.hex` files into flash, using memory sizes from Phase 0.
 - [x] Test each instruction group against avr8js or simavr running the same program. (`tools/avr8js-oracle`, 2700 cases; avr8js has H-flag bugs, masked per manual)
 
-**Done when:** A blink program runs on both the Uno and Mega configurations.
+**Done when:** A blink program runs on both the Uno and Mega configurations. **DONE 2026-11-23:** real compiled blink (`firmware/`) runs on both. Leftover chores: `Cpu::new` reject flash < 2 bytes, SPM stub (Phase 6).
 
 **Status (2026-11-23):** All ATmega instructions implemented and unit-tested (DES and SPM intentionally left `Unimplemented`; XCH/LAS/LAC/LAT are XMEGA-only so Illegal; ELPM/EIJMP/EICALL Illegal on Uno). Hand-assembled blink runs on both configs. Open: real compiled blink `.hex` (in progress; toolchain found in the user's Arduino IDE install: `~/Library/Arduino15` avr-gcc 7.3.0 + AVR core 1.8.6 + bundled arduino-cli, nothing to install), SPM stub (Phase 6), `Cpu::new` reject flash < 2 bytes. Decision: the AVR manual beats avr8js where they disagree (H flag on SUB/NEG, Z on FMULSU).
 
