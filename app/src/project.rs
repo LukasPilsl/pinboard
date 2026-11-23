@@ -12,6 +12,7 @@ use pinboard_core::circuit::grid::{GridError, GridPos, Workspace, PITCH_MM};
 use pinboard_core::circuit::netlist::{Node, PinRef, Wire};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Project files above this size are refused on load.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
@@ -214,6 +215,7 @@ impl History {
         };
         self.redo.push(Self::snap(p));
         (p.components, p.wires) = (e.components, e.wires);
+        p.touch();
         true
     }
 
@@ -223,12 +225,33 @@ impl History {
         };
         self.undo.push(Self::snap(p));
         (p.components, p.wires) = (e.components, e.wires);
+        p.touch();
         true
     }
 
     pub fn clear(&mut self) {
         self.undo.clear();
         self.redo.clear();
+    }
+}
+
+static NEXT_REV: AtomicU64 = AtomicU64::new(1);
+
+/// Change stamp of a project's electrical content. Every new project and every mutation takes a
+/// fresh process-wide value, so two different contents never share a stamp. Not serialized and
+/// ignored by `PartialEq` (it is bookkeeping, not content).
+#[derive(Debug, Clone, Copy)]
+pub struct Rev(u64);
+
+impl Default for Rev {
+    fn default() -> Self {
+        Rev(NEXT_REV.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+impl PartialEq for Rev {
+    fn eq(&self, _: &Rev) -> bool {
+        true
     }
 }
 
@@ -243,6 +266,8 @@ pub struct Project {
     pub components: Vec<PlacedPart>,
     pub wires: Vec<Wire>,
     pub hex_path: String,
+    #[serde(skip)]
+    rev: Rev,
 }
 
 impl Default for Project {
@@ -255,6 +280,7 @@ impl Default for Project {
             components: Vec::new(),
             wires: Vec::new(),
             hex_path: String::new(),
+            rev: Rev::default(),
         }
     }
 }
@@ -286,14 +312,42 @@ impl Project {
     /// by `to_circuit_spec`.
     pub fn instance_library(&self, base: &ComponentLibrary) -> ComponentLibrary {
         let mut lib = base.clone();
+        for v in self.instance_variants(base) {
+            lib.insert(v);
+        }
+        lib
+    }
+
+    /// The per-instance variants (`resistor@330ohm`, `led@blue`) the spec refers to.
+    pub fn instance_variants(&self, base: &ComponentLibrary) -> Vec<Component> {
+        let mut out: Vec<Component> = Vec::new();
         for p in &self.components {
             if let Some(def) = base.get(&p.component) {
                 if let Ok((_, Some(v))) = p.instance(def) {
-                    lib.insert(v);
+                    if !out.iter().any(|o| o.name() == v.name()) {
+                        out.push(v);
+                    }
                 }
             }
         }
-        lib
+        out
+    }
+
+    /// Stamp of the electrical content (parts, wires, breadboard, board). Changes on every
+    /// mutation through the methods below and on undo/redo; never on view changes.
+    pub fn revision(&self) -> u64 {
+        self.rev.0
+    }
+
+    /// Mark the content changed. Call after editing public fields directly.
+    pub fn touch(&mut self) {
+        self.rev = Rev::default();
+    }
+
+    /// Append a part (bumps the revision).
+    pub fn add_part(&mut self, part: PlacedPart) {
+        self.components.push(part);
+        self.touch();
     }
 
     /// Core circuit description: breadboard, wires, and every part with its leg holes.
@@ -421,14 +475,22 @@ impl Project {
         self.components.iter().find(|p| p.id == id)
     }
 
+    /// Mutable access to a part; counts as a mutation (bumps the revision when found).
     pub fn part_mut(&mut self, id: &str) -> Option<&mut PlacedPart> {
+        if self.part(id).is_some() {
+            self.touch();
+        }
         self.components.iter_mut().find(|p| p.id == id)
     }
 
     pub fn remove_part(&mut self, id: &str) -> bool {
         let n = self.components.len();
         self.components.retain(|p| p.id != id);
-        self.components.len() != n
+        let changed = self.components.len() != n;
+        if changed {
+            self.touch();
+        }
+        changed
     }
 
     /// Whether `add_wire(a, b)` would succeed.
@@ -454,11 +516,16 @@ impl Project {
     pub fn add_wire(&mut self, a: Node, b: Node) -> Result<(), WireError> {
         self.check_wire(&a, &b)?;
         self.wires.push(Wire { a, b });
+        self.touch();
         Ok(())
     }
 
     pub fn remove_wire(&mut self, index: usize) -> Option<Wire> {
-        (index < self.wires.len()).then(|| self.wires.remove(index))
+        let w = (index < self.wires.len()).then(|| self.wires.remove(index));
+        if w.is_some() {
+            self.touch();
+        }
+        w
     }
 
     /// Writes `<name>.tmp` next to `path`, then renames it over `path`, so a failed or

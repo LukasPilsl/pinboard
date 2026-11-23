@@ -2,7 +2,8 @@
 
 egui/eframe app, GPL-3.0-only. Run: `cargo run -p pinboard-app` (needs a display). Data root
 (the directory holding `boards/`): `PINBOARD_DATA_DIR`, else the executable's ancestors, else
-the repo root. Type a hex path (e.g. `firmware/out/blink_uno.hex`) in the toolbar and press Load.
+the repo root. Quick start: toolbar `Blink demo` (places LED + 220 ohm on D13 if the canvas is empty, loads
+blink, runs) or `Examples` (firmware/out/*_<board>.hex). Or type a hex path and press Load.
 
 ## Threads
 
@@ -27,7 +28,8 @@ the repo root. Type a hex path (e.g. `firmware/out/blink_uno.hex`) in the toolba
 
 `Load{board_toml, hex}` (paused, from reset), `Run`, `Stop`, `Reset`, `SetSpeed(f32)`,
 `SetPin{pin, level}` / `SetAnalog{pin, volts}` (external stimulus), `SerialRx{index, bytes}`.
-`SetCircuit(Box<CircuitSpec>)` is built inside the thread (components are scanned from
+`SetCircuit{spec: Box<CircuitSpec>, extra: Vec<Component>}` (`extra` = per-instance variants such as
+`resistor@330ohm`, inserted into the thread's library clone before building) is built inside the thread (components are scanned from
 `<data root>/components`, derived from the board path), may precede `Load`, and is rebuilt on
 `Load` and `Reset`. A spec that fails to build (short circuit, unknown part) sets
 `Snapshot::circuit_error` and keeps the previous circuit. `SetButton{component_id, pressed}`
@@ -44,7 +46,26 @@ blinks show full on/off, PWM or kHz toggling shows its duty cycle. Limit: pulses
 a chunk can alias at the chunk edge. Snapshot fields: `leds` (`LedState{id, brightness,
 current_ma}`), `circuit_warnings` (overcurrent pins), `floating` (floating net count),
 `circuit_error`.
-Not yet wired: circuit/breadboard (spec is ready via `Project::to_circuit_spec`) (`Circuit::update`), button presses, LED brightness.
+
+## Integration (`controller.rs`, `app.rs`)
+
+`Controller` (no egui, unit-tested) owns the `EmulatorHandle`. Each frame, after the panels ran,
+`App` calls `sync_circuit(project, lib)`: if `Project::revision()` differs from the last one sent it
+runs `to_circuit_spec` + `instance_variants` and sends `SetCircuit`; a build error goes to
+`AppState::build_error` (status bar), nothing is sent. Unchanged: one integer compare. `revision` is a
+process-wide stamp (`Rev`, not serialized, ignored by `PartialEq`) taken by every new project (load, board
+switch) and bumped by `add_part`, `part_mut`, `remove_part`, `add_wire`, `remove_wire`, undo/redo and
+`touch()`. Edit `components`/`wires` directly only together with `touch()`. Pan, zoom and hover
+live in `CanvasState` and never touch it. An empty project sends a circuit with no parts.
+`sync_buttons(ed.pressed)` sends `SetButton` on change; `pressed` clears on mouse-up, when the pointer
+leaves the canvas, and whenever the snapshot is not running (Stop), which releases the button.
+The canvas matches `Snapshot.leds[i].id` to part ids: halo + core scaled by brightness (> 0.02), outline always,
+"overcurrent" text when a circuit warning contains the part id. Header pins D0..: dot filled = driven output,
+ring = input, bright = high, dim = low (zoom >= 14 px pitch; pin index from `board.pins[].digital`).
+`quickstart.rs`: `examples(data, board)`, `place_blink_demo` (D13 to a10, LED b10/b11, 220 ohm c11..c15, a15 to GND).
+`settings.rs`: `{project_path, hex_path}` in `<config>/pinboard/settings.json` (`PINBOARD_CONFIG_DIR`, else
+APPDATA, `~/Library/Application Support`, XDG/`~/.config`); atomic write; corrupt or missing = defaults; write
+failures show in the status bar. Both paths are auto-loaded on the first frame if the files exist.
 
 ## Snapshots (`emulator::Snapshot`)
 
@@ -99,7 +120,7 @@ if it must be saved; it derives serde with `#[serde(default)]`).
   click; ghost is green/red. Select tool: click, drag to move (re-validated), R rotate, Delete/Backspace remove,
   Ctrl/Cmd+Z, +Shift+Z or +Y undo/redo. Wire tool (W or button): click hole/header pin, click second; Esc cancels;
   wires are selectable and deletable. Properties: resistor E12 + ohm field, LED color. While running, holding the mouse
-  on a pushbutton sets `Editor::pressed` (the emulator wiring must forward it to `Circuit::set_pressed`).
+  on a pushbutton sets `Editor::pressed` (forwarded by `Controller::sync_buttons`).
   File menu: Save/Open project take a typed path (no native dialog dependency).
 - Not verified visually: no one has run the window yet.
 
@@ -107,7 +128,9 @@ if it must be saved; it derives serde with `#[serde(default)]`).
 
 `cargo test -p pinboard-app` is headless (emulator thread, project and view geometry; no window): real-time pacing,
 D13 toggles, stop/reset, prompt Stop at 50x and 99x, corrupt, empty and whitespace hex, missing
-board, serial bytes cleared on load, forced panic, clean drop.
+board, serial bytes cleared on load, forced panic, clean drop. `controller.rs` tests: Blink demo end to end (LED
+brightness > 0.5 and < 0.05 at 0.1x), revision bumps, button forwarding, `extra` variants and error reporting;
+`settings.rs` round trip and corrupt file; `quickstart.rs` example listing per board.
 
 ## Licensing
 

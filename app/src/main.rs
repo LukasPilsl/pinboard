@@ -1,9 +1,12 @@
 //! Pinboard desktop app (GPL-3.0-only).
 mod app;
+mod controller;
 mod emulator;
 mod placement;
 mod program;
 mod project;
+mod quickstart;
+mod settings;
 mod state;
 mod ui;
 mod view;

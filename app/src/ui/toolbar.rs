@@ -2,6 +2,7 @@
 use super::UiCtx;
 use crate::emulator::Command;
 use crate::program;
+use crate::quickstart;
 use crate::state::{board_toml, push_recent, BOARDS, MAX_SPEED, MIN_SPEED};
 use pinboard_core::board::Board;
 
@@ -23,6 +24,7 @@ pub fn load(cx: &mut UiCtx) {
             return;
         }
     };
+    cx.state.last_hex = Some(cx.state.hex_path.clone());
     // Compatibility check: warn in the status bar, never block the load.
     cx.state.load_warning = None;
     push_recent(&mut cx.state.recent_files, &cx.state.hex_path);
@@ -44,6 +46,34 @@ pub fn load(cx: &mut UiCtx) {
         board_toml: board_toml(cx.data_dir, &cx.state.board),
         hex,
     });
+}
+
+/// Blink demo: place the LED circuit when the canvas is empty, load blink for the board, run.
+fn blink_demo(cx: &mut UiCtx) {
+    let st = &mut *cx.state;
+    st.editor.ensure_library(cx.data_dir);
+    if st.project.components.is_empty() && st.project.wires.is_empty() {
+        if st.project.board != st.board {
+            st.load_error = Some("blink demo: board is still switching, try again".into());
+            return;
+        }
+        let Some(lib) = st.editor.library.as_ref() else {
+            return;
+        };
+        let before = st.project.clone();
+        if let Err(e) = quickstart::place_blink_demo(&mut st.project, lib) {
+            st.load_error = Some(format!("blink demo: {e}"));
+            return;
+        }
+        st.editor.history.record(&before);
+    }
+    st.hex_path = quickstart::blink_hex(cx.data_dir, &st.board)
+        .to_string_lossy()
+        .into_owned();
+    load(cx);
+    if cx.state.load_error.is_none() {
+        cx.emu.send(Command::Run);
+    }
 }
 
 pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
@@ -72,6 +102,26 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
                         .changed();
                 }
             });
+        ui.menu_button("Examples", |ui| {
+            let list = quickstart::examples(cx.data_dir, &cx.state.board);
+            if list.is_empty() {
+                ui.weak("no firmware/out/*.hex for this board");
+            }
+            for (label, path) in list {
+                if ui.button(label).clicked() {
+                    cx.state.hex_path = path.to_string_lossy().into_owned();
+                    load(cx);
+                    ui.close_menu();
+                }
+            }
+        });
+        if ui
+            .button("Blink demo")
+            .on_hover_text("LED + 220 ohm on D13 (if the canvas is empty), load blink, run")
+            .clicked()
+        {
+            blink_demo(cx);
+        }
         ui.label("Hex:");
         ui.add(egui::TextEdit::singleline(&mut cx.state.hex_path).desired_width(240.0));
         if ui.button("Load").clicked() || changed {

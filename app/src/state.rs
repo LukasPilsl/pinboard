@@ -46,6 +46,17 @@ pub struct AppState {
     /// Analysis of the last loaded hex (code panel); not saved.
     #[serde(skip)]
     pub program: Option<ProgramView>,
+    /// Why the project does not build into a circuit (status bar); not saved.
+    #[serde(skip)]
+    pub build_error: Option<String>,
+    /// Last project file opened or saved and last hex loaded; remembered across launches.
+    #[serde(skip)]
+    pub last_project: Option<String>,
+    #[serde(skip)]
+    pub last_hex: Option<String>,
+    /// Problem writing the settings file (status bar); not saved.
+    #[serde(skip)]
+    pub settings_error: Option<String>,
 }
 
 /// What a line ending adds to text the user sends to the board (Arduino IDE's options).
@@ -100,6 +111,10 @@ impl Default for AppState {
             load_warning: None,
             recent_files: Vec::new(),
             program: None,
+            build_error: None,
+            last_project: None,
+            last_hex: None,
+            settings_error: None,
         }
     }
 }

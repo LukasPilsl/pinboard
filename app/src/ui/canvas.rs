@@ -1,7 +1,8 @@
 //! Canvas panel: board, breadboard and wires to scale, with pan/zoom and hover. The drawing is a
 //! thin layer over the tested geometry in `view.rs`.
-use super::palette::{fmt_ohm, paint_part, Editor, Moving, PaletteDrag, Selection, Tool};
+use super::palette::{fmt_ohm, led_rgb, paint_part, Editor, Moving, PaletteDrag, Selection, Tool};
 use super::UiCtx;
+use crate::emulator::Snapshot;
 use crate::placement::{self, Geom};
 use crate::project::{PlacedPart, Project};
 use crate::state::{board_toml, BOARDS};
@@ -202,7 +203,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     let v = canvas.view;
     let bb = project.breadboard.build();
     let (bo, bbo) = (project.board_origin_mm(), project.breadboard_origin_mm());
-    draw_board(&painter, &v, min, rect, board, bo, &pal);
+    draw_board(&painter, &v, min, rect, board, bo, &pal, cx.snap);
     draw_breadboard(&painter, &v, min, rect, &bb, bbo, &pal);
 
     let ctx = ui.ctx().clone();
@@ -264,9 +265,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
                     (Some(a), Some(c)) if c.ok() => {
                         ed.history.record(project);
                         let id = project.unique_id(name);
-                        project
-                            .components
-                            .push(PlacedPart::new(&id, name, a.hole, rot));
+                        project.add_part(PlacedPart::new(&id, name, a.hole, rot));
                         ed.selection = Selection::Part(id);
                         ed.message = c.warnings.first().cloned();
                     }
@@ -360,6 +359,10 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
         ed.moving = None;
         ed.pressed = None;
     }
+    // Pointer left the canvas while holding a button: release it.
+    if local.is_none() {
+        ed.pressed = None;
+    }
 
     // Wire tool.
     if ed.tool == Tool::Wire && !space {
@@ -404,7 +407,9 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
         }
     }
 
-    draw_parts(&painter, &v, min, project, &lib, &bb, bbo, ed, &pal);
+    draw_parts(
+        &painter, &v, min, project, &lib, &bb, bbo, ed, &pal, cx.snap,
+    );
     let sel_wire = match ed.selection {
         Selection::Wire(i) => Some(i),
         _ => None,
@@ -561,6 +566,7 @@ fn draw_parts(
     bbo: Mm,
     ed: &Editor,
     pal: &Palette,
+    snap: &Snapshot,
 ) {
     for p in &project.components {
         let (Some(def), Some(p0)) = (lib.get(&p.component), view::hole_mm(bb, bbo, p.origin.1))
@@ -586,6 +592,35 @@ fn draw_parts(
             label.as_deref(),
             pressed,
         );
+        if let Behavior::Led { color, .. } = &def.behavior {
+            let b = snap
+                .leds
+                .iter()
+                .find(|l| l.id == p.id)
+                .map_or(0.0, |l| l.brightness);
+            if b > 0.02 {
+                let col = led_rgb(p.color.unwrap_or(*color));
+                let r = Rect::from_two_pos(
+                    map((g.center.0 - g.half.0, g.center.1 - g.half.1)),
+                    map((g.center.0 + g.half.0, g.center.1 + g.half.1)),
+                );
+                let (c, rad) = (map(g.center), r.width().min(r.height()) / 2.0);
+                let b = b.min(1.0);
+                painter.circle_filled(c, rad * (1.0 + 1.6 * b), col.gamma_multiply(0.35 * b));
+                painter.circle_filled(c, rad, col.gamma_multiply(b.max(0.3)));
+                painter.circle_filled(c, rad * 0.4, Color32::WHITE.gamma_multiply(0.6 * b));
+                painter.circle_stroke(c, rad, Stroke::new(1.0, Color32::from_gray(40)));
+            }
+        }
+        if snap.circuit_warnings.iter().any(|w| w.contains(&p.id)) {
+            painter.text(
+                map((g.center.0, g.center.1 - g.half.1)) - Vec2::new(0.0, 4.0),
+                Align2::CENTER_BOTTOM,
+                "overcurrent",
+                FontId::proportional(11.0),
+                Color32::from_rgb(255, 170, 0),
+            );
+        }
         if ed.selection == Selection::Part(p.id.clone()) {
             let r = Rect::from_two_pos(
                 map((g.center.0 - g.half.0, g.center.1 - g.half.1)),
@@ -610,6 +645,7 @@ fn mm_rect(v: &View, min: Pos2, a: Mm, b: Mm) -> Rect {
     Rect::from_two_pos(pos(v.to_screen(a), min), pos(v.to_screen(b), min))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_board(
     p: &egui::Painter,
     v: &View,
@@ -618,6 +654,7 @@ fn draw_board(
     board: &Board,
     o: Mm,
     pal: &Palette,
+    snap: &Snapshot,
 ) {
     let Some(l) = board.layout.as_ref() else {
         return;
@@ -659,6 +696,16 @@ fn draw_board(
                 0.0,
                 pal.pad,
             );
+            if pitch >= 14.0 {
+                let st = board
+                    .pins
+                    .iter()
+                    .find(|b| b.name == q.name)
+                    .and_then(|b| snap.pins.get(b.digital as usize));
+                if let Some(st) = st {
+                    pin_dot(p, c, half * 0.3, st);
+                }
+            }
             if pitch >= 26.0 {
                 let (anchor, off) = if q.mm.1 > center_y {
                     (Align2::CENTER_BOTTOM, -half * 1.1)
@@ -675,6 +722,20 @@ fn draw_board(
                 );
             }
         }
+    }
+}
+
+/// Level dot: filled = driven output (bright high / dim low), ring = input.
+fn pin_dot(p: &egui::Painter, c: Pos2, r: f32, st: &crate::emulator::PinState) {
+    let (hi, lo) = (
+        Color32::from_rgb(90, 255, 90),
+        Color32::from_rgb(25, 80, 25),
+    );
+    let col = if st.level { hi } else { lo };
+    if st.driven.is_some() {
+        p.circle_filled(c, r, col);
+    } else {
+        p.circle_stroke(c, r, Stroke::new(1.5, col));
     }
 }
 

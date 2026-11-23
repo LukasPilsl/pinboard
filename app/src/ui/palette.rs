@@ -3,6 +3,7 @@
 use super::UiCtx;
 use crate::placement::Geom;
 use crate::project::{History, Project, Rotation};
+use crate::state::AppState;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 use pinboard_core::circuit::component::{Behavior, Component, LedColor};
 use pinboard_core::circuit::component_loader::ComponentLibrary;
@@ -412,6 +413,22 @@ fn properties(ui: &mut egui::Ui, cx: &mut UiCtx) {
     }
 }
 
+/// Load a project file into `st` (board, hex path, canvas) and remember it as the last project.
+pub fn open_project(st: &mut AppState, path: &Path) -> Result<(), String> {
+    let (p, warning) = Project::load(path, &st.board)?;
+    st.board = p.board.clone();
+    if !p.hex_path.is_empty() {
+        st.hex_path = p.hex_path.clone();
+    }
+    st.project = p;
+    st.editor.history.clear();
+    st.editor.selection = Selection::None;
+    st.editor.wire_start = None;
+    st.editor.message = warning;
+    st.last_project = Some(path.display().to_string());
+    Ok(())
+}
+
 /// Text-path dialog for Save/Open project (no native dialog dependency).
 fn file_dialog(ctx: &egui::Context, cx: &mut UiCtx) {
     let st = &mut *cx.state;
@@ -444,19 +461,11 @@ fn file_dialog(ctx: &egui::Context, cx: &mut UiCtx) {
         let path = Path::new(d.path.trim());
         let res = if d.save {
             st.project.hex_path = st.hex_path.clone();
-            st.project.save(path)
-        } else {
-            Project::load(path, &st.board).map(|(p, warning)| {
-                st.board = p.board.clone();
-                if !p.hex_path.is_empty() {
-                    st.hex_path = p.hex_path.clone();
-                }
-                st.project = p;
-                st.editor.history.clear();
-                st.editor.selection = Selection::None;
-                st.editor.wire_start = None;
-                st.editor.message = warning;
+            st.project.save(path).map(|()| {
+                st.last_project = Some(path.display().to_string());
             })
+        } else {
+            open_project(st, path)
         };
         match res {
             Ok(()) => keep = false,

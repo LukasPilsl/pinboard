@@ -20,6 +20,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
             ui.separator();
             ui.colored_label(egui::Color32::LIGHT_RED, e);
         }
+        for e in [&cx.state.build_error, &cx.state.settings_error]
+            .into_iter()
+            .flatten()
+        {
+            ui.separator();
+            ui.colored_label(egui::Color32::LIGHT_RED, e);
+        }
         if !cx.snap.circuit_warnings.is_empty() {
             ui.separator();
             ui.colored_label(

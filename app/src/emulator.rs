@@ -2,6 +2,7 @@
 //! to it through [`EmulatorHandle`] (commands in, latest-wins [`Snapshot`] out).
 use crate::state::MAX_SPEED;
 use pinboard_core::board::Board;
+use pinboard_core::circuit::component::Component;
 use pinboard_core::circuit::component_loader::ComponentLibrary;
 use pinboard_core::circuit::{Circuit, CircuitSpec};
 use pinboard_core::mcu::assemble::{mcu_for_board, McuHandles, McuOptions};
@@ -65,7 +66,12 @@ pub enum Command {
     /// Circuit (breadboard, wires, components) to simulate with the board. Built inside the
     /// thread; may arrive before `Load` and is re-applied on every `Load` and `Reset`. A spec
     /// that fails to build sets `Snapshot::circuit_error` and keeps the previous circuit.
-    SetCircuit(Box<CircuitSpec>),
+    /// `extra` are per-instance library variants (`resistor@330ohm`, `led@blue`) the spec
+    /// names; they are inserted into the thread's library clone before building.
+    SetCircuit {
+        spec: Box<CircuitSpec>,
+        extra: Vec<Component>,
+    },
     /// Press or release a pushbutton instance of the circuit.
     SetButton {
         component_id: String,
@@ -225,6 +231,7 @@ struct Worker {
     shared: Arc<Mutex<Snapshot>>,
     session: Option<Session>,
     spec: Option<CircuitSpec>,
+    extra: Vec<Component>,
     live: Option<Live>,
     buttons: HashMap<String, bool>,
     snap: Snapshot,
@@ -241,6 +248,7 @@ impl Worker {
             shared,
             session: None,
             spec: None,
+            extra: Vec::new(),
             live: None,
             buttons: HashMap::new(),
             snap: Snapshot::default(),
@@ -405,11 +413,13 @@ impl Worker {
                 }
             }
             Command::SetSpeed(v) => self.speed = v.max(0.0),
-            Command::SetCircuit(spec) => {
+            Command::SetCircuit { spec, extra } => {
                 // A spec that fails to build must not replace the last good one (Load re-applies it).
                 let prev = self.spec.replace(*spec);
+                let prev_extra = std::mem::replace(&mut self.extra, extra);
                 if !self.rebuild_circuit() {
                     self.spec = prev;
+                    self.extra = prev_extra;
                 }
                 self.refresh();
             }
@@ -543,6 +553,16 @@ impl Worker {
                 self.snap.circuit_error = Some(e.clone());
                 return false;
             }
+        };
+        let mut with_extra;
+        let lib = if self.extra.is_empty() {
+            lib
+        } else {
+            with_extra = lib.clone();
+            for c in &self.extra {
+                with_extra.insert(c.clone());
+            }
+            &with_extra
         };
         match Circuit::build(&s.board, lib, spec) {
             Ok(mut c) => {
@@ -749,7 +769,10 @@ mod tests {
         {
             let h = EmulatorHandle::spawn();
             if with_circuit {
-                h.send(Command::SetCircuit(Box::new(led_spec())));
+                h.send(Command::SetCircuit {
+                    spec: Box::new(led_spec()),
+                    extra: vec![],
+                });
             }
             load(&h, blink());
             h.send(Command::SetSpeed(speed));
@@ -967,7 +990,10 @@ mod tests {
     fn led_follows_slow_blink_and_averages_fast_blink() {
         // Slow (0.1x): a 1 ms toggle lasts 10 ms of wall time, so both states are visible.
         let h = EmulatorHandle::spawn();
-        h.send(Command::SetCircuit(Box::new(led_spec()))); // before Load
+        h.send(Command::SetCircuit {
+            spec: Box::new(led_spec()),
+            extra: vec![],
+        }); // before Load
         load(&h, blink());
         h.send(Command::SetSpeed(0.1));
         h.send(Command::Run);
@@ -1001,7 +1027,10 @@ mod tests {
     #[test]
     fn button_changes_input_pin_and_survives_reset() {
         let mut w = Worker::new(Arc::new(Mutex::new(Snapshot::default())));
-        w.handle(Command::SetCircuit(Box::new(button_spec())));
+        w.handle(Command::SetCircuit {
+            spec: Box::new(button_spec()),
+            extra: vec![],
+        });
         w.handle(Command::Load {
             board_toml: root().join("boards/uno/board.toml"),
             hex: ":02000000FFCF30\n:00000001FF\n".into(),
@@ -1043,7 +1072,10 @@ mod tests {
     fn short_circuit_spec_reports_error_and_keeps_previous_circuit() {
         let h = EmulatorHandle::spawn();
         load(&h, blink());
-        h.send(Command::SetCircuit(Box::new(led_spec())));
+        h.send(Command::SetCircuit {
+            spec: Box::new(led_spec()),
+            extra: vec![],
+        });
         wait(100);
         assert!(h.snapshot().circuit_error.is_none());
         let bad = CircuitSpec {
@@ -1051,7 +1083,10 @@ mod tests {
             wires: vec![wire(bp("5V"), hole('a', 1)), wire(bp("GND"), hole('b', 1))],
             components: vec![],
         };
-        h.send(Command::SetCircuit(Box::new(bad)));
+        h.send(Command::SetCircuit {
+            spec: Box::new(bad),
+            extra: vec![],
+        });
         wait(100);
         let s = h.snapshot();
         assert!(s.circuit_error.unwrap().contains("short"), "no short error");
@@ -1062,7 +1097,10 @@ mod tests {
             wires: vec![wire(bp("NOPE"), hole('z', 99))],
             components: vec![],
         };
-        h.send(Command::SetCircuit(Box::new(junk)));
+        h.send(Command::SetCircuit {
+            spec: Box::new(junk),
+            extra: vec![],
+        });
         wait(100);
         assert!(h.snapshot().loaded);
     }
@@ -1082,9 +1120,15 @@ mod tests {
     fn failed_set_circuit_keeps_last_good_spec_for_load() {
         let h = EmulatorHandle::spawn();
         load(&h, blink());
-        h.send(Command::SetCircuit(Box::new(led_spec())));
+        h.send(Command::SetCircuit {
+            spec: Box::new(led_spec()),
+            extra: vec![],
+        });
         wait(100);
-        h.send(Command::SetCircuit(Box::new(short_spec())));
+        h.send(Command::SetCircuit {
+            spec: Box::new(short_spec()),
+            extra: vec![],
+        });
         wait(100);
         let s = h.snapshot();
         assert!(s.circuit_error.unwrap().contains("short"), "no short error");
@@ -1123,7 +1167,10 @@ mod tests {
         )
         .unwrap();
         let h = EmulatorHandle::spawn();
-        h.send(Command::SetCircuit(Box::new(led_spec())));
+        h.send(Command::SetCircuit {
+            spec: Box::new(led_spec()),
+            extra: vec![],
+        });
         h.send(Command::Load {
             board_toml: board_dir.join("board.toml"),
             hex: blink(),
@@ -1139,7 +1186,10 @@ mod tests {
     #[test]
     fn solve_cost_does_not_break_max_speed() {
         let h = EmulatorHandle::spawn();
-        h.send(Command::SetCircuit(Box::new(led_spec())));
+        h.send(Command::SetCircuit {
+            spec: Box::new(led_spec()),
+            extra: vec![],
+        });
         load(&h, blink());
         h.send(Command::SetSpeed(MAX_SPEED));
         h.send(Command::Run);
