@@ -94,10 +94,12 @@ Each peripheral gets tests against the reference emulator.
 
 - [x] Breadboard model: rows, columns, power rails, and the center gap, with net calculation.
 - [x] Component loader: scan the `components/` folder and parse each `component.toml`.
-- [ ] Built-in behaviors: `led`, `pushbutton`, `resistor`, `jumper`.
+- [x] Built-in behaviors: `led`, `pushbutton`, `resistor`, `jumper`.
 - [x] Grid placement rules: the board and breadboard snap to grid cells.
 
-**Done when:** An LED wired through a resistor lights when its pin goes high.
+**Done when:** An LED wired through a resistor lights when its pin goes high. **DONE 2026-11-23:** `core/tests/e2e_circuit.rs` runs real blink firmware on Uno and Mega with LED+220 ohm on an 830 breadboard (DC solver in `core/src/circuit/solver.rs`, ~20-27 us per solve). Future work: INPUT_PULLUP pushbutton e2e with real firmware (needs a new sketch), LED over-current flag, 5-hole rail segmentation, `Netlist::net_of` caching.
+
+**Phase 4 interpretation (2026-11-23, for the shareholder to correct):** 'code panel' = load a compiled `.hex` (plus view of its sketch source when available) and show program info; compiling sketches stays in Arduino IDE (Phases 5-6 upload through the virtual port). The emulator runs on its own thread (Mcu is single-threaded); the UI talks to it over channels.
 
 ## Phase 4: Desktop app
 
