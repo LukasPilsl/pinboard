@@ -1,6 +1,232 @@
-# PLACEHOLDER: real data entry is a later Phase 0 task.
+# Arduino Uno Rev3 (A000066). Source status per value: reference/verification.md (checked 2026-11-23).
+# Values not listed in `unverified` are VERIFIED (two independent sources agree).
 name = "Arduino Uno Rev3"
 mcu = "ATmega328P"
+clock_hz = 16000000
 digital_pins = 14
 analog_pins = 6
-unverified = ["pins"]
+# VERIFIED: one USART in the 328P datasheet (block diagram, PRUSART0, single USART vector set) and one RX/TX pair on the Uno pinout.
+uarts = 1
+unverified = [
+    # CONFLICT: UNO-PO21 (2021 pinout) says VIN 6-20 V. UNO-DS and UNO-FP (2026) say 7-12 V. 7-12 V used.
+    "voltages.vin_recommended_min_v",
+    "voltages.vin_recommended_max_v",
+    # CONFLICT: 2026 datasheet calls 20 V an absolute maximum, not a working limit. Value 20 V is the
+    # project brief's vin_limit_max_v. Do not design to it.
+    "voltages.vin_limit_max_v",
+    # UNVERIFIED: 3.3 V pin 50 mA appears only in the Arduino pinout legend (one publisher). No regulator rating in set.
+    "current.3v3_ma",
+    # UNVERIFIED: outline from the Eagle .brd Dimension layer. Datasheet outline is image-only. No second source.
+    "layout.width_mm",
+    "layout.height_mm",
+    # UNVERIFIED: header origins from the Eagle .brd. Header names are Eagle element names; the name-to-function mapping is inferred.
+    "layout.headers",
+]
+
+[voltages]
+# I/O logic level (IOREF/VCC), not VIN. VERIFIED: IOREF connected to 5 V (datasheet pin table, pinout).
+operating_v = 5.0
+# CONFLICT, see `unverified` above.
+vin_recommended_min_v = 7.0
+vin_recommended_max_v = 12.0
+vin_limit_max_v = 20.0
+
+[memory]
+flash_bytes = 32768
+sram_bytes = 2048
+eeprom_bytes = 1024
+
+[current]
+# VERIFIED: 20 mA max per I/O pin (pinout legend; 328P 20 mA test condition, 40 mA absolute max).
+per_pin_ma = 20.0
+# UNVERIFIED: see `unverified` above.
+3v3_ma = 50.0
+
+[layout]
+# UNVERIFIED: see `unverified` above.
+width_mm = 68.58
+height_mm = 53.34
+
+# UNVERIFIED: header positions from Eagle .brd (footprint origins). Names inferred from pin tables.
+[[layout.headers]]
+name = "POWER"
+x_mm = 36.83
+y_mm = 2.54
+rows = 1
+cols = 8
+
+[[layout.headers]]
+name = "AD"
+x_mm = 57.15
+y_mm = 2.54
+rows = 1
+cols = 6
+
+[[layout.headers]]
+name = "IOH"
+x_mm = 30.226
+y_mm = 50.8
+rows = 1
+cols = 10
+
+[[layout.headers]]
+name = "IOL"
+x_mm = 54.61
+y_mm = 50.8
+rows = 1
+cols = 8
+
+[[layout.headers]]
+name = "ICSP"
+x_mm = 64.897
+y_mm = 27.94
+rows = 2
+cols = 3
+
+# Digital pins D0-D13. Port and bit from the CORE-UNO port list and the 328P pin table (VERIFIED).
+# PWM timers from the 328P alternate-function table (VERIFIED): D3 OC2B, D5 OC0B, D6 OC0A, D9 OC1A, D10 OC1B, D11 OC2A.
+
+[[pins]]
+name = "D0"
+digital = 0
+port = "D"
+bit = 0
+uart = { n = 0, role = "rx" }
+
+[[pins]]
+name = "D1"
+digital = 1
+port = "D"
+bit = 1
+uart = { n = 0, role = "tx" }
+
+[[pins]]
+name = "D2"
+digital = 2
+port = "D"
+bit = 2
+ext_interrupt = 0
+
+[[pins]]
+name = "D3"
+digital = 3
+port = "D"
+bit = 3
+pwm = { timer = 2, channel = "B" }
+ext_interrupt = 1
+
+[[pins]]
+name = "D4"
+digital = 4
+port = "D"
+bit = 4
+
+[[pins]]
+name = "D5"
+digital = 5
+port = "D"
+bit = 5
+pwm = { timer = 0, channel = "B" }
+
+[[pins]]
+name = "D6"
+digital = 6
+port = "D"
+bit = 6
+pwm = { timer = 0, channel = "A" }
+
+[[pins]]
+name = "D7"
+digital = 7
+port = "D"
+bit = 7
+
+[[pins]]
+name = "D8"
+digital = 8
+port = "B"
+bit = 0
+
+[[pins]]
+name = "D9"
+digital = 9
+port = "B"
+bit = 1
+pwm = { timer = 1, channel = "A" }
+
+[[pins]]
+name = "D10"
+digital = 10
+port = "B"
+bit = 2
+pwm = { timer = 1, channel = "B" }
+spi = "ss"
+
+[[pins]]
+name = "D11"
+digital = 11
+port = "B"
+bit = 3
+pwm = { timer = 2, channel = "A" }
+spi = "mosi"
+
+[[pins]]
+name = "D12"
+digital = 12
+port = "B"
+bit = 4
+spi = "miso"
+
+[[pins]]
+name = "D13"
+digital = 13
+port = "B"
+bit = 5
+spi = "sck"
+
+# Analog pins A0-A5 = digital 14-19. ADC channel n, port C bit n (VERIFIED).
+# A4 (D18) is SDA and A5 (D19) is SCL (VERIFIED).
+
+[[pins]]
+name = "A0"
+digital = 14
+port = "C"
+bit = 0
+analog = 0
+
+[[pins]]
+name = "A1"
+digital = 15
+port = "C"
+bit = 1
+analog = 1
+
+[[pins]]
+name = "A2"
+digital = 16
+port = "C"
+bit = 2
+analog = 2
+
+[[pins]]
+name = "A3"
+digital = 17
+port = "C"
+bit = 3
+analog = 3
+
+[[pins]]
+name = "A4"
+digital = 18
+port = "C"
+bit = 4
+analog = 4
+i2c = "sda"
+
+[[pins]]
+name = "A5"
+digital = 19
+port = "C"
+bit = 5
+analog = 5
+i2c = "scl"
