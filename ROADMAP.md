@@ -55,12 +55,14 @@ Users pick a board, build circuits on a breadboard, and run sketches written in 
 
 **Goal:** Run compiled firmware on the emulated chip.
 
-- [ ] Create the `core` crate with no GUI dependencies.
-- [ ] Implement the instruction set from the AVR Instruction Set Manual (DS40002198).
-- [ ] Load `.hex` files into flash, using memory sizes from Phase 0.
+- [x] Create the `core` crate with no GUI dependencies.
+- [x] Implement the instruction set from the AVR Instruction Set Manual (DS40002198).
+- [x] Load `.hex` files into flash, using memory sizes from Phase 0.
 - [ ] Test each instruction group against avr8js or simavr running the same program.
 
 **Done when:** A blink program runs on both the Uno and Mega configurations.
+
+**Status (2026-11-23):** All ATmega instructions implemented and unit-tested (DES and SPM intentionally left `Unimplemented`; XCH/LAS/LAC/LAT are XMEGA-only so Illegal; ELPM/EIJMP/EICALL Illegal on Uno). Hand-assembled blink runs on both configs. Open: differential test vs avr8js (in progress, `tools/avr8js-oracle`), real compiled blink `.hex` (needs avr-gcc, not installed; ask shareholder), SPM stub (Phase 6), `Cpu::new` reject flash < 2 bytes. Decision: the AVR manual beats avr8js where they disagree (H flag on SUB/NEG, Z on FMULSU).
 
 ## Phase 2: Peripherals
 
