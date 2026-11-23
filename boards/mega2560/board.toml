@@ -1,7 +1,589 @@
-# PLACEHOLDER: real data entry is a later Phase 0 task.
+# Arduino Mega 2560 Rev3 board definition. Format: docs/board-format.md.
+# Source of every value: reference/verification.md (sections 2 and 4).
+# Pins D0-D53 and A0-A15 (D54-D69) are VERIFIED unless listed in `unverified` below.
+#
+# Recorded here because the format has no field for them:
+#   USB input voltage 4.8-5.5 V (typ 5.0), MEGA-DS sec. 2.1. UNVERIFIED (one source).
+#   Operating temperature -40 to 85 C (typ 25), MEGA-DS sec. 2.1. UNVERIFIED (one source).
+#   Max board power: not stated in the references.
+# ext_interrupt values are hardware INTn numbers (D2=INT4, D3=INT5, D18=INT3, D19=INT2, D20=INT1,
+# D21=INT0), VERIFIED against the 2560 port tables. The attachInterrupt() numbers in CORE-MEGA
+# (D2=0, D3=1, D18=5, D19=4, D20=3, D21=2) are a different numbering and are NOT verified.
+
 name = "Arduino Mega 2560 Rev3"
 mcu = "ATmega2560"
+clock_hz = 16000000
 digital_pins = 54
 analog_pins = 16
 uarts = 4
-unverified = ["pins"]
+unverified = [
+  "voltages.vin_recommended_min_v",
+  "voltages.vin_recommended_max_v",
+  "voltages.vin_limit_min_v",
+  "voltages.vin_limit_max_v",
+  "current.3v3_ma",
+  "layout.width_mm",
+  "layout.height_mm",
+  "layout.headers",
+  "pins.D0.uart.n",
+  "pins.D0.uart.role",
+  "pins.D1.pwm",
+]
+
+# VIN recommended 7-12 V is from MEGA-DS sec. 2.1 only. The 6-20 V legend in MEGA-FP (2020) conflicts
+# with it, so both VIN limits are UNVERIFIED. Design to 7-12 V.
+[voltages]
+operating_v = 5.0             # logic level (IOREF) 5 V, MEGA-DS sec. 5.1; VERIFIED
+vin_recommended_min_v = 7.0   # UNVERIFIED: one source (MEGA-DS)
+vin_recommended_max_v = 12.0  # UNVERIFIED: one source (MEGA-DS)
+vin_limit_min_v = 6.0         # UNVERIFIED: MEGA-FP 2020 legend, conflicts with MEGA-DS
+vin_limit_max_v = 20.0        # UNVERIFIED: MEGA-FP 2020 legend, conflicts with MEGA-DS
+
+[memory]
+flash_bytes = 262144          # 256 kB total, of which 8 kB is bootloader; VERIFIED
+sram_bytes = 8192             # VERIFIED
+eeprom_bytes = 4096           # VERIFIED
+
+[current]
+per_pin_ma = 20.0             # VERIFIED: MEGA-FP legend and 2560 IOL 20 mA
+3v3_ma = 50.0                 # UNVERIFIED: MEGA-FP legend only (one source)
+
+# Outline and header positions come from the Eagle .brd files, carried from extracted-facts.md and not
+# re-read. UNVERIFIED: the outline needs a dimensioned drawing or a measurement, and the header names are
+# inferred from the pin tables. rows x cols follows the footprint names (1x8 = 1 row, 8 columns).
+[layout]
+width_mm = 101.6
+height_mm = 53.34
+
+[[layout.headers]]
+name = "POWER"
+x_mm = 36.83
+y_mm = 2.54
+rows = 1
+cols = 8
+
+[[layout.headers]]
+name = "ADCL"
+x_mm = 59.69
+y_mm = 2.54
+rows = 1
+cols = 8
+
+[[layout.headers]]
+name = "ADCH"
+x_mm = 82.55
+y_mm = 2.54
+rows = 1
+cols = 8
+
+[[layout.headers]]
+name = "JP6"
+x_mm = 30.226
+y_mm = 50.8
+rows = 1
+cols = 10
+
+[[layout.headers]]
+name = "PWML"
+x_mm = 54.61
+y_mm = 50.8
+rows = 1
+cols = 8
+
+[[layout.headers]]
+name = "COMMUNICATION"
+x_mm = 77.47
+y_mm = 50.8
+rows = 1
+cols = 8
+
+[[layout.headers]]
+name = "XIO"
+x_mm = 95.25
+y_mm = 29.21
+rows = 2
+cols = 18
+
+[[layout.headers]]
+name = "ICSP"
+x_mm = 64.897
+y_mm = 27.94
+rows = 2
+cols = 3
+
+# Pins: all 70 numbered pins (D0-D53, A0-A15 = D54-D69). Ports and bits are from the ATmega2560 pin tables
+# (verification.md section 4); PWM timers from CORE-MEGA digital_pin_to_timer_PGM. 15 PWM pins: D2-D13, D44-D46.
+
+
+# UNVERIFIED: sources conflict on the function. MEGA-DS labels D0 "Tx1"; MEGA-FP, CORE-MEGA and the 2560 datasheet say RX0. RX0 used.
+[[pins]]
+name = "D0"
+digital = 0
+port = "E"
+bit = 0
+uart = { n = 0, role = "rx" }
+
+# UNVERIFIED: MEGA-FP marks D1 as PWM (~D1/TX0); CORE-MEGA says NOT_ON_TIMER and the 15-PWM list excludes it. Not PWM used.
+[[pins]]
+name = "D1"
+digital = 1
+port = "E"
+bit = 1
+uart = { n = 0, role = "tx" }
+
+[[pins]]
+name = "D2"
+digital = 2
+port = "E"
+bit = 4
+pwm = { timer = 3, channel = "B" }
+ext_interrupt = 4
+
+[[pins]]
+name = "D3"
+digital = 3
+port = "E"
+bit = 5
+pwm = { timer = 3, channel = "C" }
+ext_interrupt = 5
+
+[[pins]]
+name = "D4"
+digital = 4
+port = "G"
+bit = 5
+pwm = { timer = 0, channel = "B" }
+
+[[pins]]
+name = "D5"
+digital = 5
+port = "E"
+bit = 3
+pwm = { timer = 3, channel = "A" }
+
+[[pins]]
+name = "D6"
+digital = 6
+port = "H"
+bit = 3
+pwm = { timer = 4, channel = "A" }
+
+[[pins]]
+name = "D7"
+digital = 7
+port = "H"
+bit = 4
+pwm = { timer = 4, channel = "B" }
+
+[[pins]]
+name = "D8"
+digital = 8
+port = "H"
+bit = 5
+pwm = { timer = 4, channel = "C" }
+
+[[pins]]
+name = "D9"
+digital = 9
+port = "H"
+bit = 6
+pwm = { timer = 2, channel = "B" }
+
+[[pins]]
+name = "D10"
+digital = 10
+port = "B"
+bit = 4
+pwm = { timer = 2, channel = "A" }
+
+[[pins]]
+name = "D11"
+digital = 11
+port = "B"
+bit = 5
+pwm = { timer = 1, channel = "A" }
+
+[[pins]]
+name = "D12"
+digital = 12
+port = "B"
+bit = 6
+pwm = { timer = 1, channel = "B" }
+
+[[pins]]
+name = "D13"
+digital = 13
+port = "B"
+bit = 7
+pwm = { timer = 0, channel = "A" }
+
+[[pins]]
+name = "D14"
+digital = 14
+port = "J"
+bit = 1
+uart = { n = 3, role = "tx" }
+
+[[pins]]
+name = "D15"
+digital = 15
+port = "J"
+bit = 0
+uart = { n = 3, role = "rx" }
+
+[[pins]]
+name = "D16"
+digital = 16
+port = "H"
+bit = 1
+uart = { n = 2, role = "tx" }
+
+[[pins]]
+name = "D17"
+digital = 17
+port = "H"
+bit = 0
+uart = { n = 2, role = "rx" }
+
+[[pins]]
+name = "D18"
+digital = 18
+port = "D"
+bit = 3
+uart = { n = 1, role = "tx" }
+ext_interrupt = 3
+
+[[pins]]
+name = "D19"
+digital = 19
+port = "D"
+bit = 2
+uart = { n = 1, role = "rx" }
+ext_interrupt = 2
+
+[[pins]]
+name = "D20"
+digital = 20
+port = "D"
+bit = 1
+i2c = "sda"
+ext_interrupt = 1
+
+[[pins]]
+name = "D21"
+digital = 21
+port = "D"
+bit = 0
+i2c = "scl"
+ext_interrupt = 0
+
+[[pins]]
+name = "D22"
+digital = 22
+port = "A"
+bit = 0
+
+[[pins]]
+name = "D23"
+digital = 23
+port = "A"
+bit = 1
+
+[[pins]]
+name = "D24"
+digital = 24
+port = "A"
+bit = 2
+
+[[pins]]
+name = "D25"
+digital = 25
+port = "A"
+bit = 3
+
+[[pins]]
+name = "D26"
+digital = 26
+port = "A"
+bit = 4
+
+[[pins]]
+name = "D27"
+digital = 27
+port = "A"
+bit = 5
+
+[[pins]]
+name = "D28"
+digital = 28
+port = "A"
+bit = 6
+
+[[pins]]
+name = "D29"
+digital = 29
+port = "A"
+bit = 7
+
+[[pins]]
+name = "D30"
+digital = 30
+port = "C"
+bit = 7
+
+[[pins]]
+name = "D31"
+digital = 31
+port = "C"
+bit = 6
+
+[[pins]]
+name = "D32"
+digital = 32
+port = "C"
+bit = 5
+
+[[pins]]
+name = "D33"
+digital = 33
+port = "C"
+bit = 4
+
+[[pins]]
+name = "D34"
+digital = 34
+port = "C"
+bit = 3
+
+[[pins]]
+name = "D35"
+digital = 35
+port = "C"
+bit = 2
+
+[[pins]]
+name = "D36"
+digital = 36
+port = "C"
+bit = 1
+
+[[pins]]
+name = "D37"
+digital = 37
+port = "C"
+bit = 0
+
+[[pins]]
+name = "D38"
+digital = 38
+port = "D"
+bit = 7
+
+[[pins]]
+name = "D39"
+digital = 39
+port = "G"
+bit = 2
+
+[[pins]]
+name = "D40"
+digital = 40
+port = "G"
+bit = 1
+
+[[pins]]
+name = "D41"
+digital = 41
+port = "G"
+bit = 0
+
+[[pins]]
+name = "D42"
+digital = 42
+port = "L"
+bit = 7
+
+[[pins]]
+name = "D43"
+digital = 43
+port = "L"
+bit = 6
+
+[[pins]]
+name = "D44"
+digital = 44
+port = "L"
+bit = 5
+pwm = { timer = 5, channel = "C" }
+
+[[pins]]
+name = "D45"
+digital = 45
+port = "L"
+bit = 4
+pwm = { timer = 5, channel = "B" }
+
+[[pins]]
+name = "D46"
+digital = 46
+port = "L"
+bit = 3
+pwm = { timer = 5, channel = "A" }
+
+[[pins]]
+name = "D47"
+digital = 47
+port = "L"
+bit = 2
+
+[[pins]]
+name = "D48"
+digital = 48
+port = "L"
+bit = 1
+
+[[pins]]
+name = "D49"
+digital = 49
+port = "L"
+bit = 0
+
+[[pins]]
+name = "D50"
+digital = 50
+port = "B"
+bit = 3
+spi = "miso"
+
+[[pins]]
+name = "D51"
+digital = 51
+port = "B"
+bit = 2
+spi = "mosi"
+
+[[pins]]
+name = "D52"
+digital = 52
+port = "B"
+bit = 1
+spi = "sck"
+
+[[pins]]
+name = "D53"
+digital = 53
+port = "B"
+bit = 0
+spi = "ss"
+
+[[pins]]
+name = "A0"
+digital = 54
+port = "F"
+bit = 0
+analog = 0
+
+[[pins]]
+name = "A1"
+digital = 55
+port = "F"
+bit = 1
+analog = 1
+
+[[pins]]
+name = "A2"
+digital = 56
+port = "F"
+bit = 2
+analog = 2
+
+[[pins]]
+name = "A3"
+digital = 57
+port = "F"
+bit = 3
+analog = 3
+
+[[pins]]
+name = "A4"
+digital = 58
+port = "F"
+bit = 4
+analog = 4
+
+[[pins]]
+name = "A5"
+digital = 59
+port = "F"
+bit = 5
+analog = 5
+
+[[pins]]
+name = "A6"
+digital = 60
+port = "F"
+bit = 6
+analog = 6
+
+[[pins]]
+name = "A7"
+digital = 61
+port = "F"
+bit = 7
+analog = 7
+
+[[pins]]
+name = "A8"
+digital = 62
+port = "K"
+bit = 0
+analog = 8
+
+[[pins]]
+name = "A9"
+digital = 63
+port = "K"
+bit = 1
+analog = 9
+
+[[pins]]
+name = "A10"
+digital = 64
+port = "K"
+bit = 2
+analog = 10
+
+[[pins]]
+name = "A11"
+digital = 65
+port = "K"
+bit = 3
+analog = 11
+
+[[pins]]
+name = "A12"
+digital = 66
+port = "K"
+bit = 4
+analog = 12
+
+[[pins]]
+name = "A13"
+digital = 67
+port = "K"
+bit = 5
+analog = 13
+
+[[pins]]
+name = "A14"
+digital = 68
+port = "K"
+bit = 6
+analog = 14
+
+[[pins]]
+name = "A15"
+digital = 69
+port = "K"
+bit = 7
+analog = 15

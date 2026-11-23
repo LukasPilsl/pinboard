@@ -10,7 +10,7 @@ fn loads_placeholders() {
     assert_eq!((u.digital_pins, u.analog_pins), (14, 6));
     let m = Board::load(root("mega2560")).unwrap();
     assert_eq!((m.digital_pins, m.analog_pins), (54, 16));
-    assert!(m.is_unverified("pins"));
+    assert!(!m.is_unverified("pins"));
 }
 
 const HEAD: &str = "name='x'\nmcu='m'\ndigital_pins=2\nanalog_pins=1\n";
