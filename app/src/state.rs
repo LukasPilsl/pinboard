@@ -1,4 +1,6 @@
 //! Serializable project-ish state shared by the UI panels.
+use crate::project::Project;
+use crate::ui::canvas::CanvasState;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -19,6 +21,11 @@ pub struct AppState {
     pub speed: f32,
     /// Serial monitor settings.
     pub serial: SerialSettings,
+    /// Canvas contents (board, breadboard, wires).
+    pub project: Project,
+    /// Pan/zoom and hover, not saved.
+    #[serde(skip)]
+    pub canvas: CanvasState,
     /// Last hex-file read error, shown in the status bar; cleared on a successful load.
     #[serde(skip)]
     pub load_error: Option<String>,
@@ -69,6 +76,8 @@ impl Default for AppState {
             running: false,
             speed: 1.0,
             serial: SerialSettings::default(),
+            project: Project::default(),
+            canvas: CanvasState::default(),
             load_error: None,
         }
     }

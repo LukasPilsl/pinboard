@@ -48,7 +48,7 @@ RX and TX are off), `error`, `mcycles_per_s`.
 |------|----------|------|-------|
 | top | `toolbar::show` | `ui/toolbar.rs` | foundation |
 | bottom bar | `status::show` | `ui/status.rs` | foundation |
-| centre | `panels::canvas_placeholder` | `ui/panels.rs` | canvas worker |
+| centre | `canvas::show` | `ui/canvas.rs` | canvas (done) |
 | left | `panels::palette_placeholder` | `ui/panels.rs` | placement worker |
 | bottom | `panels::serial_placeholder` (calls `ui/serial.rs::show`) | `ui/serial.rs` | serial monitor |
 | right | `panels::code_placeholder` | `ui/panels.rs` | code panel worker |
@@ -57,9 +57,27 @@ To take over a panel: add `ui/<name>.rs`, `pub mod <name>;` in `ui/mod.rs`, chan
 `app.rs`, delete the placeholder. Extra per-panel state: add a field to `App` (or to `AppState`
 if it must be saved; it derives serde with `#[serde(default)]`).
 
+## Canvas, project, view
+
+- `project.rs` `Project` (serde, in `AppState.project`): board name, `BreadboardKind` (Full/Half/FullSplit),
+  board and breadboard `GridPos` origins (2.54 mm cells), `components: Vec<PlacedPart>` (id, component,
+  origin `(breadboard, Hole)`, `Rotation`; empty until placement), `wires`, `hex_path`.
+  `default_for(name, &Board)` puts the breadboard 2 cells right of the board; `workspace()` validates with
+  core overlap rules; `to_circuit_spec()` converts breadboard + wires (components not yet).
+- `view.rs` (no egui): `View {origin, scale}` px/mm; `to_screen/to_mm`, `zoom_at` (cursor point fixed,
+  limits 0.3..300, NaN/inf ignored), `pan`, `fit`. Header pins follow docs/board-format.md (Eagle Y flipped,
+  XIO rule); `nearest_header_pin`, `nearest_hole` (inverse of `Breadboard::hole_cell`), `hole_label`,
+  `node_mm` (wire endpoints). Screen points are `(f32, f32)` relative to the canvas top-left.
+- `ui/canvas.rs`: draws board silhouette, headers (labels at >= 26 px pitch), breadboard (holes in one
+  mesh, culled; bars below 4 px pitch; row numbers and letters at >= 14 px), wires, hover ring + tooltip.
+  Input: scroll zoom, right/middle drag or space+drag pan, Fit button. `CanvasState` (not saved) holds the
+  view, the loaded `Board` and `hover_hole`/`hover_pin`. `pin_screen_pos` is for the wire tool.
+- Placement later: push to `project.components`/`wires`; add a draw pass in `canvas.rs`.
+- Not verified visually: no one has run the window yet.
+
 ## Tests
 
-`cargo test -p pinboard-app` is headless (emulator thread only, no window): real-time pacing,
+`cargo test -p pinboard-app` is headless (emulator thread, project and view geometry; no window): real-time pacing,
 D13 toggles, stop/reset, prompt Stop at 50x and 99x, corrupt, empty and whitespace hex, missing
 board, serial bytes cleared on load, forced panic, clean drop.
 
@@ -69,7 +87,7 @@ board, serial bytes cleared on load, forced panic, clean drop.
 GPL-3.0-only (`app/LICENSE`, verbatim from gnu.org) and may depend on core.
 
 Direct dependencies (all GPL-3.0 compatible): `pinboard-core` (MIT OR Apache-2.0), `eframe 0.29`
-(MIT OR Apache-2.0), `egui 0.29` (MIT OR Apache-2.0), `serde 1` (MIT OR Apache-2.0).
+(MIT OR Apache-2.0), `egui 0.29` (MIT OR Apache-2.0), `serde 1` (MIT OR Apache-2.0); dev only: `serde_json 1` (MIT OR Apache-2.0).
 Transitive tree (160 crates, `cargo tree -e normal -p pinboard-app --prefix none | sort -u`):
 MIT, Apache-2.0, Zlib, BSD-2/3, ISC, Unicode-3.0, BSL-1.0, CC0, Unlicense, 0BSD; fonts bundled
 by egui `default_fonts` are OFL-1.1 and Ubuntu Font Licence 1.0 (redistributable). Re-run

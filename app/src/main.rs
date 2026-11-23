@@ -1,8 +1,10 @@
 //! Pinboard desktop app (GPL-3.0-only).
 mod app;
 mod emulator;
+mod project;
 mod state;
 mod ui;
+mod view;
 
 fn main() -> eframe::Result {
     eframe::run_native(

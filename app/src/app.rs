@@ -55,7 +55,7 @@ impl eframe::App for App {
         egui::SidePanel::right("code")
             .resizable(true)
             .show(ctx, |ui| ui::panels::code_placeholder(ui, &mut cx));
-        egui::CentralPanel::default().show(ctx, |ui| ui::panels::canvas_placeholder(ui, &mut cx));
+        egui::CentralPanel::default().show(ctx, |ui| ui::canvas::show(ui, &mut cx));
         // Poll the snapshot at ~30 Hz while running; idle repaints only on input.
         if self.snap.running {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));

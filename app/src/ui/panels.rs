@@ -2,17 +2,6 @@
 //! it to its own file under `ui/` and update the call in `app.rs`.
 use super::UiCtx;
 
-/// PLACEHOLDER (canvas worker): board + breadboard drawing.
-pub fn canvas_placeholder(ui: &mut egui::Ui, cx: &mut UiCtx) {
-    ui.heading("Canvas");
-    ui.label("Placeholder: board and breadboard canvas goes here.");
-    let pins = cx.snap.pins.iter().filter(|p| p.level).count();
-    ui.label(format!("Pins currently high: {pins}"));
-    if let Some(t) = cx.snap.toggles.get(13) {
-        ui.label(format!("D13 changes: {t}"));
-    }
-}
-
 /// PLACEHOLDER (component placement worker): component palette.
 pub fn palette_placeholder(ui: &mut egui::Ui, _cx: &mut UiCtx) {
     ui.heading("Components");
