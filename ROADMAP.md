@@ -80,7 +80,7 @@ Each peripheral gets tests against the reference emulator.
 **Done when:** `Serial.println` output, `analogWrite`, and `millis()` match the reference. **DONE 2026-11-23:** real compiled firmware (`firmware/`, `core/tests/e2e_firmware.rs`) verified on Uno and Mega; mutation-tested by the reviewer (e2e tests need `cargo test --release`).
 
 **Phase 2 follow-ups (cleanup queue):**
-- PERFORMANCE (blocks Phase 4 real-time): release speed Uno 14.5 Mcycles/s (0.9x real time), Mega 6.6 Mcycles/s (0.41x). Needs ~2-3x hot-path speedup or run-ahead/throttle. Task: profile Mcu::step, peripheral dispatch, tick skipping when idle.
+- PERFORMANCE: DONE 2026-11-23 (idle tick skipping, decode cache, LTO): Uno ~42 Mcycles/s (2.6x real time), Mega ~26 (1.6x). More headroom later: inline execute, next-event schedule for timers (Peripheral trait change). Release profile uses unwinding (no panic=abort) so the GUI can survive an emulator panic.
 - adc_read e2e: make 2.5 V check exact (512) to catch scale off-by-one; fix BYTE_CYCLES comment (Arduino uses U2X UBRR 207).
 - USART: no RX while RXEN=0 (drop host bytes), DOR cleared only when FIFO drained, debug_assert on index, tests for UBRR mid-frame / TXEN=0 / UCSRA RMW.
 - Timer16: ICFn in mode 14 one clock early; noise canceler samples per timer clock.
@@ -92,10 +92,10 @@ Each peripheral gets tests against the reference emulator.
 
 **Goal:** Parts can be placed on a grid and react to pins.
 
-- [ ] Breadboard model: rows, columns, power rails, and the center gap, with net calculation.
-- [ ] Component loader: scan the `components/` folder and parse each `component.toml`.
+- [x] Breadboard model: rows, columns, power rails, and the center gap, with net calculation.
+- [x] Component loader: scan the `components/` folder and parse each `component.toml`.
 - [ ] Built-in behaviors: `led`, `pushbutton`, `resistor`, `jumper`.
-- [ ] Grid placement rules: the board and breadboard snap to grid cells.
+- [x] Grid placement rules: the board and breadboard snap to grid cells.
 
 **Done when:** An LED wired through a resistor lights when its pin goes high.
 
