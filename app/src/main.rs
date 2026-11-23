@@ -1,6 +1,7 @@
 //! Pinboard desktop app (GPL-3.0-only).
 mod app;
 mod emulator;
+mod program;
 mod project;
 mod state;
 mod ui;

@@ -1,7 +1,9 @@
 //! Top toolbar: board selector, hex path, Run/Stop/Reset, speed.
 use super::UiCtx;
 use crate::emulator::Command;
-use crate::state::{board_toml, BOARDS, MAX_SPEED, MIN_SPEED};
+use crate::program;
+use crate::state::{board_toml, push_recent, BOARDS, MAX_SPEED, MIN_SPEED};
+use pinboard_core::board::Board;
 
 /// Read a hex file, returning a `hex: <path>: <reason>` message on failure.
 pub fn read_hex(path: &str) -> Result<String, String> {
@@ -21,6 +23,21 @@ pub fn load(cx: &mut UiCtx) {
             return;
         }
     };
+    // Compatibility check: warn in the status bar, never block the load.
+    cx.state.load_warning = None;
+    push_recent(&mut cx.state.recent_files, &cx.state.hex_path);
+    if let Ok(board) = Board::load(board_toml(cx.data_dir, &cx.state.board)) {
+        let view = program::view(&cx.state.hex_path, &hex, &cx.state.board, &board);
+        if !view.info.fits_board {
+            cx.state.load_warning = Some(format!(
+                "{} may not run on {}: {}",
+                cx.state.hex_path,
+                board.name,
+                view.info.warnings.join("; ")
+            ));
+        }
+        cx.state.program = Some(view);
+    }
     cx.serial_log.clear();
     cx.state.running = false;
     cx.emu.send(Command::Load {

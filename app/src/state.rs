@@ -1,8 +1,12 @@
 //! Serializable project-ish state shared by the UI panels.
+use crate::program::ProgramView;
 use crate::project::Project;
 use crate::ui::canvas::CanvasState;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+
+/// Recently loaded hex files kept in `AppState::recent_files`.
+pub const RECENT_MAX: usize = 8;
 
 /// Boards offered in the selector: (directory name under `boards/`, label).
 pub const BOARDS: [(&str, &str); 2] = [("uno", "Arduino Uno"), ("mega2560", "Arduino Mega 2560")];
@@ -29,6 +33,15 @@ pub struct AppState {
     /// Last hex-file read error, shown in the status bar; cleared on a successful load.
     #[serde(skip)]
     pub load_error: Option<String>,
+    /// Compatibility warning for the last load (e.g. program too big for the board). Loads
+    /// still go ahead; the status bar shows this in orange.
+    #[serde(skip)]
+    pub load_warning: Option<String>,
+    /// Most recent first, unique, at most `RECENT_MAX`.
+    pub recent_files: Vec<String>,
+    /// Analysis of the last loaded hex (code panel); not saved.
+    #[serde(skip)]
+    pub program: Option<ProgramView>,
 }
 
 /// What a line ending adds to text the user sends to the board (Arduino IDE's options).
@@ -79,8 +92,23 @@ impl Default for AppState {
             project: Project::default(),
             canvas: CanvasState::default(),
             load_error: None,
+            load_warning: None,
+            recent_files: Vec::new(),
+            program: None,
         }
     }
+}
+
+/// Move `path` to the front of `list` (dropping an older copy) and cap the list at `RECENT_MAX`.
+/// Blank paths are ignored.
+pub fn push_recent(list: &mut Vec<String>, path: &str) {
+    let path = path.trim();
+    if path.is_empty() {
+        return;
+    }
+    list.retain(|p| p != path);
+    list.insert(0, path.to_string());
+    list.truncate(RECENT_MAX);
 }
 
 /// Locate the data root (the directory containing `boards/`):
@@ -101,4 +129,27 @@ pub fn data_dir() -> PathBuf {
 
 pub fn board_toml(data: &std::path::Path, board: &str) -> PathBuf {
     data.join("boards").join(board).join("board.toml")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_files_dedupe_and_cap() {
+        let mut list = Vec::new();
+        for i in 0..12 {
+            push_recent(&mut list, &format!("f{i}.hex"));
+        }
+        assert_eq!(list.len(), RECENT_MAX);
+        assert_eq!(list[0], "f11.hex");
+        assert_eq!(list[RECENT_MAX - 1], "f4.hex");
+        push_recent(&mut list, "f6.hex");
+        assert_eq!(list.len(), RECENT_MAX);
+        assert_eq!(list[0], "f6.hex");
+        assert_eq!(list.iter().filter(|p| *p == "f6.hex").count(), 1);
+        push_recent(&mut list, "  ");
+        push_recent(&mut list, "");
+        assert_eq!(list.len(), RECENT_MAX);
+    }
 }

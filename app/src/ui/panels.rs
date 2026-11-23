@@ -13,13 +13,7 @@ pub fn serial_placeholder(ui: &mut egui::Ui, cx: &mut UiCtx) {
     super::serial::show(ui, cx);
 }
 
-/// PLACEHOLDER (code panel worker): program/sketch info.
+/// Program info, compatibility check and sketch source (see `code.rs`).
 pub fn code_placeholder(ui: &mut egui::Ui, cx: &mut UiCtx) {
-    ui.heading("Program");
-    ui.label("Placeholder: code and program info.");
-    if cx.state.hex_path.is_empty() {
-        ui.label("No hex file loaded.");
-    } else {
-        ui.label(format!("Hex: {}", cx.state.hex_path));
-    }
+    super::code::show(ui, cx);
 }
