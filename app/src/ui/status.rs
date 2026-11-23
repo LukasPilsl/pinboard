@@ -1,0 +1,24 @@
+//! Bottom status bar: simulated time, emulation speed, errors.
+use super::UiCtx;
+
+pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
+    ui.horizontal(|ui| {
+        ui.label(format!("Simulated time: {:.3} s", cx.snap.sim_seconds));
+        ui.separator();
+        ui.label(format!("{:.1} Mcycles/s", cx.snap.mcycles_per_s));
+        ui.separator();
+        ui.label(if cx.snap.running {
+            "running"
+        } else {
+            "stopped"
+        });
+        if let Some(e) = &cx.snap.error {
+            ui.separator();
+            ui.colored_label(egui::Color32::LIGHT_RED, e);
+        }
+        if let Some(e) = &cx.state.load_error {
+            ui.separator();
+            ui.colored_label(egui::Color32::LIGHT_RED, e);
+        }
+    });
+}

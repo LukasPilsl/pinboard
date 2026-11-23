@@ -1,0 +1,100 @@
+//! Top toolbar: board selector, hex path, Run/Stop/Reset, speed.
+use super::UiCtx;
+use crate::emulator::Command;
+use crate::state::{board_toml, BOARDS, MAX_SPEED, MIN_SPEED};
+
+/// Read a hex file, returning a `hex: <path>: <reason>` message on failure.
+pub fn read_hex(path: &str) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("hex: {path}: {e}"))
+}
+
+/// Load the current board + hex into the emulator (paused).
+pub fn load(cx: &mut UiCtx) {
+    let hex = match read_hex(&cx.state.hex_path) {
+        Ok(h) => {
+            cx.state.load_error = None;
+            h
+        }
+        Err(msg) => {
+            // Keep the current session; do not load an empty program over it.
+            cx.state.load_error = Some(msg);
+            return;
+        }
+    };
+    cx.serial_log.clear();
+    cx.state.running = false;
+    cx.emu.send(Command::Load {
+        board_toml: board_toml(cx.data_dir, &cx.state.board),
+        hex,
+    });
+}
+
+pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
+    ui.horizontal(|ui| {
+        let label = BOARDS
+            .iter()
+            .find(|b| b.0 == cx.state.board)
+            .map_or("?", |b| b.1);
+        let mut changed = false;
+        egui::ComboBox::from_id_salt("board")
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                for (id, name) in BOARDS {
+                    changed |= ui
+                        .selectable_value(&mut cx.state.board, id.to_string(), name)
+                        .changed();
+                }
+            });
+        ui.label("Hex:");
+        ui.add(egui::TextEdit::singleline(&mut cx.state.hex_path).desired_width(240.0));
+        if ui.button("Load").clicked() || changed {
+            load(cx);
+        }
+        ui.separator();
+        let loaded = cx.snap.loaded;
+        if cx.snap.running {
+            if ui.button("Stop").clicked() {
+                cx.emu.send(Command::Stop);
+            }
+        } else if ui.add_enabled(loaded, egui::Button::new("Run")).clicked() {
+            cx.emu.send(Command::Run);
+        }
+        if ui.add_enabled(loaded, egui::Button::new("Reset")).clicked() {
+            cx.serial_log.clear();
+            cx.emu.send(Command::Reset);
+        }
+        ui.separator();
+        ui.label("Speed:");
+        let r = ui.add(
+            egui::Slider::new(&mut cx.state.speed, MIN_SPEED..=MAX_SPEED)
+                .logarithmic(true)
+                .suffix("x"),
+        );
+        if r.changed() {
+            cx.emu.send(Command::SetSpeed(cx.state.speed));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_hex;
+
+    #[test]
+    fn read_hex_missing_file_reports_path() {
+        let path = "/nonexistent/pinboard/missing.hex";
+        let err = read_hex(path).unwrap_err();
+        assert!(err.starts_with("hex: "), "bad prefix: {err}");
+        assert!(err.contains(path), "missing path: {err}");
+    }
+
+    #[test]
+    fn read_hex_valid_file_returns_content() {
+        let path =
+            std::env::temp_dir().join(format!("pinboard_read_hex_test_{}.hex", std::process::id()));
+        std::fs::write(&path, ":00000001FF\n").unwrap();
+        let got = read_hex(path.to_str().unwrap());
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(got.unwrap(), ":00000001FF\n");
+    }
+}
