@@ -62,3 +62,12 @@ PORT level is kept and applies again after release. The effective driven level i
 
 - `Mcu` is single-threaded (`Rc<RefCell<..>>` inside); run it on one thread.
 - Peripherals must not depend on GUI crates; `core` stays MIT OR Apache-2.0.
+
+## Assembling a board (`mcu/assemble.rs`)
+
+`mcu_for_board(&Board, McuOptions) -> Result<(Mcu, McuHandles), AssembleError>` builds the CPU
+plus GPIO, Timer0, Timer2, all Timer16, USART0 (328P) or USART0-3 (2560), ADC (AVCC and AREF
+default 5.0 V), SPI and TWI with the vectors of the right regmap. `McuHandles` holds
+`usarts[i]` (host side of USARTi), `spi` and `twi` (attach devices). `Mcu::load_hex(text)` loads
+an Intel HEX image. Unknown `board.mcu` gives `AssembleError::UnsupportedMcu`. End-to-end tests
+with real Arduino firmware: `core/tests/e2e_firmware.rs` (sketches in `firmware/`).

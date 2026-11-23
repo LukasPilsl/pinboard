@@ -1,5 +1,6 @@
 //! MCU = CPU + peripherals. See `docs/peripherals.md` for how to add a peripheral.
 pub mod adc;
+pub mod assemble;
 pub mod bus;
 pub mod gpio;
 pub mod irq;

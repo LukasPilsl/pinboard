@@ -1,6 +1,7 @@
 #!/bin/sh
-# Rebuild firmware/out/blink_uno.hex and firmware/out/blink_mega2560.hex
-# from firmware/blink/blink.ino with the Arduino IDE's arduino-cli.
+# Rebuild every sketch firmware/<name>/<name>.ino for the Uno and Mega 2560 into
+# firmware/out/<name>_uno.hex and firmware/out/<name>_mega2560.hex
+# with the Arduino IDE's arduino-cli.
 # Override the CLI path with ARDUINO_CLI=..., the config dir with ARDUINO15=...
 set -eu
 
@@ -13,13 +14,16 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$HERE/out"
 
 build() {
-  fqbn=$1
-  name=$2
+  sketch=$1
+  fqbn=$2
+  suffix=$3
   "$CLI" compile --config-dir "$CONFIG_DIR" --fqbn "$fqbn" \
-    --build-path "$TMP/$name" --output-dir "$TMP/$name-out" "$HERE/blink"
-  cp "$TMP/$name-out/blink.ino.hex" "$HERE/out/$name.hex"
-  echo "wrote firmware/out/$name.hex"
+    --build-path "$TMP/$sketch-$suffix" --output-dir "$TMP/$sketch-$suffix-out" "$HERE/$sketch"
+  cp "$TMP/$sketch-$suffix-out/$sketch.ino.hex" "$HERE/out/${sketch}_$suffix.hex"
+  echo "wrote firmware/out/${sketch}_$suffix.hex"
 }
 
-build arduino:avr:uno blink_uno
-build arduino:avr:mega blink_mega2560
+for sketch in blink serial_hello millis_pwm adc_read; do
+  build "$sketch" arduino:avr:uno uno
+  build "$sketch" arduino:avr:mega mega2560
+done
