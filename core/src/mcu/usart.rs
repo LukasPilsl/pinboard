@@ -79,6 +79,10 @@ impl UsartHandle {
 }
 
 pub struct Usart {
+    /// State touched since the last full tick (idle fast path).
+    dirty: bool,
+    /// Interrupt-controller version after the last full tick.
+    last_irq: u64,
     addrs: [RangeInclusive<u16>; 1],
     base: u16,
     vec_rx: u8,
@@ -157,6 +161,8 @@ impl Usart {
             tx_rem: None,
             rx_fifo: VecDeque::new(),
             rx_rem: None,
+            dirty: true,
+            last_irq: 0,
             rx_shift: 0,
         };
         (u, host)
@@ -249,6 +255,7 @@ impl Peripheral for Usart {
             5 => (self.ubrr >> 8) as u8,
             6 => {
                 // Reading pops the FIFO; the error flags belong to the frame read.
+                self.dirty = true;
                 let v = self.rx_fifo.pop_front().unwrap_or(0);
                 self.ucsra &= !(FE | DOR | UPE);
                 self.sync_irq(ctx);
@@ -259,6 +266,7 @@ impl Peripheral for Usart {
     }
 
     fn write(&mut self, addr: u16, value: u8, stored: u8, ctx: &mut Ctx) -> u8 {
+        self.dirty = true;
         let mut ret = value;
         match addr.wrapping_sub(self.base) {
             0 => {
@@ -292,6 +300,27 @@ impl Peripheral for Usart {
     }
 
     fn tick(&mut self, cycles: u32, ctx: &mut Ctx) {
+        // Idle fast paths (registers, FIFO and interrupt lines unchanged since the last full
+        // tick): nothing to do except advance time, or count down a transmission that does
+        // not finish within `cycles`.
+        if !self.dirty
+            && ctx.irq.version() == self.last_irq
+            && self.rx_rem.is_none()
+            && (self.ucsrb & RXEN == 0 || self.host.0.borrow().rx.is_empty())
+        {
+            match self.tx_rem {
+                None if self.udr_tx.is_none() => {
+                    self.now += u64::from(cycles);
+                    return;
+                }
+                Some(rem) if rem > u64::from(cycles) => {
+                    self.tx_rem = Some(rem - u64::from(cycles));
+                    self.now += u64::from(cycles);
+                    return;
+                }
+                _ => {}
+            }
+        }
         let total = u64::from(cycles);
         // Transmitter.
         let mut used = 0u64;
@@ -351,9 +380,12 @@ impl Peripheral for Usart {
         }
         self.now += total;
         self.sync_irq(ctx);
+        self.dirty = false;
+        self.last_irq = ctx.irq.version();
     }
 
     fn on_irq_ack(&mut self, vector: u8, ctx: &mut Ctx) {
+        self.dirty = true;
         if vector == self.vec_tx {
             self.ucsra &= !TXC;
         }
@@ -361,6 +393,7 @@ impl Peripheral for Usart {
     }
 
     fn reset(&mut self) {
+        self.dirty = true;
         self.now = 0;
         self.ucsra = 0;
         self.ucsrb = 0;

@@ -213,6 +213,11 @@ pub struct Gpio {
     prev: [[bool; 8]; MAX_PORTS],
     /// False until the first tick has recorded `prev`.
     sampled: bool,
+    /// Registers changed since the last full tick.
+    dirty: bool,
+    /// Pin / interrupt-controller versions after the last full tick.
+    last_pins: u64,
+    last_irq: u64,
 }
 
 impl Gpio {
@@ -271,6 +276,9 @@ impl Gpio {
             pcmsk: [0; 3],
             prev: [[false; 8]; MAX_PORTS],
             sampled: false,
+            dirty: true,
+            last_pins: 0,
+            last_irq: 0,
         })
     }
 
@@ -376,6 +384,7 @@ impl Peripheral for Gpio {
         let Some(reg) = self.decode(addr) else {
             return stored;
         };
+        self.dirty = true;
         match reg {
             // Writing 1 to PINx toggles PORTx, whatever DDRx is.
             Reg::Pin(i) => {
@@ -423,6 +432,12 @@ impl Peripheral for Gpio {
     }
 
     fn tick(&mut self, _cycles: u32, ctx: &mut Ctx) {
+        // Idle fast path: with unchanged registers, pins and interrupt lines the full tick
+        // below is a no-op (levels equal `prev`, so no edges; raise/clear are idempotent).
+        if !self.dirty && ctx.pins.version() == self.last_pins && ctx.irq.version() == self.last_irq
+        {
+            return;
+        }
         let nports = self.chip.ports.len();
         let mut now = [[false; 8]; MAX_PORTS];
         for (pi, row) in now.iter_mut().enumerate().take(nports) {
@@ -492,9 +507,13 @@ impl Peripheral for Gpio {
                 ctx.irq.clear(vector);
             }
         }
+        self.dirty = false;
+        self.last_pins = ctx.pins.version();
+        self.last_irq = ctx.irq.version();
     }
 
     fn on_irq_ack(&mut self, vector: u8, _ctx: &mut Ctx) {
+        self.dirty = true;
         if let Some(n) = self.chip.int_vec.iter().position(|&v| v == vector) {
             self.eifr &= !(1 << n);
         } else if let Some(g) = self.chip.pcint_vec.iter().position(|&v| v == vector) {
@@ -515,5 +534,6 @@ impl Peripheral for Gpio {
         self.pcmsk = [0; 3];
         self.prev = [[false; 8]; MAX_PORTS];
         self.sampled = false;
+        self.dirty = true;
     }
 }

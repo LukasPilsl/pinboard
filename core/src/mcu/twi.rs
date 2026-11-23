@@ -96,6 +96,10 @@ enum Op {
 }
 
 pub struct Twi {
+    /// State touched since the last full tick (idle fast path).
+    dirty: bool,
+    /// Interrupt-controller version after the last full tick.
+    last_irq: u64,
     ranges: [RangeInclusive<u16>; 1],
     vector: u8,
     bus: TwiBus,
@@ -140,6 +144,8 @@ impl Twi {
             twie: false,
             op: None,
             remaining: 0,
+            dirty: true,
+            last_irq: 0,
             start_pending: false,
             selected: None,
         }
@@ -330,6 +336,7 @@ impl Peripheral for Twi {
     }
 
     fn read(&mut self, addr: u16, stored: u8, _ctx: &mut Ctx) -> u8 {
+        self.dirty = true;
         match addr {
             TWBR => self.twbr,
             TWSR => self.status | self.twps,
@@ -342,6 +349,7 @@ impl Peripheral for Twi {
     }
 
     fn write(&mut self, addr: u16, value: u8, _stored: u8, ctx: &mut Ctx) -> u8 {
+        self.dirty = true;
         match addr {
             TWBR => self.twbr = value,
             TWSR => self.twps = value & 0x03,
@@ -355,6 +363,13 @@ impl Peripheral for Twi {
     }
 
     fn tick(&mut self, cycles: u32, ctx: &mut Ctx) {
+        if !self.dirty
+            && !self.start_pending
+            && self.op.is_none()
+            && ctx.irq.version() == self.last_irq
+        {
+            return;
+        }
         if self.start_pending {
             self.start_pending = false;
         } else if let Some(op) = self.op {
@@ -367,9 +382,12 @@ impl Peripheral for Twi {
             }
         }
         self.sync_irq(ctx);
+        self.dirty = false;
+        self.last_irq = ctx.irq.version();
     }
 
     fn reset(&mut self) {
+        self.dirty = true;
         self.release();
         self.twbr = 0;
         self.twps = 0;

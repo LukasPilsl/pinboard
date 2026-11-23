@@ -98,6 +98,10 @@ impl SpiBus {
 
 /// SPI peripheral attached to the data-space registers `SPCR`..`SPDR` (0x4C..=0x4E).
 pub struct Spi {
+    /// State touched since the last full tick (idle fast path).
+    dirty: bool,
+    /// Interrupt-controller version after the last full tick.
+    last_irq: u64,
     ranges: [RangeInclusive<u16>; 1],
     vector: u8,
     bus: SpiBus,
@@ -132,6 +136,8 @@ impl Spi {
             tx: 0,
             rx: 0,
             remaining: 0,
+            dirty: true,
+            last_irq: 0,
             start_pending: false,
         }
     }
@@ -241,6 +247,7 @@ impl Peripheral for Spi {
     }
 
     fn read(&mut self, addr: u16, stored: u8, ctx: &mut Ctx) -> u8 {
+        self.dirty = true;
         match addr {
             SPCR => self.spcr,
             SPSR => {
@@ -257,6 +264,7 @@ impl Peripheral for Spi {
     }
 
     fn write(&mut self, addr: u16, value: u8, _stored: u8, ctx: &mut Ctx) -> u8 {
+        self.dirty = true;
         match addr {
             SPCR => {
                 self.spcr = value;
@@ -292,6 +300,14 @@ impl Peripheral for Spi {
     }
 
     fn tick(&mut self, cycles: u32, ctx: &mut Ctx) {
+        if !self.dirty
+            && !self.start_pending
+            && self.remaining == 0
+            && ctx.irq.version() == self.last_irq
+            && self.bus.0.try_borrow().is_ok_and(|s| s.slave_in.is_empty())
+        {
+            return;
+        }
         if self.start_pending {
             self.start_pending = false;
         } else if self.remaining > 0 {
@@ -304,9 +320,12 @@ impl Peripheral for Spi {
         }
         self.take_slave_bytes();
         self.sync_irq(ctx);
+        self.dirty = false;
+        self.last_irq = ctx.irq.version();
     }
 
     fn on_irq_ack(&mut self, vector: u8, ctx: &mut Ctx) {
+        self.dirty = true;
         if vector == self.vector {
             self.spif = false;
             self.sync_irq(ctx);
@@ -314,6 +333,7 @@ impl Peripheral for Spi {
     }
 
     fn reset(&mut self) {
+        self.dirty = true;
         self.spcr = 0;
         self.spi2x = false;
         self.spif = false;

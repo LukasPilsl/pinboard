@@ -8,6 +8,7 @@
 #[derive(Debug, Default, Clone)]
 pub struct IrqController {
     pending: u64,
+    version: u64,
 }
 
 impl IrqController {
@@ -23,11 +24,19 @@ impl IrqController {
         );
         1u64 << vector
     }
+    /// Counter bumped whenever the pending set changes.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
     pub fn raise(&mut self, vector: u8) {
-        self.pending |= Self::bit(vector);
+        let n = self.pending | Self::bit(vector);
+        self.version += (n != self.pending) as u64;
+        self.pending = n;
     }
     pub fn clear(&mut self, vector: u8) {
-        self.pending &= !Self::bit(vector);
+        let n = self.pending & !Self::bit(vector);
+        self.version += (n != self.pending) as u64;
+        self.pending = n;
     }
     pub fn is_pending(&self, vector: u8) -> bool {
         self.pending & Self::bit(vector) != 0
@@ -43,6 +52,7 @@ impl IrqController {
         Some(v)
     }
     pub fn reset(&mut self) {
+        self.version += 1;
         self.pending = 0;
     }
 }

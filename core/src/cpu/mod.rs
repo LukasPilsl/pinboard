@@ -139,6 +139,15 @@ pub trait IoBus {
 pub struct PlainBus;
 impl IoBus for PlainBus {}
 
+/// Predecoded flash word: valid while the cached raw words still match flash.
+#[derive(Clone, Copy)]
+struct Decoded {
+    op: u16,
+    next: u16,
+    words: u8,
+    instr: Instruction,
+}
+
 pub struct Cpu {
     pub config: McuConfig,
     /// Program memory, 16-bit words.
@@ -152,6 +161,9 @@ pub struct Cpu {
     /// Instructions that must still execute before a pending interrupt may be taken
     /// (set to 1 after SEI and RETI).
     pub irq_delay: u8,
+    /// Decode cache indexed by word address; revalidated against `flash` on every use, so
+    /// direct writes to `flash` stay correct.
+    icache: Vec<Decoded>,
 }
 
 impl Cpu {
@@ -180,8 +192,18 @@ impl Cpu {
             cycles: 0,
             io: Box::new(PlainBus),
             irq_delay: 0,
+            icache: Vec::new(),
             config,
         };
+        cpu.icache = vec![
+            Decoded {
+                op: 0,
+                next: 0,
+                words: 1,
+                instr: Instruction::Illegal,
+            };
+            cpu.flash.len()
+        ];
         cpu.reset();
         cpu
     }
@@ -351,13 +373,36 @@ impl Cpu {
         }
         let pc = self.pc;
         let len = self.flash.len();
-        let op = self.flash[pc as usize % len];
-        let next = self.flash[(pc as usize + 1) % len];
-        let instr = decode(op, next);
-        if instr == Instruction::Illegal {
-            return Err(CpuError::Illegal { opcode: op, pc });
-        }
-        self.pc = self.wrap_pc(pc + instr.words());
+        let idx = pc as usize % len;
+        let op = self.flash[idx];
+        let next = self.flash[if idx + 1 == len { 0 } else { idx + 1 }];
+        let (instr, words) = match self.icache.get(idx) {
+            Some(d) if d.op == op && d.next == next && d.instr != Instruction::Illegal => {
+                (d.instr, d.words as u32)
+            }
+            _ => {
+                let instr = decode(op, next);
+                if instr == Instruction::Illegal {
+                    return Err(CpuError::Illegal { opcode: op, pc });
+                }
+                let words = instr.words();
+                if let Some(slot) = self.icache.get_mut(idx) {
+                    *slot = Decoded {
+                        op,
+                        next,
+                        words: words as u8,
+                        instr,
+                    };
+                }
+                (instr, words)
+            }
+        };
+        let npc = pc + words;
+        self.pc = if npc as usize >= len {
+            self.wrap_pc(npc)
+        } else {
+            npc
+        };
         match exec::execute(self, &instr) {
             Ok(c) => {
                 if matches!(instr, Instruction::Reti | Instruction::Bset { s: 7 }) {

@@ -407,6 +407,11 @@ impl Peripheral for Adc {
     }
 
     fn tick(&mut self, cycles: u32, ctx: &mut Ctx) {
+        // Disabled and no pending enable: cycle() only zeroes the prescaler phase.
+        if !self.enabled && self.adcsra & ADEN == 0 {
+            self.phase = 0;
+            return;
+        }
         for _ in 0..cycles {
             self.cycle(ctx);
         }

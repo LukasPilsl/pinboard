@@ -37,6 +37,7 @@ pub struct PinEvent {
 pub struct PinBus {
     pins: Vec<Pin>,
     events: Vec<PinEvent>,
+    version: u64,
 }
 
 impl PinBus {
@@ -44,7 +45,12 @@ impl PinBus {
         PinBus {
             pins: vec![Pin::default(); count],
             events: Vec::new(),
+            version: 0,
         }
+    }
+    /// Counter bumped on every mutation of pin state; lets peripherals skip idle work.
+    pub fn version(&self) -> u64 {
+        self.version
     }
     pub fn len(&self) -> usize {
         self.pins.len()
@@ -67,6 +73,8 @@ impl PinBus {
             return;
         };
         let before = Self::driven(p);
+        self.version +=
+            (p.output != output || p.out_level != out_level || p.pullup != pullup) as u64;
         p.output = output;
         p.out_level = out_level;
         p.pullup = pullup;
@@ -84,6 +92,7 @@ impl PinBus {
             return;
         };
         let before = Self::driven(p);
+        self.version += (p.override_level != level) as u64;
         p.override_level = level;
         let after = Self::driven(p);
         if before != after {
@@ -93,12 +102,14 @@ impl PinBus {
     /// Outside world: apply a digital level (`None` = floating).
     pub fn set_external(&mut self, pin: u8, level: Option<bool>) {
         if let Some(p) = self.pins.get_mut(pin as usize) {
+            self.version += (p.external != level) as u64;
             p.external = level;
         }
     }
     /// Outside world: apply an analog voltage (volts).
     pub fn set_external_analog(&mut self, pin: u8, volts: f32) {
         if let Some(p) = self.pins.get_mut(pin as usize) {
+            self.version += (p.analog != volts) as u64;
             p.analog = volts;
         }
     }
@@ -120,6 +131,7 @@ impl PinBus {
     }
     /// Clear MCU-side state; externally applied levels stay.
     pub fn reset(&mut self) {
+        self.version += 1;
         for p in &mut self.pins {
             *p = Pin {
                 external: p.external,
