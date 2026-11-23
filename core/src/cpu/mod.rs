@@ -118,6 +118,16 @@ pub trait IoBus {
     fn write(&mut self, _addr: u16, value: u8, _stored: u8) -> u8 {
         value
     }
+    /// Single-bit write used by SBI/CBI: only bit `bit` (0..=7) of the register is written,
+    /// to `set`. Real hardware presents just that one bit, so write-1-to-clear flags and
+    /// PINx toggles must not see the other bits. Default: read-modify-write through
+    /// `read` and `write`. Peripherals override this via `Peripheral::write_bit`.
+    fn write_bit(&mut self, addr: u16, bit: u8, set: bool, stored: u8) -> u8 {
+        let cur = self.read(addr, stored);
+        let m = 1u8 << (bit & 7);
+        let v = if set { cur | m } else { cur & !m };
+        self.write(addr, v, stored)
+    }
     /// Called at an instruction boundary when SREG.I is set. Return (and acknowledge)
     /// the vector number of a pending interrupt (vector 0 is reset).
     fn pending_interrupt(&mut self) -> Option<u8> {
@@ -269,6 +279,25 @@ impl Cpu {
             self.data[a] = self.io.write(addr, value, stored);
         } else {
             self.data[a] = value;
+        }
+    }
+
+    /// SBI/CBI write of a single bit (see `IoBus::write_bit`).
+    pub fn write_data_bit(&mut self, addr: u16, bit: u8, set: bool) {
+        let a = addr as usize;
+        if a >= self.data.len() {
+            return;
+        }
+        if addr >= 0x20 && addr <= self.config.ext_io_end {
+            let stored = self.data[a];
+            self.data[a] = self.io.write_bit(addr, bit & 7, set, stored);
+        } else {
+            let m = 1u8 << (bit & 7);
+            self.data[a] = if set {
+                self.data[a] | m
+            } else {
+                self.data[a] & !m
+            };
         }
     }
 

@@ -402,6 +402,26 @@ impl Peripheral for Gpio {
         value
     }
 
+    /// SBI/CBI: PINx and the write-1-to-clear flags EIFR/PCIFR see only the addressed bit.
+    fn write_bit(&mut self, addr: u16, bit: u8, set: bool, stored: u8, ctx: &mut Ctx) -> u8 {
+        let m = 1u8 << (bit & 7);
+        match self.decode(addr) {
+            Some(Reg::Pin(_)) | Some(Reg::Eifr) | Some(Reg::Pcifr) => {
+                if set {
+                    self.write(addr, m, stored, ctx)
+                } else {
+                    // Writing 0 has no effect.
+                    stored
+                }
+            }
+            _ => {
+                let cur = self.read(addr, stored, ctx);
+                let v = if set { cur | m } else { cur & !m };
+                self.write(addr, v, stored, ctx)
+            }
+        }
+    }
+
     fn tick(&mut self, _cycles: u32, ctx: &mut Ctx) {
         let nports = self.chip.ports.len();
         let mut now = [[false; 8]; MAX_PORTS];

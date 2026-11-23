@@ -8,14 +8,12 @@ pub fn execute(cpu: &mut Cpu, instr: &Instruction) -> ExecResult {
     match *instr {
         Instruction::Sbi { a, b } => {
             let addr = 0x20 + a as u16;
-            let v = cpu.read_data(addr) | (1 << (b & 7));
-            cpu.write_data(addr, v);
+            cpu.write_data_bit(addr, b, true);
             Ok(2)
         }
         Instruction::Cbi { a, b } => {
             let addr = 0x20 + a as u16;
-            let v = cpu.read_data(addr) & !(1 << (b & 7));
-            cpu.write_data(addr, v);
+            cpu.write_data_bit(addr, b, false);
             Ok(2)
         }
         // BST: T <- bit b of Rd.

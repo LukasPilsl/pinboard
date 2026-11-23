@@ -149,6 +149,15 @@ pub trait Peripheral {
     fn write(&mut self, _addr: u16, value: u8, _stored: u8, _ctx: &mut Ctx) -> u8 {
         value
     }
+    /// SBI/CBI: only bit `bit` is written (to `set`). Default is read-modify-write via
+    /// `read`/`write`. Override for write-1-to-clear flags and PINx toggles so the other
+    /// bits are not presented to `write` (timer16 should adopt this hook).
+    fn write_bit(&mut self, addr: u16, bit: u8, set: bool, stored: u8, ctx: &mut Ctx) -> u8 {
+        let cur = self.read(addr, stored, ctx);
+        let m = 1u8 << (bit & 7);
+        let v = if set { cur | m } else { cur & !m };
+        self.write(addr, v, stored, ctx)
+    }
     /// Advance by `cycles` CPU cycles (the exact cost of the instruction or interrupt entry
     /// just executed; may be > 1, so handle it arithmetically, not by assuming 1).
     fn tick(&mut self, cycles: u32, ctx: &mut Ctx);
@@ -196,6 +205,27 @@ impl IoBus for McuBus {
                 s.peripherals[i as usize].write(addr, value, stored, &mut ctx)
             }
             None => value,
+        }
+    }
+    fn write_bit(&mut self, addr: u16, bit: u8, set: bool, stored: u8) -> u8 {
+        let mut s = self.0.borrow_mut();
+        let s = &mut *s;
+        match s.owner.get(addr as usize).copied().flatten() {
+            Some(i) => {
+                let mut ctx = Ctx {
+                    irq: &mut s.irq,
+                    pins: &mut s.pins,
+                };
+                s.peripherals[i as usize].write_bit(addr, bit, set, stored, &mut ctx)
+            }
+            None => {
+                let m = 1u8 << (bit & 7);
+                if set {
+                    stored | m
+                } else {
+                    stored & !m
+                }
+            }
         }
     }
     fn pending_interrupt(&mut self) -> Option<u8> {

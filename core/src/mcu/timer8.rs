@@ -438,6 +438,20 @@ impl Peripheral for Timer8 {
         }
     }
 
+    /// SBI/CBI on TIFRn: SBI writes 1 to that bit only (clears that flag); CBI is a no-op.
+    fn write_bit(&mut self, addr: u16, bit: u8, set: bool, stored: u8, ctx: &mut Ctx) -> u8 {
+        if addr == self.l.tifr {
+            if set {
+                return self.write(addr, 1 << (bit & 7), stored, ctx);
+            }
+            return self.tifr;
+        }
+        let cur = self.read(addr, stored, ctx);
+        let m = 1u8 << (bit & 7);
+        let v = if set { cur | m } else { cur & !m };
+        self.write(addr, v, stored, ctx)
+    }
+
     fn write(&mut self, addr: u16, value: u8, _stored: u8, ctx: &mut Ctx) -> u8 {
         let l = self.l.clone();
         let mut ret = value;
