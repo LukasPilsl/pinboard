@@ -5,7 +5,7 @@ fn root(p: &str) -> String {
 }
 
 #[test]
-fn loads_placeholders() {
+fn loads_board_files() {
     let u = Board::load(root("uno")).unwrap();
     assert_eq!((u.digital_pins, u.analog_pins), (14, 6));
     let m = Board::load(root("mega2560")).unwrap();
