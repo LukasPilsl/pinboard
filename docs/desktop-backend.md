@@ -1,0 +1,30 @@
+# Desktop backend (Tauri commands and events)
+
+Code: `desktop/src-tauri/src/{state,project_cmds,sim_cmds}.rs`. All logic is in plain `Backend` methods (tested without a window); `#[tauri::command]` wrappers are thin. TS wrappers: `desktop/ui/src/lib/api.ts`, types: `types.ts` (browser mode returns mocks).
+
+`Backend` (managed state) owns the engine `Controller`/emulator thread, the open `ProjectFolder`, the in-memory schematic and the component library. Recent list: `recent_projects.json` next to the settings file (engine `settings_path()`), falling back to the data dir.
+
+## Project commands
+| Command | Args | Returns |
+|---|---|---|
+| `project_create` | parent, name, description, controller (`uno`/`mega2560`) | `ProjectInfo` |
+| `project_open` | path (`.pinboard` or folder) | `ProjectInfo` |
+| `project_save` | - | `ProjectInfo` (writes meta incl. speed, and schematic) |
+| `project_rename` | newName | `ProjectInfo` |
+| `project_recent` / `project_current` | - | paths (existing only) / `ProjectInfo?` |
+| `take_startup_error` | - | `string?` (pending OS-open failure, cleared once read) |
+| `project_list_sources` | - | relative paths (`.ino/.c/.h/.cpp`) |
+| `source_read` / `source_write` | path [, text] | text / - (path confined to the project) |
+| `schematic_load` / `schematic_save` | - / schematic JSON | JSON / - (save also pushes to the simulator) |
+| `set_program_mode_enabled` | `bool?` (null clears) | `ProjectInfo`, persisted in the `.pinboard` |
+| `program_owns_board` | - | bool; stored flag only, unset = false (Arduino IDE path). No serial work. |
+| `dialog_pick_folder`, `dialog_pick_project` | - | path or null (tauri-plugin-dialog) |
+
+Errors are strings. `.pinboard` is registered as a file association in `tauri.conf.json`.
+
+## Simulation commands
+`sim_load_hex(path, board?)` (board defaults to the open project's controller, else `uno`), `sim_run`, `sim_stop`, `sim_reset`, `sim_set_speed(speed)` (finite, `0.01..=10`, else error), `sim_serial_send(usart, bytes)` (at most 4096 bytes), `sim_apply_schematic(schematic)` (push unsaved edits; returns the circuit build error, if any).
+
+## Events
+- `sim-snapshot` (~30 Hz, never faster than 33 ms): `SimSnapshot` = loaded, running, cycles, sim_seconds, speed, `pins[{level, driven}]`, `leds[{id, brightness}]`, `board_leds{l (D13), tx, rx (50 ms hold after serial activity), on (program loaded)}`, `serial[{usart, bytes}]` (each byte delivered once), error, circuit_error, mcycles_per_s.
+- `project-opened` (`ProjectInfo`): the OS opened a `.pinboard` (argument at startup, macOS `Opened` event). `project-open-failed` (string) on error. `project_current` and `take_startup_error` let a late-loading UI pull the state (the UI calls both on mount, after registering its listeners). Opening or creating a project stops and resets the simulation.

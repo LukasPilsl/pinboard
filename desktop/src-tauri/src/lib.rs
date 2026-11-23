@@ -2,6 +2,11 @@
 //! `engine` crate lands.
 
 use serde::Serialize;
+use tauri::Manager;
+
+mod project_cmds;
+mod sim_cmds;
+mod state;
 
 #[derive(Serialize)]
 pub struct BoardInfo {
@@ -67,10 +72,61 @@ fn ping() -> String {
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![list_boards, get_board, ping])
-        .run(tauri::generate_context!())
-        .expect("error while running Pinboard");
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            app.manage(state::Backend::with_defaults()?);
+            sim_cmds::start_snapshot_pump(app.handle().clone());
+            if let Some(p) = project_cmds::project_arg(std::env::args()) {
+                project_cmds::open_external(app.handle(), &app.state::<state::Backend>(), &p);
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_boards,
+            get_board,
+            ping,
+            project_cmds::project_create,
+            project_cmds::project_open,
+            project_cmds::project_save,
+            project_cmds::project_rename,
+            project_cmds::project_recent,
+            project_cmds::project_current,
+            project_cmds::take_startup_error,
+            project_cmds::project_list_sources,
+            project_cmds::source_read,
+            project_cmds::source_write,
+            project_cmds::schematic_load,
+            project_cmds::schematic_save,
+            project_cmds::set_program_mode_enabled,
+            project_cmds::program_owns_board,
+            project_cmds::dialog_pick_folder,
+            project_cmds::dialog_pick_project,
+            sim_cmds::sim_load_hex,
+            sim_cmds::sim_run,
+            sim_cmds::sim_stop,
+            sim_cmds::sim_reset,
+            sim_cmds::sim_set_speed,
+            sim_cmds::sim_serial_send,
+            sim_cmds::sim_apply_schematic,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Pinboard");
+    app.run(|_app, _event| {
+        // macOS delivers double-clicked files as an event, not as an argument.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &_event {
+            for u in urls {
+                if let Ok(path) = u.to_file_path() {
+                    project_cmds::open_external(
+                        _app,
+                        &_app.state::<state::Backend>(),
+                        &path.to_string_lossy(),
+                    );
+                }
+            }
+        }
+    });
 }
 
 #[cfg(test)]

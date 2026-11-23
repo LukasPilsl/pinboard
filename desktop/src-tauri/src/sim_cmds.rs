@@ -1,0 +1,329 @@
+//! Simulation bridge: emulator commands and the throttled `sim-snapshot` event.
+use crate::state::{Backend, ACTIVITY_HOLD, SNAPSHOT_INTERVAL, SPEED_MAX, SPEED_MIN};
+use pinboard_engine::emulator::Command;
+use pinboard_engine::state::board_toml;
+use serde::Serialize;
+use std::path::Path;
+use std::time::Instant;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+/// Largest single `sim_serial_send` payload.
+pub const SERIAL_SEND_MAX: usize = 4096;
+
+/// Board ids are `^[a-z0-9_-]+$`: they name a directory under the data dir.
+fn valid_board_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PinDto {
+    pub level: bool,
+    /// `Some` when the MCU drives the pin, `None` when it is an input.
+    pub driven: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct LedDto {
+    pub id: String,
+    pub brightness: f32,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+pub struct BoardLeds {
+    /// Pin 13 level.
+    pub l: bool,
+    pub tx: bool,
+    pub rx: bool,
+    /// Powered: a program is loaded.
+    pub on: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SerialChunk {
+    pub usart: usize,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SimSnapshot {
+    pub loaded: bool,
+    pub running: bool,
+    pub cycles: u64,
+    pub sim_seconds: f64,
+    pub speed: f64,
+    pub pins: Vec<PinDto>,
+    pub leds: Vec<LedDto>,
+    pub board_leds: BoardLeds,
+    pub serial: Vec<SerialChunk>,
+    pub error: Option<String>,
+    pub circuit_error: Option<String>,
+    pub mcycles_per_s: f64,
+}
+
+impl Backend {
+    /// Validates the multiplier (`0.01..=10`, finite) and forwards it.
+    pub fn sim_set_speed(&self, speed: f64) -> Result<f64, String> {
+        if !speed.is_finite() || !(SPEED_MIN..=SPEED_MAX).contains(&speed) {
+            return Err(format!("speed must be within {SPEED_MIN}..={SPEED_MAX}"));
+        }
+        let mut g = self.lock();
+        g.speed = speed;
+        g.controller.emu.send(Command::SetSpeed(speed as f32));
+        if let Some(f) = g.folder.as_mut() {
+            f.meta.simulation.speed = speed;
+        }
+        Ok(speed)
+    }
+
+    /// Loads a `.hex` file for the open project's controller (or `board`, default `uno`).
+    pub fn sim_load_hex(&self, path: &str, board: Option<&str>) -> Result<(), String> {
+        let hex = std::fs::read_to_string(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
+        let g = self.lock();
+        let board = board
+            .map(str::to_string)
+            .or_else(|| g.folder.as_ref().map(|f| f.meta.controller.clone()))
+            .unwrap_or_else(|| "uno".into());
+        // The name becomes a path component under the data dir: allow only safe ids.
+        if !valid_board_id(&board) {
+            return Err(format!("invalid board id '{board}'"));
+        }
+        let toml = board_toml(&self.data_dir, &board);
+        if !toml.is_file() {
+            return Err(format!("unknown board {board}"));
+        }
+        g.controller.emu.send(Command::Load {
+            board_toml: toml,
+            hex,
+        });
+        g.controller.emu.send(Command::SetSpeed(g.speed as f32));
+        Ok(())
+    }
+
+    pub fn sim_run(&self) {
+        self.lock().controller.emu.send(Command::Run);
+    }
+    pub fn sim_stop(&self) {
+        self.lock().controller.emu.send(Command::Stop);
+    }
+    pub fn sim_reset(&self) {
+        self.lock().controller.emu.send(Command::Reset);
+    }
+
+    /// Sends bytes to a USART receiver and lights the RX board LED briefly.
+    pub fn sim_serial_send(
+        &self,
+        usart: usize,
+        bytes: Vec<u8>,
+        now: Instant,
+    ) -> Result<(), String> {
+        if bytes.len() > SERIAL_SEND_MAX {
+            return Err(format!(
+                "serial send too long: {} bytes (max {SERIAL_SEND_MAX})",
+                bytes.len()
+            ));
+        }
+        let mut g = self.lock();
+        g.rx_until = Some(now + ACTIVITY_HOLD);
+        g.controller.emu.send(Command::SerialRx {
+            index: usart,
+            bytes,
+        });
+        Ok(())
+    }
+
+    /// Returns a snapshot at most every `SNAPSHOT_INTERVAL`; `None` between ticks. Serial bytes
+    /// are consumed only when a snapshot is returned, so none are lost.
+    pub fn poll_snapshot(&self, now: Instant) -> Option<SimSnapshot> {
+        let mut g = self.lock();
+        if g.last_emit
+            .is_some_and(|t| now.duration_since(t) < SNAPSHOT_INTERVAL)
+        {
+            return None;
+        }
+        g.last_emit = Some(now);
+        let s = g.controller.emu.snapshot();
+        if !s.serial_tx.is_empty() {
+            g.tx_until = Some(now + ACTIVITY_HOLD);
+        }
+        let mut serial: Vec<SerialChunk> = Vec::new();
+        for b in &s.serial_tx {
+            match serial.iter_mut().find(|c| c.usart == b.usart) {
+                Some(c) => c.bytes.push(b.byte),
+                None => serial.push(SerialChunk {
+                    usart: b.usart,
+                    bytes: vec![b.byte],
+                }),
+            }
+        }
+        let active = |u: Option<Instant>| u.is_some_and(|t| now < t);
+        let pins: Vec<PinDto> = s
+            .pins
+            .iter()
+            .map(|p| PinDto {
+                level: p.level,
+                driven: p.driven,
+            })
+            .collect();
+        let board_leds = BoardLeds {
+            l: pins.get(13).is_some_and(|p| p.level),
+            tx: active(g.tx_until),
+            rx: active(g.rx_until),
+            on: s.loaded,
+        };
+        Some(SimSnapshot {
+            loaded: s.loaded,
+            running: s.running,
+            cycles: s.cycles,
+            sim_seconds: s.sim_seconds,
+            speed: g.speed,
+            pins,
+            leds: s
+                .leds
+                .iter()
+                .map(|l| LedDto {
+                    id: l.id.clone(),
+                    brightness: l.brightness,
+                })
+                .collect(),
+            board_leds,
+            serial,
+            error: s.error,
+            circuit_error: s.circuit_error.or_else(|| g.controller.build_error.clone()),
+            mcycles_per_s: s.mcycles_per_s,
+        })
+    }
+}
+
+/// Background pump: emits `sim-snapshot` at ~30 Hz.
+pub fn start_snapshot_pump(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("sim-snapshot".into())
+        .spawn(move || loop {
+            std::thread::sleep(SNAPSHOT_INTERVAL);
+            let b = app.state::<Backend>();
+            if let Some(s) = b.poll_snapshot(Instant::now()) {
+                if app.emit("sim-snapshot", s).is_err() {
+                    break;
+                }
+            }
+        })
+        .expect("spawn snapshot pump");
+}
+
+#[tauri::command]
+pub fn sim_load_hex(b: State<Backend>, path: String, board: Option<String>) -> Result<(), String> {
+    b.sim_load_hex(&path, board.as_deref())
+}
+#[tauri::command]
+pub fn sim_run(b: State<Backend>) {
+    b.sim_run()
+}
+#[tauri::command]
+pub fn sim_stop(b: State<Backend>) {
+    b.sim_stop()
+}
+#[tauri::command]
+pub fn sim_reset(b: State<Backend>) {
+    b.sim_reset()
+}
+#[tauri::command]
+pub fn sim_set_speed(b: State<Backend>, speed: f64) -> Result<f64, String> {
+    b.sim_set_speed(speed)
+}
+#[tauri::command]
+pub fn sim_serial_send(b: State<Backend>, usart: usize, bytes: Vec<u8>) -> Result<(), String> {
+    b.sim_serial_send(usart, bytes, Instant::now())
+}
+/// Pushes unsaved schematic edits to the simulator (no disk write).
+#[tauri::command]
+pub fn sim_apply_schematic(b: State<Backend>, schematic: serde_json::Value) -> Result<(), String> {
+    b.sim_apply_schematic(schematic)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn backend(tmp: &Path) -> Backend {
+        let data = pinboard_engine::state::data_dir();
+        Backend::new(data, tmp.join("recent.json")).unwrap()
+    }
+
+    #[test]
+    fn speed_validation() {
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        for bad in [0.0, 0.009, 10.01, f64::NAN, f64::INFINITY, -1.0] {
+            assert!(b.sim_set_speed(bad).is_err(), "{bad}");
+        }
+        for ok in [0.01, 1.0, 10.0] {
+            assert_eq!(b.sim_set_speed(ok), Ok(ok));
+        }
+    }
+
+    #[test]
+    fn snapshots_are_throttled() {
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        let t0 = Instant::now();
+        assert!(b.poll_snapshot(t0).is_some());
+        assert!(b.poll_snapshot(t0 + Duration::from_millis(10)).is_none());
+        assert!(b.poll_snapshot(t0 + Duration::from_millis(40)).is_some());
+    }
+
+    #[test]
+    fn blink_toggles_d13() {
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        let hex = b.data_dir.join("firmware/out/blink_uno.hex");
+        b.sim_load_hex(hex.to_str().unwrap(), Some("uno")).unwrap();
+        b.sim_set_speed(10.0).unwrap();
+        b.sim_run();
+        let start = Instant::now();
+        let (mut hi, mut lo) = (false, false);
+        let mut now = start;
+        while !(hi && lo) && start.elapsed() < Duration::from_secs(8) {
+            std::thread::sleep(Duration::from_millis(5));
+            now += Duration::from_millis(40);
+            if let Some(s) = b.poll_snapshot(now) {
+                if let Some(p) = s.pins.get(13) {
+                    hi |= p.level;
+                    lo |= !p.level;
+                }
+            }
+        }
+        assert!(hi && lo, "D13 did not toggle (hi {hi}, lo {lo})");
+        b.sim_stop();
+    }
+
+    #[test]
+    fn board_id_and_serial_limits() {
+        for bad in ["", "../uno", "Uno", "uno/x", "uno.toml", "a b"] {
+            assert!(!valid_board_id(bad), "{bad}");
+        }
+        for ok in ["uno", "mega2560", "my_board-2"] {
+            assert!(valid_board_id(ok), "{ok}");
+        }
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        let hex = b.data_dir.join("firmware/out/blink_uno.hex");
+        let r = b.sim_load_hex(hex.to_str().unwrap(), Some("../uno"));
+        assert!(r.unwrap_err().contains("invalid board id"));
+        let now = Instant::now();
+        assert!(b.sim_serial_send(0, vec![0; SERIAL_SEND_MAX], now).is_ok());
+        assert!(b
+            .sim_serial_send(0, vec![0; SERIAL_SEND_MAX + 1], now)
+            .is_err());
+    }
+
+    #[test]
+    fn missing_hex_errors() {
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        assert!(b.sim_load_hex("/nonexistent.hex", None).is_err());
+    }
+}
