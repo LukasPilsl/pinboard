@@ -1,0 +1,13 @@
+{
+  "name": "avr8js-oracle",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Generates avr8js golden traces for core/tests/cpu_oracle.rs",
+  "type": "module",
+  "scripts": {
+    "gen": "node gen.mjs"
+  },
+  "dependencies": {
+    "avr8js": "0.21.1"
+  }
+}

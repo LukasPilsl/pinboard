@@ -8,3 +8,7 @@ description = "Pinboard core: board definitions and AVR emulation"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+
+[dev-dependencies]
+# Parses the avr8js golden-trace fixtures in tests/fixtures (MIT OR Apache-2.0).
+serde_json = "1"
