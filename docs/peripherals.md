@@ -1,0 +1,52 @@
+# Peripheral framework (`core/src/mcu/`)
+
+`Mcu` owns a `Cpu`, a list of `Box<dyn Peripheral>`, one `IrqController` and one `PinBus`.
+`Mcu::step()` runs one CPU step (an instruction or an interrupt entry), then calls
+`tick(cycles, ctx)` on every peripheral with the exact cycles that step consumed (1 to 5, so
+timers must advance arithmetically, never "one per call"). `Mcu::run_cycles(n)` loops `step`.
+Registers read mid-instruction show the state from the start of that instruction.
+
+## Adding a peripheral (one file: `core/src/mcu/<name>.rs`)
+
+1. `pub mod <name>;` in `mcu/mod.rs`. Do not touch other peripherals' files.
+2. Implement `Peripheral`:
+   - `addresses()`: data-space ranges you own (use the constants in `regmap_atmega328p.rs` /
+     `regmap_atmega2560.rs`; both list every register of the Register Summary).
+   - `read(addr, stored, ctx)` / `write(addr, value, stored, ctx)`: return the byte to give
+     the CPU / to store. Defaults are plain RAM. Keep your own state; `stored` is the shadow.
+   - `tick(cycles, ctx)`: advance time; `ctx.irq` and `ctx.pins` are shared state.
+   - `on_irq_ack(vector, ctx)`: the CPU took your vector; clear your hardware flag (TIFR bit).
+   - `reset()`: power-on state.
+3. Build with `Mcu::new(cpu, vec![Box::new(MyPeripheral::new(..)), ..])`.
+4. Test through `Mcu` (see `core/tests/mcu_framework.rs` for a minimal example).
+
+## Address ownership
+
+No two peripherals may own the same address. `Mcu::new` returns
+`McuError::AddressConflict` (or `AddressOutOfRange` for addresses outside
+`0x20..=ext_io_end`). Split shared register blocks by function, not by chip (e.g. TIMSK0 and
+TIFR0 belong to the Timer0 peripheral, not to a generic interrupt-mask peripheral).
+Addresses nobody owns are plain RAM. SREG, SP, RAMPZ and EIND belong to the CPU.
+
+## Interrupts
+
+Vector numbers are 0-based: 0 is reset, 1 is INT0 (datasheet "Vector No." minus 1); vector `n`
+is at word `n * 2` on both chips. `VEC_*` constants live in the regmaps. The peripheral
+owns its enable bit (xxIE) and flag bit: call `ctx.irq.raise(v)` only when flag and enable are
+both set, and `ctx.irq.clear(v)` when either is cleared by software. The lowest pending vector
+wins. The CPU takes it when SREG.I is set and no SEI/RETI delay is active: entry costs 4 cycles
+(328P, 2-byte PC) or 5 (2560, 3-byte PC), clears SREG.I, pushes the PC and jumps. One more
+instruction runs after SEI and after RETI before the next interrupt can be taken.
+
+## Pins
+
+`PinBus` is indexed by Arduino digital pin (Mega analog A0..A15 = 54..69). Peripherals call
+`pins.set_mcu(pin, output, level, pullup)` (GPIO) and `pins.read_pin(pin)` /
+`pins.read_analog(pin)` (inputs, ADC). The breadboard/GUI side calls `Mcu::with_pins` to
+`set_external(pin, Some(level))`, `set_external_analog(pin, volts)` and `drain_events()` to
+see MCU output changes (`PinEvent { pin, driven }`, `driven: None` = input/hi-Z).
+
+## Notes
+
+- `Mcu` is single-threaded (`Rc<RefCell<..>>` inside); run it on one thread.
+- Peripherals must not depend on GUI crates; `core` stays MIT OR Apache-2.0.

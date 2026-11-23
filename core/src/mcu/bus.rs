@@ -1,0 +1,194 @@
+//! Peripheral trait, external pin state and the `IoBus` adapter used by `Mcu`.
+
+use super::irq::IrqController;
+use crate::cpu::IoBus;
+use std::cell::RefCell;
+use std::ops::RangeInclusive;
+use std::rc::Rc;
+
+/// State of one external pin. Pins are indexed by Arduino digital pin number
+/// (Mega: analog A0..A15 = 54..69).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Pin {
+    /// MCU drives the pin (DDR bit set).
+    pub output: bool,
+    /// Level the MCU drives when `output`.
+    pub out_level: bool,
+    /// Internal pull-up enabled (input mode, PORT bit set).
+    pub pullup: bool,
+    /// Digital level applied from outside; `None` = floating.
+    pub external: Option<bool>,
+    /// Analog voltage applied from outside (volts), read by the ADC.
+    pub analog: f32,
+}
+
+/// An MCU-driven output change, for the GUI. `driven` is `Some(level)` while the pin is an
+/// output and `None` when it becomes an input (high impedance).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PinEvent {
+    pub pin: u8,
+    pub driven: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PinBus {
+    pins: Vec<Pin>,
+    events: Vec<PinEvent>,
+}
+
+impl PinBus {
+    pub fn new(count: usize) -> Self {
+        PinBus {
+            pins: vec![Pin::default(); count],
+            events: Vec::new(),
+        }
+    }
+    pub fn len(&self) -> usize {
+        self.pins.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.pins.is_empty()
+    }
+    pub fn pin(&self, pin: u8) -> Option<&Pin> {
+        self.pins.get(pin as usize)
+    }
+    fn driven(p: &Pin) -> Option<bool> {
+        p.output.then_some(p.out_level)
+    }
+    /// Peripheral side: set direction, driven level and pull-up. Logs an event if the
+    /// driven state changed. Out-of-range pins are ignored.
+    pub fn set_mcu(&mut self, pin: u8, output: bool, out_level: bool, pullup: bool) {
+        let Some(p) = self.pins.get_mut(pin as usize) else {
+            return;
+        };
+        let before = Self::driven(p);
+        p.output = output;
+        p.out_level = out_level;
+        p.pullup = pullup;
+        let after = Self::driven(p);
+        if before != after {
+            self.events.push(PinEvent { pin, driven: after });
+        }
+    }
+    /// Outside world: apply a digital level (`None` = floating).
+    pub fn set_external(&mut self, pin: u8, level: Option<bool>) {
+        if let Some(p) = self.pins.get_mut(pin as usize) {
+            p.external = level;
+        }
+    }
+    /// Outside world: apply an analog voltage (volts).
+    pub fn set_external_analog(&mut self, pin: u8, volts: f32) {
+        if let Some(p) = self.pins.get_mut(pin as usize) {
+            p.analog = volts;
+        }
+    }
+    /// Digital level as the MCU sees it (PINx): own level when output, else the external
+    /// level, else the pull-up, else low.
+    pub fn read_pin(&self, pin: u8) -> bool {
+        match self.pins.get(pin as usize) {
+            Some(p) if p.output => p.out_level,
+            Some(p) => p.external.unwrap_or(p.pullup),
+            None => false,
+        }
+    }
+    pub fn read_analog(&self, pin: u8) -> f32 {
+        self.pins.get(pin as usize).map_or(0.0, |p| p.analog)
+    }
+    /// Take all output changes logged since the last call.
+    pub fn drain_events(&mut self) -> Vec<PinEvent> {
+        std::mem::take(&mut self.events)
+    }
+    /// Clear MCU-side state; externally applied levels stay.
+    pub fn reset(&mut self) {
+        for p in &mut self.pins {
+            *p = Pin {
+                external: p.external,
+                analog: p.analog,
+                ..Pin::default()
+            };
+        }
+        self.events.clear();
+    }
+}
+
+/// Shared state handed to peripherals on every call.
+pub struct Ctx<'a> {
+    pub irq: &'a mut IrqController,
+    pub pins: &'a mut PinBus,
+}
+
+/// A memory-mapped peripheral. One implementation per file under `core/src/mcu/`.
+pub trait Peripheral {
+    /// Data-space addresses this peripheral owns (disjoint from all others).
+    fn addresses(&self) -> &[RangeInclusive<u16>];
+    /// `stored` is the byte currently in the data space (plain RAM behaviour by default).
+    fn read(&mut self, _addr: u16, stored: u8, _ctx: &mut Ctx) -> u8 {
+        stored
+    }
+    /// Returns the value to store in the data space.
+    fn write(&mut self, _addr: u16, value: u8, _stored: u8, _ctx: &mut Ctx) -> u8 {
+        value
+    }
+    /// Advance by `cycles` CPU cycles (the exact cost of the instruction or interrupt entry
+    /// just executed; may be > 1, so handle it arithmetically, not by assuming 1).
+    fn tick(&mut self, cycles: u32, ctx: &mut Ctx);
+    /// The CPU took `vector` (its pending bit is already cleared). Clear the hardware flag here.
+    fn on_irq_ack(&mut self, _vector: u8, _ctx: &mut Ctx) {}
+    /// Return to power-on state.
+    fn reset(&mut self) {}
+}
+
+pub(crate) struct Shared {
+    pub peripherals: Vec<Box<dyn Peripheral>>,
+    /// Owner index per data address (`0..=ext_io_end`).
+    pub owner: Vec<Option<u16>>,
+    pub irq: IrqController,
+    pub pins: PinBus,
+}
+
+/// `IoBus` that routes CPU accesses to the owning peripheral.
+pub(crate) struct McuBus(pub Rc<RefCell<Shared>>);
+
+impl IoBus for McuBus {
+    fn read(&mut self, addr: u16, stored: u8) -> u8 {
+        let mut s = self.0.borrow_mut();
+        let s = &mut *s;
+        match s.owner.get(addr as usize).copied().flatten() {
+            Some(i) => {
+                let mut ctx = Ctx {
+                    irq: &mut s.irq,
+                    pins: &mut s.pins,
+                };
+                s.peripherals[i as usize].read(addr, stored, &mut ctx)
+            }
+            None => stored,
+        }
+    }
+    fn write(&mut self, addr: u16, value: u8, stored: u8) -> u8 {
+        let mut s = self.0.borrow_mut();
+        let s = &mut *s;
+        match s.owner.get(addr as usize).copied().flatten() {
+            Some(i) => {
+                let mut ctx = Ctx {
+                    irq: &mut s.irq,
+                    pins: &mut s.pins,
+                };
+                s.peripherals[i as usize].write(addr, value, stored, &mut ctx)
+            }
+            None => value,
+        }
+    }
+    fn pending_interrupt(&mut self) -> Option<u8> {
+        let mut s = self.0.borrow_mut();
+        let s = &mut *s;
+        let v = s.irq.acknowledge()?;
+        let mut ctx = Ctx {
+            irq: &mut s.irq,
+            pins: &mut s.pins,
+        };
+        for p in &mut s.peripherals {
+            p.on_irq_ack(v, &mut ctx);
+        }
+        Some(v)
+    }
+}

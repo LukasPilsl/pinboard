@@ -30,7 +30,7 @@ core/tests/cpu_*.rs        integration tests (instructions, blink on Uno and Meg
 `trait IoBus` (default = plain RAM): `read(addr, stored)`, `write(addr, value, stored)` for
 data addresses `0x20..=ext_io_end`, and `pending_interrupt()` polled at the instruction
 boundary when SREG.I is set (returns vector number; vector n starts at word `n * vector_words`).
-Attach with `cpu.set_io_bus(Box::new(...))`. Interrupt entry cost (5 cycles) is a stub.
+Attach with `cpu.set_io_bus(Box::new(...))`. Interrupt entry takes 4 cycles (2-byte PC) or 5 (3-byte PC); one instruction runs after SEI/RETI before the next interrupt is taken (`irq_delay`). Peripherals: see `docs/peripherals.md`.
 
 ## Adding an instruction group member
 

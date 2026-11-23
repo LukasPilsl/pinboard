@@ -139,6 +139,9 @@ pub struct Cpu {
     pub pc: u32,
     pub cycles: u64,
     pub io: Box<dyn IoBus>,
+    /// Instructions that must still execute before a pending interrupt may be taken
+    /// (set to 1 after SEI and RETI).
+    pub irq_delay: u8,
 }
 
 impl Cpu {
@@ -151,7 +154,7 @@ impl Cpu {
         };
         let mem = board.memory.as_ref().ok_or(CpuError::MissingMemory)?;
         let (flash, sram) = match (mem.flash_bytes, mem.sram_bytes) {
-            (Some(f), Some(s)) => (f as usize, s as usize),
+            (Some(f), Some(s)) if f >= 2 => (f as usize, s as usize),
             _ => return Err(CpuError::MissingMemory),
         };
         config.flash_words = flash / 2;
@@ -166,6 +169,7 @@ impl Cpu {
             pc: 0,
             cycles: 0,
             io: Box::new(PlainBus),
+            irq_delay: 0,
             config,
         };
         cpu.reset();
@@ -178,6 +182,7 @@ impl Cpu {
         self.data.iter_mut().for_each(|b| *b = 0);
         self.pc = 0;
         self.cycles = 0;
+        self.irq_delay = 0;
         let ramend = self.config.ramend();
         self.set_sp(ramend);
     }
@@ -299,15 +304,20 @@ impl Cpu {
 
     /// Execute one instruction (or take one pending interrupt); returns cycles used.
     pub fn step(&mut self) -> Result<u32, CpuError> {
-        if self.flag(flag::I) {
+        if self.irq_delay > 0 {
+            // One more instruction runs after SEI/RETI before an interrupt is taken.
+            self.irq_delay -= 1;
+        } else if self.flag(flag::I) {
             if let Some(vector) = self.io.pending_interrupt() {
-                // Stub timing: 5 cycles (4 on 16-bit-PC parts per datasheet; refine in Phase 2).
+                // Datasheet "Interrupt Response Time": 4 cycles with a 2-byte PC (328P),
+                // 5 with a 3-byte PC (2560). Push PC, clear I, jump to vector * words.
+                let cycles = self.config.pc_bytes as u32 + 2;
                 let pc = self.pc;
                 self.push_pc(pc);
                 self.set_flag(flag::I, false);
                 self.pc = self.wrap_pc(vector as u32 * self.config.vector_words);
-                self.cycles += 5;
-                return Ok(5);
+                self.cycles += cycles as u64;
+                return Ok(cycles);
             }
         }
         let pc = self.pc;
@@ -321,6 +331,9 @@ impl Cpu {
         self.pc = self.wrap_pc(pc + instr.words());
         match exec::execute(self, &instr) {
             Ok(c) => {
+                if matches!(instr, Instruction::Reti | Instruction::Bset { s: 7 }) {
+                    self.irq_delay = 1;
+                }
                 self.cycles += c as u64;
                 Ok(c)
             }

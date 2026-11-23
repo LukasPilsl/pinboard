@@ -223,7 +223,7 @@ fn interrupt_hook_at_instruction_boundary() {
     assert_eq!(c.pc, 1);
     c.set_flag(flag::I, true);
     let sp0 = c.sp();
-    assert_eq!(c.step().unwrap(), 5);
+    assert_eq!(c.step().unwrap(), 4);
     assert_eq!(c.pc, 4); // vector 2 * 2 words
     assert!(!c.flag(flag::I));
     assert_eq!(c.sp(), sp0 - 2);
