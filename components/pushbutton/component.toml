@@ -1,0 +1,35 @@
+[component]
+name = "pushbutton"
+display_name = "Pushbutton"
+category = "input"
+description = "4-pin tactile switch. a1-a2 and b1-b2 are always connected; pressing joins a to b."
+version = "1.0"
+
+[[pins]]
+name = "a1"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "a2"
+x_mm = 0.0
+y_mm = 5.08
+
+[[pins]]
+name = "b1"
+x_mm = 5.08
+y_mm = 0.0
+
+[[pins]]
+name = "b2"
+x_mm = 5.08
+y_mm = 5.08
+
+[footprint]
+width_mm = 6.0
+height_mm = 6.0
+
+[behavior]
+type = "pushbutton"
+normally_open = true
+bounce_ms = 0.0

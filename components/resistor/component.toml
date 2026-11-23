@@ -1,0 +1,24 @@
+[component]
+name = "resistor"
+display_name = "Resistor"
+category = "passive"
+description = "Fixed resistor. Edit resistance_ohm to change its value."
+version = "1.0"
+
+[[pins]]
+name = "a"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "b"
+x_mm = 10.16
+y_mm = 0.0
+
+[footprint]
+width_mm = 12.7
+height_mm = 2.54
+
+[behavior]
+type = "resistor"
+resistance_ohm = 220.0
