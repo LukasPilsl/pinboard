@@ -3,6 +3,8 @@ pub mod bus;
 pub mod irq;
 pub mod regmap_atmega2560;
 pub mod regmap_atmega328p;
+pub mod spi;
+pub mod twi;
 pub mod usart;
 
 pub use bus::{Ctx, Peripheral, Pin, PinBus, PinEvent};
