@@ -659,7 +659,9 @@ fn draw_board(
     if !r.intersects(clip) {
         return;
     }
-    p.rect_filled(r, 3.0 * v.scale, pal.board);
+    if !super::board_art::draw(p, v, min, clip, board, o, pal.bg) {
+        p.rect_filled(r, 3.0 * v.scale, pal.board);
+    }
     let pitch = v.pitch_px();
     let pins = view::board_pins(board, o);
     let half = pitch * 0.5;

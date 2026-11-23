@@ -1,5 +1,6 @@
 //! UI panels. Each panel lives in its own file and exposes one `show(ui, cx)` function, so
 //! parallel workers only touch their own file. Register new panels in `app.rs::update`.
+pub mod board_art;
 pub mod canvas;
 pub mod code;
 pub mod palette;
