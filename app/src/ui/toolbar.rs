@@ -48,6 +48,16 @@ pub fn load(cx: &mut UiCtx) {
 
 pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     ui.horizontal(|ui| {
+        ui.menu_button("File", |ui| {
+            if ui.button("Save project...").clicked() {
+                cx.state.editor.open_dialog(true);
+                ui.close_menu();
+            }
+            if ui.button("Open project...").clicked() {
+                cx.state.editor.open_dialog(false);
+                ui.close_menu();
+            }
+        });
         let label = BOARDS
             .iter()
             .find(|b| b.0 == cx.state.board)

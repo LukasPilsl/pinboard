@@ -18,7 +18,7 @@ impl std::fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ComponentLibrary {
     components: BTreeMap<String, Component>,
 }
@@ -111,6 +111,11 @@ impl ComponentLibrary {
             lib.components.insert(name, comp);
         }
         (lib, errors)
+    }
+
+    /// Adds or replaces a component (for instance variants built by an application).
+    pub fn insert(&mut self, c: Component) -> Option<Component> {
+        self.components.insert(c.name().to_string(), c)
     }
 
     pub fn get(&self, name: &str) -> Option<&Component> {

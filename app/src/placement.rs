@@ -1,0 +1,375 @@
+//! Pure placement logic (no egui): where a component's legs land on the breadboard, whether the
+//! placement is valid, and hit-test helpers. Pin offsets come from the component footprint (mm,
+//! relative to pin 0) and are snapped to the 2.54 mm grid.
+use crate::project::{PlacedPart, Rotation};
+use crate::view::hole_at_cell;
+use pinboard_core::circuit::breadboard::{Breadboard, Hole};
+use pinboard_core::circuit::component::Component;
+use pinboard_core::circuit::component_loader::ComponentLibrary;
+use pinboard_core::circuit::grid::PITCH_MM;
+use std::collections::HashMap;
+
+/// Hole to the id of the part whose leg sits in it (one leg per hole).
+pub type Occupancy = HashMap<Hole, String>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceError {
+    /// The component has no pins or the anchor is not a hole.
+    NoAnchor,
+    /// Leg `pin` (index into the component's pins) is not on a hole of the breadboard.
+    OutOfBounds { pin: usize },
+    /// Leg `pin` lands on a hole used by part `by` (or by another leg of the same part).
+    Occupied { pin: usize, by: String },
+}
+
+impl std::fmt::Display for PlaceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PlaceError::NoAnchor => write!(f, "no hole under the cursor"),
+            PlaceError::OutOfBounds { pin } => write!(f, "pin {} is off the breadboard", pin + 1),
+            PlaceError::Occupied { pin, by } => {
+                write!(f, "pin {} hits a hole used by {by}", pin + 1)
+            }
+        }
+    }
+}
+
+/// Rotate a point by quarter turns clockwise on screen (y down).
+pub fn rotate(x: f64, y: f64, rot: Rotation) -> (f64, f64) {
+    match rot {
+        Rotation::R0 => (x, y),
+        Rotation::R90 => (-y, x),
+        Rotation::R180 => (-x, -y),
+        Rotation::R270 => (y, -x),
+    }
+}
+
+/// Pin positions in mm relative to pin 0, rotated.
+pub fn pin_offsets_mm(def: &Component, rot: Rotation) -> Vec<(f64, f64)> {
+    let Some(p0) = def.pins.first() else {
+        return Vec::new();
+    };
+    def.pins
+        .iter()
+        .map(|p| rotate(p.x_mm - p0.x_mm, p.y_mm - p0.y_mm, rot))
+        .collect()
+}
+
+/// Pin offsets in grid cells relative to pin 0.
+pub fn pin_offsets_cells(def: &Component, rot: Rotation) -> Vec<(i64, i64)> {
+    pin_offsets_mm(def, rot)
+        .into_iter()
+        .map(|(x, y)| ((x / PITCH_MM).round() as i64, (y / PITCH_MM).round() as i64))
+        .collect()
+}
+
+/// Body outline of a component in mm relative to pin 0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Geom {
+    pub pins: Vec<(f64, f64)>,
+    pub center: (f64, f64),
+    pub half: (f64, f64),
+}
+
+impl Geom {
+    pub fn of(def: &Component, rot: Rotation) -> Geom {
+        let pins = pin_offsets_mm(def, rot);
+        let (mut x0, mut y0, mut x1, mut y1) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        for &(x, y) in &pins {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+        }
+        let (w, h) = match rot {
+            Rotation::R0 | Rotation::R180 => (def.footprint.width_mm, def.footprint.height_mm),
+            _ => (def.footprint.height_mm, def.footprint.width_mm),
+        };
+        let min = PITCH_MM * 0.6;
+        Geom {
+            pins,
+            center: ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
+            half: ((w / 2.0).max(min), (h / 2.0).max(min)),
+        }
+    }
+
+    /// Whether `p` (mm relative to pin 0) is inside the body.
+    pub fn contains(&self, p: (f64, f64)) -> bool {
+        (p.0 - self.center.0).abs() <= self.half.0 && (p.1 - self.center.1).abs() <= self.half.1
+    }
+}
+
+/// Hole of each leg when pin 0 sits on `anchor`. Errors only for off-board legs.
+pub fn leg_holes(
+    bb: &Breadboard,
+    def: &Component,
+    anchor: Hole,
+    rot: Rotation,
+) -> Result<Vec<Hole>, PlaceError> {
+    let (ax, ay) = bb.hole_cell(anchor).ok_or(PlaceError::NoAnchor)?;
+    if def.pins.is_empty() {
+        return Err(PlaceError::NoAnchor);
+    }
+    pin_offsets_cells(def, rot)
+        .iter()
+        .enumerate()
+        .map(|(pin, &(dx, dy))| {
+            hole_at_cell(bb, ax as i64 + dx, ay as i64 + dy).ok_or(PlaceError::OutOfBounds { pin })
+        })
+        .collect()
+}
+
+/// Result of validating one placement.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Check {
+    /// Leg holes, empty when a leg is off the board.
+    pub holes: Vec<Hole>,
+    pub error: Option<PlaceError>,
+    /// Allowed but suspicious (two legs in one strip).
+    pub warnings: Vec<String>,
+}
+
+impl Check {
+    pub fn ok(&self) -> bool {
+        self.error.is_none()
+    }
+}
+
+/// Validate a placement. `ignore` is the id of a part being moved (its own holes are free).
+pub fn check(
+    bb: &Breadboard,
+    def: &Component,
+    anchor: Hole,
+    rot: Rotation,
+    occ: &Occupancy,
+    ignore: Option<&str>,
+) -> Check {
+    let holes = match leg_holes(bb, def, anchor, rot) {
+        Ok(h) => h,
+        Err(e) => {
+            return Check {
+                error: Some(e),
+                ..Check::default()
+            }
+        }
+    };
+    let mut c = Check::default();
+    for (i, h) in holes.iter().enumerate() {
+        if holes[..i].contains(h) {
+            c.error = Some(PlaceError::Occupied {
+                pin: i,
+                by: "itself".into(),
+            });
+            break;
+        }
+        if let Some(by) = occ.get(h).filter(|b| Some(b.as_str()) != ignore) {
+            c.error = Some(PlaceError::Occupied {
+                pin: i,
+                by: by.clone(),
+            });
+            break;
+        }
+    }
+    for i in 0..holes.len() {
+        for j in i + 1..holes.len() {
+            if holes[i] != holes[j] && bb.group(holes[i]) == bb.group(holes[j]) {
+                c.warnings
+                    .push(format!("pins {} and {} share a strip", i + 1, j + 1));
+            }
+        }
+    }
+    c.holes = holes;
+    c
+}
+
+/// Holes used by `parts` (parts that fail to resolve are skipped).
+pub fn occupancy(bb: &Breadboard, parts: &[PlacedPart], lib: &ComponentLibrary) -> Occupancy {
+    let mut occ = Occupancy::new();
+    for p in parts {
+        if let Some(def) = lib.get(&p.component) {
+            if let Ok(h) = leg_holes(bb, def, p.origin.1, p.rotation) {
+                for hole in h {
+                    occ.insert(hole, p.id.clone());
+                }
+            }
+        }
+    }
+    occ
+}
+
+/// Distance from `p` to the segment `a`-`b`.
+pub fn dist_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((p.0 - (a.0 + t * dx)).powi(2) + (p.1 - (a.1 + t * dy)).powi(2)).sqrt()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::Rotation::*;
+
+    fn lib() -> ComponentLibrary {
+        ComponentLibrary::scan(format!("{}/../components", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+    fn h(c: char, r: u32) -> Hole {
+        Hole::strip(c, r)
+    }
+    fn holes(name: &str, anchor: Hole, rot: Rotation) -> Result<Vec<Hole>, PlaceError> {
+        let l = lib();
+        leg_holes(&Breadboard::full(), l.get(name).unwrap(), anchor, rot)
+    }
+
+    #[test]
+    fn resistor_400_mil_spans_four_columns() {
+        assert_eq!(
+            holes("resistor", h('c', 5), R0).unwrap(),
+            [h('c', 5), h('c', 9)]
+        );
+        // 90 degrees clockwise: legs go down one column, a to e.
+        assert_eq!(
+            holes("resistor", h('a', 5), R90).unwrap(),
+            [h('a', 5), h('e', 5)]
+        );
+    }
+
+    #[test]
+    fn resistor_vertical_crossing_gap_is_off_board() {
+        // a..e is only 5 rows: 4 steps from b lands on the gap.
+        assert_eq!(
+            holes("resistor", h('b', 5), R90).unwrap_err(),
+            PlaceError::OutOfBounds { pin: 1 }
+        );
+    }
+
+    #[test]
+    fn led_and_rotations() {
+        assert_eq!(holes("led", h('b', 3), R0).unwrap(), [h('b', 3), h('b', 4)]);
+        assert_eq!(
+            holes("led", h('b', 3), R90).unwrap(),
+            [h('b', 3), h('c', 3)]
+        );
+        assert_eq!(
+            holes("led", h('b', 3), R180).unwrap(),
+            [h('b', 3), h('b', 2)]
+        );
+        assert_eq!(
+            holes("led", h('b', 3), R270).unwrap(),
+            [h('b', 3), h('a', 3)]
+        );
+    }
+
+    #[test]
+    fn button_straddles_center_gap() {
+        let got = holes("pushbutton", h('e', 10), R0).unwrap();
+        assert_eq!(got, [h('e', 10), h('f', 10), h('e', 12), h('f', 12)]);
+        let bb = Breadboard::full();
+        assert_ne!(bb.group(got[0]), bb.group(got[1]));
+        // Anchored on d it cannot reach the other half.
+        assert!(holes("pushbutton", h('d', 10), R0).is_err());
+    }
+
+    #[test]
+    fn out_of_bounds_edges() {
+        assert!(holes("led", h('a', 1), R180).is_err());
+        assert!(holes("led", h('a', 1), R270).is_err());
+        assert!(holes("led", h('j', 63), R0).is_err());
+        assert!(holes("resistor", h('c', 62), R0).is_err());
+        assert!(holes("led", h('a', 1), R0).is_ok());
+        let rail = Hole::rail(
+            pinboard_core::circuit::RailSide::Top,
+            pinboard_core::circuit::Polarity::Plus,
+            0,
+        );
+        assert!(holes("led", rail, R0).is_ok());
+    }
+
+    #[test]
+    fn every_component_checks_at_many_anchors_without_panic() {
+        let l = lib();
+        let bb = Breadboard::half();
+        for name in ["led", "resistor", "pushbutton", "jumper"] {
+            let def = l.get(name).unwrap();
+            for anchor in bb.holes() {
+                for rot in [R0, R90, R180, R270] {
+                    let c = check(&bb, def, anchor, rot, &Occupancy::new(), None);
+                    assert_eq!(c.ok(), !c.holes.is_empty());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn occupied_and_ignore() {
+        let l = lib();
+        let bb = Breadboard::full();
+        let led = l.get("led").unwrap();
+        let part = PlacedPart::new("led1", "led", h('b', 3), R0);
+        let occ = occupancy(&bb, &[part], &l);
+        assert_eq!(occ.len(), 2);
+        let c = check(&bb, led, h('b', 4), R0, &occ, None);
+        assert_eq!(
+            c.error,
+            Some(PlaceError::Occupied {
+                pin: 0,
+                by: "led1".into()
+            })
+        );
+        assert!(check(&bb, led, h('b', 4), R0, &occ, Some("led1")).ok());
+        assert!(check(&bb, led, h('b', 5), R0, &occ, None).ok());
+    }
+
+    #[test]
+    fn same_strip_is_warning_not_error() {
+        let l = lib();
+        let bb = Breadboard::full();
+        // LED rotated 90: b3 and c3 are the same 5-hole strip.
+        let c = check(
+            &bb,
+            l.get("led").unwrap(),
+            h('b', 3),
+            R90,
+            &Occupancy::new(),
+            None,
+        );
+        assert!(c.ok());
+        assert_eq!(c.warnings.len(), 1);
+        let c = check(
+            &bb,
+            l.get("led").unwrap(),
+            h('b', 3),
+            R0,
+            &Occupancy::new(),
+            None,
+        );
+        assert!(c.warnings.is_empty());
+    }
+
+    #[test]
+    fn jumper_spans_three_columns() {
+        assert_eq!(
+            holes("jumper", h('a', 1), R0).unwrap(),
+            [h('a', 1), h('a', 4)]
+        );
+    }
+
+    #[test]
+    fn geometry_and_hit_tests() {
+        let l = lib();
+        let g = Geom::of(l.get("resistor").unwrap(), R0);
+        assert!(g.contains((5.0, 0.0)) && !g.contains((5.0, 5.0)));
+        let g = Geom::of(l.get("resistor").unwrap(), R90);
+        assert!(g.contains((0.0, 5.0)) && !g.contains((5.0, 0.0)));
+        assert!((dist_to_segment((5.0, 3.0), (0.0, 0.0), (10.0, 0.0)) - 3.0).abs() < 1e-9);
+        assert!((dist_to_segment((20.0, 0.0), (0.0, 0.0), (10.0, 0.0)) - 10.0).abs() < 1e-9);
+        assert_eq!(
+            dist_to_segment((1.0, 1.0), (0.0, 0.0), (0.0, 0.0)),
+            2f64.sqrt()
+        );
+    }
+}

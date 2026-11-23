@@ -2,6 +2,7 @@
 use crate::program::ProgramView;
 use crate::project::Project;
 use crate::ui::canvas::CanvasState;
+use crate::ui::palette::Editor;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -30,6 +31,9 @@ pub struct AppState {
     /// Pan/zoom and hover, not saved.
     #[serde(skip)]
     pub canvas: CanvasState,
+    /// Palette, selection, tools, undo history, file dialog; not saved.
+    #[serde(skip)]
+    pub editor: Editor,
     /// Last hex-file read error, shown in the status bar; cleared on a successful load.
     #[serde(skip)]
     pub load_error: Option<String>,
@@ -91,6 +95,7 @@ impl Default for AppState {
             serial: SerialSettings::default(),
             project: Project::default(),
             canvas: CanvasState::default(),
+            editor: Editor::default(),
             load_error: None,
             load_warning: None,
             recent_files: Vec::new(),

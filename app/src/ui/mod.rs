@@ -2,6 +2,7 @@
 //! parallel workers only touch their own file. Register new panels in `app.rs::update`.
 pub mod canvas;
 pub mod code;
+pub mod palette;
 pub mod panels;
 pub mod serial;
 pub mod status;

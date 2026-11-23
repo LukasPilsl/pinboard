@@ -1,13 +1,18 @@
 //! Canvas panel: board, breadboard and wires to scale, with pan/zoom and hover. The drawing is a
 //! thin layer over the tested geometry in `view.rs`.
+use super::palette::{fmt_ohm, paint_part, Editor, Moving, PaletteDrag, Selection, Tool};
 use super::UiCtx;
-use crate::project::Project;
+use crate::placement::{self, Geom};
+use crate::project::{PlacedPart, Project};
 use crate::state::{board_toml, BOARDS};
 use crate::view::{self, HoleId, Mm, PinHit, View};
 use egui::{Align2, Color32, FontId, Mesh, PointerButton, Pos2, Rect, Sense, Stroke, Vec2};
 use pinboard_core::board::Board;
 use pinboard_core::circuit::breadboard::{Breadboard, Hole, Polarity, RailSide};
+use pinboard_core::circuit::component::Behavior;
+use pinboard_core::circuit::component_loader::ComponentLibrary;
 use pinboard_core::circuit::grid::PITCH_MM;
+use pinboard_core::circuit::netlist::Node;
 
 /// Per-session canvas state (not saved).
 #[derive(Debug, Clone, Default)]
@@ -79,7 +84,7 @@ fn pos(p: view::Pt, min: Pos2) -> Pos2 {
 
 /// Absolute screen position of the board pin `name` (for the wire tool). `rect_min` is the
 /// top-left of the canvas rect the view was drawn in.
-#[allow(dead_code)] // used by the wire tool (next task)
+#[allow(dead_code)]
 pub fn pin_screen_pos(
     view: &View,
     rect_min: Pos2,
@@ -93,6 +98,7 @@ pub fn pin_screen_pos(
 
 pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     let st = &mut *cx.state;
+    st.editor.ensure_library(cx.data_dir);
     // Keep the loaded board and the project in step with the board selector.
     let want = st.board.clone();
     if st.canvas.board.as_ref().map(|b| &b.0) != Some(&want) {
@@ -112,20 +118,54 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
         let keep = std::mem::take(&mut st.project.hex_path);
         st.project = Project::default_for(&want, board);
         st.project.hex_path = keep;
+        st.editor.history.clear();
+        st.editor.selection = Selection::None;
+        st.editor.wire_start = None;
     }
-    let project = &st.project;
+    let project = &mut st.project;
+    let ed = &mut st.editor;
+    let lib = ed.library.take().unwrap_or_default();
     let label = BOARDS.iter().find(|b| b.0 == want).map_or(&*want, |b| b.1);
 
     ui.horizontal(|ui| {
         let fit = ui
             .button("Fit")
             .on_hover_text("Fit board and breadboard in view");
-        ui.label(format!("{label}  |  zoom {:.1} px/mm", canvas.view.scale));
-        ui.weak("scroll: zoom, right/middle drag or space+drag: pan");
+        if ui
+            .selectable_label(ed.tool == Tool::Wire, "Wire (W)")
+            .clicked()
+        {
+            ed.tool = if ed.tool == Tool::Wire {
+                Tool::Select
+            } else {
+                Tool::Wire
+            };
+            ed.wire_start = None;
+            ed.armed = None;
+        }
+        if ui.button("Undo").clicked() && ed.history.undo(project) {
+            after_history_step(ed);
+        }
+        if ui.button("Redo").clicked() && ed.history.redo(project) {
+            after_history_step(ed);
+        }
+        if ui.button("Check").clicked() {
+            ed.warnings = project.validate(&lib, board);
+            if ed.warnings.is_empty() {
+                ed.message = Some("Circuit check: no problems".into());
+            }
+        }
+        ui.label(format!("{label}  |  {:.1} px/mm", canvas.view.scale));
+        if let Some(m) = &ed.message {
+            ui.colored_label(ui.visuals().warn_fg_color, m);
+        }
         if fit.clicked() {
             canvas.fitted_for = None;
         }
     });
+    for w in &ed.warnings {
+        ui.colored_label(ui.visuals().warn_fg_color, w);
+    }
 
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = resp.rect;
@@ -139,7 +179,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
         canvas.fitted_for = Some(want.clone());
     }
 
-    // Input.
+    // Input: pan and zoom.
     let space = ui.input(|i| i.key_down(egui::Key::Space));
     if resp.dragged_by(PointerButton::Secondary)
         || resp.dragged_by(PointerButton::Middle)
@@ -164,20 +204,213 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     let (bo, bbo) = (project.board_origin_mm(), project.breadboard_origin_mm());
     draw_board(&painter, &v, min, rect, board, bo, &pal);
     draw_breadboard(&painter, &v, min, rect, &bb, bbo, &pal);
-    draw_wires(&painter, &v, min, project, board, &bb, &pal);
+
+    let ctx = ui.ctx().clone();
+    let ptr = ctx.pointer_hover_pos().filter(|p| rect.contains(*p));
+    let local = ptr.map(|p| (p.x - min.x, p.y - min.y));
+    let pitch = v.pitch_px();
+    let r = (pitch * 0.5).clamp(4.0, 14.0);
 
     // Hover: pins win over holes.
     canvas.hover_hole = None;
     canvas.hover_pin = None;
-    if let Some(p) = resp.hover_pos() {
-        let local = (p.x - min.x, p.y - min.y);
-        let pitch = v.pitch_px();
-        let r = (pitch * 0.5).clamp(4.0, 14.0);
-        canvas.hover_pin = view::nearest_header_pin(&v, board, bo, local, r);
+    if let Some(l) = local {
+        canvas.hover_pin = view::nearest_header_pin(&v, board, bo, l, r);
         if canvas.hover_pin.is_none() && pitch >= 5.0 {
-            canvas.hover_hole = view::nearest_hole(&v, &bb, 0, bbo, local, r);
+            canvas.hover_hole = view::nearest_hole(&v, &bb, 0, bbo, l, r);
         }
     }
+
+    // Keyboard.
+    if !ctx.wants_keyboard_input() {
+        keys(&ctx, ed, project, &lib, &bb);
+    }
+
+    // What is being placed: a palette drag or an armed component.
+    let drag = egui::DragAndDrop::payload::<PaletteDrag>(&ctx).map(|p| p.0.clone());
+    let placing = drag.clone().or_else(|| ed.armed.clone());
+    let released = ctx.input(|i| i.pointer.any_released());
+    let clicked = resp.clicked_by(PointerButton::Primary) && !space;
+    if let (Some(name), Some(l)) = (placing.as_deref(), local) {
+        if let Some(def) = lib.get(name) {
+            let rot = ed.armed_rotation;
+            let anchor = view::nearest_hole(&v, &bb, 0, bbo, l, pitch * 1.6);
+            let occ = placement::occupancy(&bb, &project.components, &lib);
+            let chk = anchor.map(|a| placement::check(&bb, def, a.hole, rot, &occ, None));
+            if let (Some(a), Some(c)) = (anchor, &chk) {
+                if let Some(p0) = view::hole_mm(&bb, bbo, a.hole) {
+                    let g = Geom::of(def, rot);
+                    let map = |q: (f64, f64)| pos(v.to_screen((p0.0 + q.0, p0.1 + q.1)), min);
+                    let tint = if c.ok() {
+                        Color32::from_rgb(80, 200, 100)
+                    } else {
+                        Color32::from_rgb(230, 70, 70)
+                    };
+                    paint_part(
+                        &painter,
+                        def,
+                        &g,
+                        &map,
+                        v.scale,
+                        Some(tint),
+                        None,
+                        None,
+                        false,
+                    );
+                }
+            }
+            if (drag.is_some() && released) || (drag.is_none() && clicked) {
+                match (anchor, chk) {
+                    (Some(a), Some(c)) if c.ok() => {
+                        ed.history.record(project);
+                        let id = project.unique_id(name);
+                        project
+                            .components
+                            .push(PlacedPart::new(&id, name, a.hole, rot));
+                        ed.selection = Selection::Part(id);
+                        ed.message = c.warnings.first().cloned();
+                    }
+                    (_, Some(c)) => ed.message = c.error.map(|e| e.to_string()),
+                    _ => ed.message = Some("drop on a breadboard hole".into()),
+                }
+            }
+        }
+    }
+    if drag.is_some() && released {
+        egui::DragAndDrop::clear_payload(&ctx);
+    }
+
+    // Select tool: select, move, press buttons.
+    if placing.is_none() && ed.tool == Tool::Select && !space {
+        if let Some(l) = local {
+            let mm = v.to_mm(l);
+            let hit = part_at(project, &lib, &bb, bbo, mm);
+            if resp.drag_started_by(PointerButton::Primary)
+                || ctx.input(|i| i.pointer.primary_pressed())
+            {
+                if let Some(id) = &hit {
+                    ed.selection = Selection::Part(id.clone());
+                    let p0 = project
+                        .part(id)
+                        .and_then(|p| view::hole_mm(&bb, bbo, p.origin.1))
+                        .unwrap_or(mm);
+                    if resp.drag_started_by(PointerButton::Primary) {
+                        ed.moving = Some(Moving {
+                            id: id.clone(),
+                            grab_mm: (mm.0 - p0.0, mm.1 - p0.1),
+                            recorded: false,
+                        });
+                    }
+                    let is_button = project
+                        .part(id)
+                        .and_then(|p| lib.get(&p.component))
+                        .is_some_and(|d| matches!(d.behavior, Behavior::Pushbutton { .. }));
+                    if is_button && cx.snap.running {
+                        ed.pressed = Some(id.clone());
+                    }
+                }
+            }
+            if let Some(m) = ed.moving.clone() {
+                if resp.dragged_by(PointerButton::Primary) {
+                    let q = v.to_screen((mm.0 - m.grab_mm.0, mm.1 - m.grab_mm.1));
+                    let anchor = view::nearest_hole(&v, &bb, 0, bbo, q, pitch * 1.2);
+                    let cur = project.part(&m.id).cloned();
+                    if let (Some(a), Some(cur), Some(def)) = (
+                        anchor,
+                        cur.as_ref(),
+                        cur.as_ref().and_then(|c| lib.get(&c.component)),
+                    ) {
+                        if a.hole != cur.origin.1 {
+                            let occ = placement::occupancy(&bb, &project.components, &lib);
+                            let c =
+                                placement::check(&bb, def, a.hole, cur.rotation, &occ, Some(&m.id));
+                            if c.ok() {
+                                if !m.recorded {
+                                    ed.history.record(project);
+                                    if let Some(mm2) = ed.moving.as_mut() {
+                                        mm2.recorded = true;
+                                    }
+                                }
+                                if let Some(p) = project.part_mut(&m.id) {
+                                    p.origin.1 = a.hole;
+                                }
+                                ed.message = c.warnings.first().cloned();
+                            }
+                        }
+                    }
+                }
+            }
+            if clicked && hit.is_none() {
+                let bestw = project
+                    .wires
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, w)| {
+                        let a = view::node_mm(&w.a, board, bo, &bb, bbo)?;
+                        let b = view::node_mm(&w.b, board, bo, &bb, bbo)?;
+                        let d = placement::dist_to_segment(mm, a, b);
+                        (d < PITCH_MM * 0.4).then_some((d, i))
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                ed.selection = bestw.map_or(Selection::None, |(_, i)| Selection::Wire(i));
+            }
+        }
+    }
+    if resp.drag_stopped() || ctx.input(|i| i.pointer.any_released()) {
+        ed.moving = None;
+        ed.pressed = None;
+    }
+
+    // Wire tool.
+    if ed.tool == Tool::Wire && !space {
+        if let Some(l) = local {
+            let node = canvas
+                .hover_pin
+                .as_ref()
+                .map(|p| Node::BoardPin(p.name.clone()))
+                .or_else(|| {
+                    canvas.hover_hole.map(|h| Node::Hole {
+                        breadboard: h.breadboard,
+                        hole: h.hole,
+                    })
+                });
+            if clicked {
+                match (ed.wire_start.clone(), node.clone()) {
+                    (None, Some(n)) => ed.wire_start = Some(n),
+                    (Some(a), Some(b)) => match project.check_wire(&a, &b) {
+                        Ok(()) => {
+                            ed.history.record(project);
+                            let _ = project.add_wire(a, b);
+                            ed.wire_start = None;
+                            ed.message = None;
+                        }
+                        Err(e) => ed.message = Some(e.to_string()),
+                    },
+                    _ => {}
+                }
+            }
+            if let Some(a) = &ed.wire_start {
+                if let Some(am) = view::node_mm(a, board, bo, &bb, bbo) {
+                    let end = node
+                        .as_ref()
+                        .and_then(|n| view::node_mm(n, board, bo, &bb, bbo))
+                        .map_or(pos(l, min), |m| pos(v.to_screen(m), min));
+                    painter.line_segment(
+                        [pos(v.to_screen(am), min), end],
+                        Stroke::new(2.0, pal.hover),
+                    );
+                }
+            }
+        }
+    }
+
+    draw_parts(&painter, &v, min, project, &lib, &bb, bbo, ed, &pal);
+    let sel_wire = match ed.selection {
+        Selection::Wire(i) => Some(i),
+        _ => None,
+    };
+    draw_wires(&painter, &v, min, project, board, &bb, &pal, sel_wire);
+
     let ring = Stroke::new(2.0, pal.hover);
     let rr = (v.pitch_px() * 0.45).max(4.0);
     let mut tip = None;
@@ -192,6 +425,175 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     }
     if let Some(t) = tip {
         resp.on_hover_text_at_pointer(t);
+    }
+    ed.library = Some(lib);
+}
+
+/// After undo or redo, `Selection::Wire(i)` and `Part(id)` may point at other contents:
+/// drop the selection so Delete cannot remove the wrong item.
+fn after_history_step(ed: &mut Editor) {
+    ed.selection = Selection::None;
+}
+
+/// Keyboard shortcuts: W, Esc, R, Delete/Backspace, undo/redo.
+fn keys(
+    ctx: &egui::Context,
+    ed: &mut Editor,
+    project: &mut Project,
+    lib: &ComponentLibrary,
+    bb: &Breadboard,
+) {
+    use egui::{Key, Modifiers};
+    let (redo, undo, redo_y) = ctx.input_mut(|i| {
+        (
+            i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z),
+            i.consume_key(Modifiers::COMMAND, Key::Z),
+            i.consume_key(Modifiers::COMMAND, Key::Y),
+        )
+    });
+    if redo || redo_y {
+        if ed.history.redo(project) {
+            after_history_step(ed);
+        }
+    } else if undo && ed.history.undo(project) {
+        after_history_step(ed);
+    }
+    let (w, esc, rot, del) = ctx.input(|i| {
+        (
+            i.key_pressed(Key::W),
+            i.key_pressed(Key::Escape),
+            i.key_pressed(Key::R),
+            i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
+        )
+    });
+    if w {
+        ed.tool = if ed.tool == Tool::Wire {
+            Tool::Select
+        } else {
+            Tool::Wire
+        };
+        ed.wire_start = None;
+        ed.armed = None;
+    }
+    if esc {
+        egui::DragAndDrop::clear_payload(ctx);
+        if let Some(m) = ed.moving.take() {
+            // Cancel a part move: restore the position recorded at its start.
+            if m.recorded && ed.history.undo(project) {
+                after_history_step(ed);
+            }
+        } else if ed.wire_start.is_some() {
+            ed.wire_start = None;
+        } else if ed.armed.is_some() {
+            ed.armed = None;
+        } else if ed.tool == Tool::Wire {
+            ed.tool = Tool::Select;
+        } else {
+            ed.selection = Selection::None;
+        }
+    }
+    if rot {
+        if ed.armed.is_some() {
+            ed.armed_rotation = ed.armed_rotation.cw();
+        } else if let Selection::Part(id) = ed.selection.clone() {
+            if let Some(cur) = project.part(&id).cloned() {
+                let next = cur.rotation.cw();
+                if let Some(def) = lib.get(&cur.component) {
+                    let occ = placement::occupancy(bb, &project.components, lib);
+                    let c = placement::check(bb, def, cur.origin.1, next, &occ, Some(&id));
+                    if c.ok() {
+                        ed.history.record(project);
+                        if let Some(p) = project.part_mut(&id) {
+                            p.rotation = next;
+                        }
+                    } else {
+                        ed.message = c.error.map(|e| e.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if del {
+        match ed.selection.clone() {
+            Selection::Part(id) => {
+                ed.history.record(project);
+                project.remove_part(&id);
+            }
+            Selection::Wire(i) => {
+                ed.history.record(project);
+                project.remove_wire(i);
+            }
+            Selection::None => {}
+        }
+        ed.selection = Selection::None;
+    }
+}
+
+fn part_at(
+    project: &Project,
+    lib: &ComponentLibrary,
+    bb: &Breadboard,
+    bbo: Mm,
+    mm: Mm,
+) -> Option<String> {
+    project
+        .components
+        .iter()
+        .rev()
+        .find(|p| {
+            let (Some(def), Some(p0)) = (lib.get(&p.component), view::hole_mm(bb, bbo, p.origin.1))
+            else {
+                return false;
+            };
+            Geom::of(def, p.rotation).contains((mm.0 - p0.0, mm.1 - p0.1))
+        })
+        .map(|p| p.id.clone())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_parts(
+    painter: &egui::Painter,
+    v: &View,
+    min: Pos2,
+    project: &Project,
+    lib: &ComponentLibrary,
+    bb: &Breadboard,
+    bbo: Mm,
+    ed: &Editor,
+    pal: &Palette,
+) {
+    for p in &project.components {
+        let (Some(def), Some(p0)) = (lib.get(&p.component), view::hole_mm(bb, bbo, p.origin.1))
+        else {
+            continue;
+        };
+        let g = Geom::of(def, p.rotation);
+        let map = |q: (f64, f64)| pos(v.to_screen((p0.0 + q.0, p0.1 + q.1)), min);
+        let label = p.resistance_ohm.or(match def.behavior {
+            Behavior::Resistor { resistance_ohm } => Some(resistance_ohm),
+            _ => None,
+        });
+        let label = label.map(fmt_ohm);
+        let pressed = ed.pressed.as_deref() == Some(p.id.as_str());
+        paint_part(
+            painter,
+            def,
+            &g,
+            &map,
+            v.scale,
+            None,
+            p.color,
+            label.as_deref(),
+            pressed,
+        );
+        if ed.selection == Selection::Part(p.id.clone()) {
+            let r = Rect::from_two_pos(
+                map((g.center.0 - g.half.0, g.center.1 - g.half.1)),
+                map((g.center.0 + g.half.0, g.center.1 + g.half.1)),
+            )
+            .expand(3.0);
+            painter.rect_stroke(r, 3.0, Stroke::new(2.0, pal.hover));
+        }
     }
 }
 
@@ -414,6 +816,7 @@ fn rails() -> [(RailSide, Polarity); 4] {
     ]
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_wires(
     p: &egui::Painter,
     v: &View,
@@ -422,6 +825,7 @@ fn draw_wires(
     board: &Board,
     bb: &Breadboard,
     pal: &Palette,
+    selected: Option<usize>,
 ) {
     const COLORS: [(u8, u8, u8); 6] = [
         (220, 60, 60),
@@ -439,9 +843,32 @@ fn draw_wires(
         if let (Some(a), Some(b)) = (a, b) {
             let (r, g, bl) = COLORS[i % COLORS.len()];
             let (pa, pb) = (pos(v.to_screen(a), min), pos(v.to_screen(b), min));
+            let w = if selected == Some(i) { w * 2.0 } else { w };
             p.line_segment([pa, pb], Stroke::new(w, Color32::from_rgb(r, g, bl)));
             p.circle_filled(pa, w, pal.text);
             p.circle_filled(pb, w, pal.text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_step_drops_selection() {
+        let mut ed = Editor::default();
+        let mut p = Project::default();
+        ed.history.record(&p);
+        p.add_wire(Node::BoardPin("D2".into()), Node::BoardPin("D3".into()))
+            .unwrap();
+        ed.selection = Selection::Wire(0);
+        assert!(ed.history.undo(&mut p));
+        after_history_step(&mut ed);
+        assert_eq!(ed.selection, Selection::None);
+        ed.selection = Selection::Wire(0);
+        assert!(ed.history.redo(&mut p));
+        after_history_step(&mut ed);
+        assert_eq!(ed.selection, Selection::None);
     }
 }

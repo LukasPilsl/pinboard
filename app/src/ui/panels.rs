@@ -2,10 +2,9 @@
 //! it to its own file under `ui/` and update the call in `app.rs`.
 use super::UiCtx;
 
-/// PLACEHOLDER (component placement worker): component palette.
-pub fn palette_placeholder(ui: &mut egui::Ui, _cx: &mut UiCtx) {
-    ui.heading("Components");
-    ui.label("Placeholder: component palette.");
+/// Left panel: component palette, properties of the selection (`ui/palette.rs`).
+pub fn palette_placeholder(ui: &mut egui::Ui, cx: &mut UiCtx) {
+    super::palette::show(ui, cx);
 }
 
 /// Bottom serial monitor panel (`ui/serial.rs`).
