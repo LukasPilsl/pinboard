@@ -325,6 +325,25 @@ fn lsl_alias_is_add_same_register() {
 }
 
 #[test]
+fn rol_alias_is_adc_same_register() {
+    // ROL r16 is ADC r16,r16: rotate left through carry. Opcode 0x1F00.
+    const ADC: u16 = 0x1C00;
+    // 0x80 with C=0: result 0x00, C out = bit 7 of input.
+    let (c, cycles) = unop(op_rd(ADC, 16, 16), 0x80, 0x00);
+    assert_eq!(cycles, 1);
+    assert_eq!(c.reg(16), 0x00);
+    assert_eq!(svnzc(&c), "11011");
+    // 0x40 with C=1: result 0x81, C out = 0, N=1, V=1, S=0.
+    let (c, _) = unop(op_rd(ADC, 16, 16), 0x40, 0x01);
+    assert_eq!(c.reg(16), 0x81);
+    assert_eq!(svnzc(&c), "01100");
+    // 0x00 with C=0: result 0x00, Z=1 only.
+    let (c, _) = unop(op_rd(ADC, 16, 16), 0x00, 0x00);
+    assert_eq!(c.reg(16), 0x00);
+    assert_eq!(svnzc(&c), "00010");
+}
+
+#[test]
 fn all_operands_do_not_panic() {
     // Every operand combination runs and the one-cycle ops cost 1 cycle.
     for d in 0..32u8 {
