@@ -6,6 +6,7 @@ pub mod irq;
 pub mod regmap_atmega2560;
 pub mod regmap_atmega328p;
 pub mod spi;
+pub mod timer8;
 pub mod twi;
 pub mod usart;
 
