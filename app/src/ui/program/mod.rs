@@ -27,7 +27,6 @@ use super::UiCtx;
 use crate::state::{PANEL_MAX_W, PANEL_MIN_W};
 use crate::toolchain::diagnostics::Diagnostic;
 use crate::toolchain::sketch::Example;
-use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,14 +37,7 @@ pub enum RailTab {
     Boards,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum DrawerTab {
-    #[default]
-    Output,
-    Problems,
-    SerialMonitor,
-    SerialPlotter,
-}
+pub use crate::state::DrawerTab;
 
 /// The sketch shown in the editor tab.
 #[derive(Debug, Clone, Default)]

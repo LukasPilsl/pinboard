@@ -1,16 +1,10 @@
 //! Pinboard desktop app (GPL-3.0-only).
 mod app;
-mod controller;
-mod emulator;
-mod placement;
-mod program;
-mod project;
-mod quickstart;
-mod settings;
 mod state;
-mod toolchain;
+pub use pinboard_engine::{
+    controller, emulator, placement, program, project, quickstart, settings, toolchain, view,
+};
 mod ui;
-mod view;
 
 fn main() -> eframe::Result {
     eframe::run_native(

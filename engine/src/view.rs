@@ -1,5 +1,5 @@
 //! Canvas geometry: mm <-> screen transform, pin/hole positions and hit testing.
-//! No egui types: screen points are plain `(f32, f32)` relative to the canvas top-left.
+//! No UI types: screen points are plain `(f32, f32)` relative to the canvas top-left.
 use crate::project::Project;
 use pinboard_core::board::{Board, Header, SpiFunction};
 use pinboard_core::circuit::breadboard::{Breadboard, BreadboardSpec, Hole, Polarity, RailSide};

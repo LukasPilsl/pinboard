@@ -5,6 +5,8 @@ egui/eframe app, GPL-3.0-only. Run: `cargo run -p pinboard-app` (needs a display
 the repo root. Quick start: toolbar `Blink demo` (places LED + 220 ohm on D13 if the canvas is empty, loads
 blink, runs) or `Examples` (firmware/out/*_<board>.hex). Or type a hex path and press Load.
 
+**Engine crate (`engine/`, `pinboard-engine`, GPL-3.0-only, no GUI deps).** The UI-independent logic lives here so a Tauri backend can reuse it: `emulator`, `controller`, `project`, `placement`, `program`, `settings`, `quickstart`, `view` (pure geometry), `toolchain`, and the plain-data half of `state` (modes, prefs, `SerialSettings`, `DrawerTab`, `data_dir`). `app` re-exports these modules from `main.rs` and keeps `AppState` (it holds egui-side `CanvasState`/`Editor`) plus `ui/*`.
+
 UI shell (Build | Program modes, theme tokens, layout model): see `docs/ui-design.md`. The old right
 "Program" panel is gone; program info now sits in the Program-mode side panel.
 

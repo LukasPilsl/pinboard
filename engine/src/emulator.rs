@@ -860,32 +860,27 @@ mod tests {
 
     #[test]
     fn serial_hello_text_reaches_log() {
-        use crate::ui::serial::SerialLog;
         let h = EmulatorHandle::spawn();
         let hello =
             std::fs::read_to_string(root().join("firmware/out/serial_hello_uno.hex")).unwrap();
         load(&h, hello);
         h.send(Command::SetSpeed(MAX_SPEED));
         h.send(Command::Run);
-        let mut log = SerialLog::default();
+        let mut log: Vec<u8> = Vec::new();
         let t = std::time::Instant::now();
         loop {
             let s = h.snapshot();
-            log.extend(&s.serial_tx);
-            if s.usart_count == 1 && log.bytes(0).windows(10).any(|w| w == b"Hello 42\r\n") {
+            log.extend(s.serial_tx.iter().filter(|b| b.usart == 0).map(|b| b.byte));
+            if s.usart_count == 1 && log.windows(10).any(|w| w == b"Hello 42\r\n") {
                 break;
             }
-            assert!(
-                t.elapsed() < Duration::from_secs(5),
-                "no hello: {:?}",
-                log.bytes(0)
-            );
+            assert!(t.elapsed() < Duration::from_secs(5), "no hello: {:?}", log);
             wait(10);
         }
         // serial_hello runs Serial.begin(9600): the snapshot must report it.
         let baud = h.snapshot().usart_baud;
         assert_eq!(baud.first().copied().flatten(), Some(9615));
-        let text = String::from_utf8_lossy(&log.bytes(0)).into_owned();
+        let text = String::from_utf8_lossy(&log).into_owned();
         assert!(text.contains("Hello 42\r\n"), "{text:?}");
     }
 

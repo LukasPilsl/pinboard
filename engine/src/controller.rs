@@ -1,4 +1,4 @@
-//! Glue between the project and the emulator thread, free of egui so it is unit-testable.
+//! Glue between the project and the emulator thread, free of UI types so it is unit-testable.
 //! Owns the `EmulatorHandle`, remembers which project revision was last sent, and forwards
 //! pushbutton presses.
 use crate::emulator::{Command, EmulatorHandle};
@@ -250,9 +250,6 @@ mod tests {
         assert!(p.part_mut("nope").is_none());
         assert!(p.remove_wire(5).is_none());
         assert_eq!(p.revision(), r);
-        let mut st = crate::ui::canvas::CanvasState::default();
-        st.view.pan(10.0, 5.0);
-        st.view.zoom_at(1.5, (3.0, 3.0));
         assert_eq!(p.revision(), r);
     }
 

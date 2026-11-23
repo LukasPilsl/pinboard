@@ -1,4 +1,4 @@
-//! App-side project model: what is on the canvas. Serializable; egui-independent.
+//! App-side project model: what is on the canvas. Serializable; UI-independent.
 //! Placement (components, wires) is added by pushing to `components` / `wires`; the canvas
 //! and the core spec conversion already read them.
 use crate::placement::{self, PlaceError};

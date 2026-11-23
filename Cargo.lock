@@ -1813,6 +1813,7 @@ dependencies = [
  "eframe",
  "egui",
  "pinboard-core",
+ "pinboard-engine",
  "serde",
  "serde_json",
 ]
@@ -1830,6 +1831,15 @@ dependencies = [
 name = "pinboard-discovery"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "pinboard-engine"
+version = "0.1.0"
+dependencies = [
+ "pinboard-core",
+ "serde",
  "serde_json",
 ]
 

@@ -1,4 +1,4 @@
-//! Quick start helpers (no egui): the example list and the Blink demo circuit.
+//! Quick start helpers (no UI types): the example list and the Blink demo circuit.
 use crate::project::{PlacedPart, Project, Rotation};
 use pinboard_core::circuit::breadboard::Hole;
 use pinboard_core::circuit::component::LedColor;

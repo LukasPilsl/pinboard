@@ -1,4 +1,4 @@
-//! Pure placement logic (no egui): where a component's legs land on the breadboard, whether the
+//! Pure placement logic (no UI types): where a component's legs land on the breadboard, whether the
 //! placement is valid, and hit-test helpers. Pin offsets come from the component footprint (mm,
 //! relative to pin 0) and are snapped to the 2.54 mm grid.
 use crate::project::{PlacedPart, Rotation};
