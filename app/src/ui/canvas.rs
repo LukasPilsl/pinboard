@@ -1,18 +1,19 @@
-//! Canvas panel: board, breadboard and wires to scale, with pan/zoom and hover. The drawing is a
-//! thin layer over the tested geometry in `view.rs`.
-use super::palette::{fmt_ohm, led_rgb, paint_part, Editor, Moving, PaletteDrag, Selection, Tool};
+//! Canvas panel: board, breadboards, parts and wires to scale, with pan/zoom and hover. The
+//! drawing is a thin layer over the tested geometry in `view.rs`, `placement.rs` and
+//! `project.rs`; the sub-modules hold the breadboard, part, wire and board code.
+mod board;
+mod breadboards;
+mod parts;
+mod wires;
+
+use super::palette::{BreadboardDrag, Editor, PaletteDrag, Selection, Tool};
 use super::UiCtx;
-use crate::emulator::Snapshot;
-use crate::placement::{self, Geom};
-use crate::project::{PlacedPart, Project};
+use crate::project::Project;
 use crate::state::{board_toml, BOARDS};
-use crate::view::{self, HoleId, Mm, PinHit, View};
-use egui::{Align2, Color32, FontId, Mesh, PointerButton, Pos2, Rect, Sense, Stroke, Vec2};
+use crate::view::{self, Endpoint, Mm, Pt, View};
+use egui::{Color32, FontId, PointerButton, Pos2, Rect, Sense, Vec2};
 use pinboard_core::board::Board;
-use pinboard_core::circuit::breadboard::{Breadboard, Hole, Polarity, RailSide};
-use pinboard_core::circuit::component::Behavior;
 use pinboard_core::circuit::component_loader::ComponentLibrary;
-use pinboard_core::circuit::grid::PITCH_MM;
 use pinboard_core::circuit::netlist::Node;
 
 /// Per-session canvas state (not saved).
@@ -22,12 +23,15 @@ pub struct CanvasState {
     /// Auto-fit bookkeeping (board change, resize, manual pan/zoom).
     pub autofit: view::AutoFit,
     board: Option<(String, Result<Board, String>)>,
-    /// Hole or pin under the pointer, for the future wire tool.
-    pub hover_hole: Option<HoleId>,
-    pub hover_pin: Option<PinHit>,
+    /// Header pin or breadboard hole under the pointer (what the wire tool would pick).
+    pub hover: Option<Endpoint>,
+    /// Pointer position in mm at the last primary press (grab offset of a drag).
+    press_mm: Option<Mm>,
+    /// Net label of the hovered endpoint: (project revision, node, label).
+    net_cache: Option<(u64, Node, Option<String>)>,
 }
 
-struct Palette {
+pub(super) struct Palette {
     bg: Color32,
     board: Color32,
     header: Color32,
@@ -55,7 +59,7 @@ impl Palette {
                 (false, true) => rgb(0, 105, 112),
                 (false, false) => rgb(0, 134, 143),
                 (true, true) => rgb(0, 92, 104),
-                (true, false) => rgb(8, 120, 134),
+                (true, false) => rgb(0, 118, 128),
             },
             header: rgb(30, 30, 30),
             pad: rgb(214, 180, 90),
@@ -79,7 +83,50 @@ impl Palette {
     }
 }
 
-fn pos(p: view::Pt, min: Pos2) -> Pos2 {
+/// Everything the drawing helpers need for one frame.
+pub(super) struct Frame<'a> {
+    pub p: &'a egui::Painter,
+    pub v: View,
+    /// Top-left of the canvas rect (view points are relative to it).
+    pub min: Pos2,
+    pub rect: Rect,
+    pub pal: &'a Palette,
+}
+
+impl Frame<'_> {
+    pub fn pos(&self, mm: Mm) -> Pos2 {
+        pos(self.v.to_screen(mm), self.min)
+    }
+
+    /// A small label box next to `at`; red when `bad`.
+    pub fn tip(&self, at: Pos2, text: &str, bad: bool) {
+        if text.is_empty() {
+            return;
+        }
+        let g = self
+            .p
+            .layout_no_wrap(text.to_string(), FontId::proportional(13.0), Color32::WHITE);
+        let size = g.size() + Vec2::new(12.0, 8.0);
+        let mut tl = at + Vec2::new(14.0, 16.0);
+        if tl.x + size.x > self.rect.right() {
+            tl.x = (at.x - 14.0 - size.x).max(self.rect.left());
+        }
+        if tl.y + size.y > self.rect.bottom() {
+            tl.y = (at.y - 16.0 - size.y).max(self.rect.top());
+        }
+        let r = Rect::from_min_size(tl, size);
+        let bg = if bad {
+            Color32::from_rgb(150, 40, 40)
+        } else {
+            Color32::from_rgb(30, 32, 36)
+        };
+        self.p.rect_filled(r, 4.0, bg.gamma_multiply(0.95));
+        self.p
+            .galley(r.min + Vec2::new(6.0, 4.0), g, Color32::WHITE);
+    }
+}
+
+pub(super) fn pos(p: view::Pt, min: Pos2) -> Pos2 {
     Pos2::new(p.0 + min.x, p.1 + min.y)
 }
 
@@ -95,6 +142,34 @@ pub fn pin_screen_pos(
 ) -> Option<Pos2> {
     view::board_pin_mm(board, project.board_origin_mm(), name)
         .map(|mm| pos(view.to_screen(mm), rect_min))
+}
+
+/// What a press on empty-tool canvas lands on: parts, then wires, then breadboards.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Pick {
+    Part(String),
+    Wire(usize),
+    Breadboard(usize),
+    Nothing,
+}
+
+pub(super) fn pick(
+    project: &Project,
+    lib: &ComponentLibrary,
+    board: &Board,
+    mm: Mm,
+    v: &View,
+) -> Pick {
+    if let Some(id) = parts::part_at(project, lib, mm) {
+        return Pick::Part(id);
+    }
+    // 6 px of slack, at least 0.4 pitch.
+    if let Some(i) = wires::wire_at(project, board, mm, 6.0 / v.scale as f64) {
+        return Pick::Wire(i);
+    }
+    project
+        .breadboard_at_mm(mm)
+        .map_or(Pick::Nothing, |id| Pick::Breadboard(id.index()))
 }
 
 pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
@@ -129,20 +204,13 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     let label = BOARDS.iter().find(|b| b.0 == want).map_or(&*want, |b| b.1);
 
     ui.horizontal(|ui| {
-        let fit = ui
-            .button("Fit")
-            .on_hover_text("Fit board and breadboard in view");
+        let fit = ui.button("Fit").on_hover_text("Fit everything in view");
         if ui
             .selectable_label(ed.tool == Tool::Wire, "Wire (W)")
+            .on_hover_text("Click a header pin or breadboard hole, then another")
             .clicked()
         {
-            ed.tool = if ed.tool == Tool::Wire {
-                Tool::Select
-            } else {
-                Tool::Wire
-            };
-            ed.wire_start = None;
-            ed.armed = None;
+            toggle_wire(ed);
         }
         if ui.button("Undo").clicked() && ed.history.undo(project) {
             after_history_step(ed);
@@ -202,162 +270,147 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     let painter = painter.with_clip_rect(rect);
     painter.rect_filled(rect, 0.0, pal.bg);
     let v = canvas.view;
-    let bb = project.primary_breadboard();
-    let (bo, bbo) = (project.board_origin_mm(), project.breadboard_origin_mm());
-    draw_board(&painter, &v, min, rect, board, bo, &pal, cx.snap);
-    draw_breadboard(&painter, &v, min, rect, &bb, bbo, &pal);
+    let fr = Frame {
+        p: &painter,
+        v,
+        min,
+        rect,
+        pal: &pal,
+    };
+    board::draw_board(
+        &painter,
+        &v,
+        min,
+        rect,
+        board,
+        project.board_origin_mm(),
+        &pal,
+        cx.snap,
+    );
+    for spec in &project.breadboards {
+        let sel = ed.selection == Selection::Breadboard(spec.id.index());
+        breadboards::draw(&fr, spec, sel, None);
+    }
 
     let ctx = ui.ctx().clone();
     let ptr = ctx.pointer_hover_pos().filter(|p| rect.contains(*p));
-    let local = ptr.map(|p| (p.x - min.x, p.y - min.y));
-    let pitch = v.pitch_px();
-    let r = (pitch * 0.5).clamp(4.0, 14.0);
-
-    // Hover: pins win over holes.
-    canvas.hover_hole = None;
-    canvas.hover_pin = None;
-    if let Some(l) = local {
-        canvas.hover_pin = view::nearest_header_pin(&v, board, bo, l, r);
-        if canvas.hover_pin.is_none() && pitch >= 5.0 {
-            canvas.hover_hole = view::nearest_hole(&v, &bb, 0, bbo, l, r);
-        }
-    }
+    let local: Option<Pt> = ptr.map(|p| (p.x - min.x, p.y - min.y));
+    let mm = local.map(|l| v.to_mm(l));
 
     // Keyboard.
     if !ctx.wants_keyboard_input() {
-        keys(&ctx, ed, project, &lib, &bb);
+        keys(&ctx, ed, project, &lib, board);
     }
 
-    // What is being placed: a palette drag or an armed component.
+    // What is being placed: a palette drag or an armed item.
     let drag = egui::DragAndDrop::payload::<PaletteDrag>(&ctx).map(|p| p.0.clone());
+    let drag_bb = egui::DragAndDrop::payload::<BreadboardDrag>(&ctx).map(|p| p.0.clone());
     let placing = drag.clone().or_else(|| ed.armed.clone());
+    let placing_bb = drag_bb.clone().or_else(|| ed.armed_breadboard.clone());
     let released = ctx.input(|i| i.pointer.any_released());
     let clicked = resp.clicked_by(PointerButton::Primary) && !space;
-    if let (Some(name), Some(l)) = (placing.as_deref(), local) {
+    let mut tips: Vec<(Pos2, String, bool)> = Vec::new();
+
+    if let (Some(name), Some(l), Some(m)) = (placing.as_deref(), local, mm) {
         if let Some(def) = lib.get(name) {
             let rot = ed.armed_rotation;
-            let anchor = view::nearest_hole(&v, &bb, 0, bbo, l, pitch * 1.6);
-            let occ = placement::occupancy(&bb, &project.components, &lib);
-            let chk = anchor.map(|a| placement::check(&bb, def, a.hole, rot, &occ, None));
-            if let (Some(a), Some(c)) = (anchor, &chk) {
-                if let Some(p0) = view::hole_mm(&bb, bbo, a.hole) {
-                    let g = Geom::of(def, rot);
-                    let map = |q: (f64, f64)| pos(v.to_screen((p0.0 + q.0, p0.1 + q.1)), min);
-                    let tint = if c.ok() {
-                        Color32::from_rgb(80, 200, 100)
-                    } else {
-                        Color32::from_rgb(230, 70, 70)
-                    };
-                    paint_part(
-                        &painter,
-                        def,
-                        &g,
-                        &map,
-                        v.scale,
-                        Some(tint),
-                        None,
-                        None,
-                        false,
-                    );
+            let g = parts::ghost(project, &lib, def, rot, m, parts::DROP_REACH_MM, None);
+            let here = pos(l, min);
+            match &g {
+                Some(g) => {
+                    if let Some(why) = parts::paint_ghost(&fr, def, g) {
+                        tips.push((here, why, true));
+                    }
                 }
+                None => tips.push((here, "drop on a breadboard hole".into(), true)),
             }
             if (drag.is_some() && released) || (drag.is_none() && clicked) {
-                match (anchor, chk) {
-                    (Some(a), Some(c)) if c.ok() => {
-                        ed.history.record(project);
-                        let id = project.unique_id(name);
-                        project.add_part(PlacedPart::new(&id, name, a.hole, rot));
-                        ed.selection = Selection::Part(id);
-                        ed.message = c.warnings.first().cloned();
-                    }
-                    (_, Some(c)) => ed.message = c.error.map(|e| e.to_string()),
-                    _ => ed.message = Some("drop on a breadboard hole".into()),
+                match g {
+                    Some(g) if g.check.ok() => parts::commit(project, ed, name, rot, &g),
+                    Some(g) => ed.message = g.check.error.as_ref().map(parts::reason),
+                    None => ed.message = Some("drop on a breadboard hole".into()),
                 }
             }
         }
     }
-    if drag.is_some() && released {
+    if let (Some(preset), Some(m), Some(l)) = (placing_bb.as_ref(), mm, local) {
+        if let Some(g) = breadboards::ghost(project, board, preset, ed.armed_bb_rotation, m) {
+            let ok = g.err.is_none();
+            let tint = if ok {
+                Color32::from_rgb(80, 200, 100)
+            } else {
+                Color32::from_rgb(230, 70, 70)
+            };
+            breadboards::draw(&fr, &g.spec, false, Some(tint));
+            if let Some(e) = &g.err {
+                tips.push((pos(l, min), e.clone(), true));
+            }
+            if (drag_bb.is_some() && released) || (drag_bb.is_none() && clicked) {
+                breadboards::commit(project, ed, board, &g);
+            }
+        }
+    }
+    if (drag.is_some() || drag_bb.is_some()) && released {
         egui::DragAndDrop::clear_payload(&ctx);
     }
+    let placing_any = placing.is_some() || placing_bb.is_some();
 
-    // Select tool: select, move, press buttons.
-    if placing.is_none() && ed.tool == Tool::Select && !space {
-        if let Some(l) = local {
-            let mm = v.to_mm(l);
-            let hit = part_at(project, &lib, &bb, bbo, mm);
-            if resp.drag_started_by(PointerButton::Primary)
-                || ctx.input(|i| i.pointer.primary_pressed())
-            {
-                if let Some(id) = &hit {
-                    ed.selection = Selection::Part(id.clone());
-                    let p0 = project
-                        .part(id)
-                        .and_then(|p| view::hole_mm(&bb, bbo, p.origin.1))
-                        .unwrap_or(mm);
-                    if resp.drag_started_by(PointerButton::Primary) {
-                        ed.moving = Some(Moving {
-                            id: id.clone(),
-                            grab_mm: (mm.0 - p0.0, mm.1 - p0.1),
-                            recorded: false,
-                        });
-                    }
+    // Select tool: select, move parts and breadboards, press buttons.
+    if !placing_any && ed.tool == Tool::Select && !space {
+        if let (Some(_), Some(m)) = (local, mm) {
+            let pressed = ctx.input(|i| i.pointer.primary_pressed()) && resp.hovered();
+            if pressed {
+                canvas.press_mm = Some(m);
+                let hit = pick(project, &lib, board, m, &v);
+                ed.selection = match &hit {
+                    Pick::Part(id) => Selection::Part(id.clone()),
+                    Pick::Wire(i) => Selection::Wire(*i),
+                    Pick::Breadboard(id) => Selection::Breadboard(*id),
+                    Pick::Nothing => Selection::None,
+                };
+                if let Pick::Part(id) = &hit {
                     let is_button = project
                         .part(id)
                         .and_then(|p| lib.get(&p.component))
-                        .is_some_and(|d| matches!(d.behavior, Behavior::Pushbutton { .. }));
+                        .is_some_and(|d| {
+                            matches!(
+                                d.behavior,
+                                pinboard_core::circuit::component::Behavior::Pushbutton { .. }
+                            )
+                        });
                     if is_button && cx.snap.running {
                         ed.pressed = Some(id.clone());
                     }
                 }
             }
-            if let Some(m) = ed.moving.clone() {
-                if resp.dragged_by(PointerButton::Primary) {
-                    let q = v.to_screen((mm.0 - m.grab_mm.0, mm.1 - m.grab_mm.1));
-                    let anchor = view::nearest_hole(&v, &bb, 0, bbo, q, pitch * 1.2);
-                    let cur = project.part(&m.id).cloned();
-                    if let (Some(a), Some(cur), Some(def)) = (
-                        anchor,
-                        cur.as_ref(),
-                        cur.as_ref().and_then(|c| lib.get(&c.component)),
-                    ) {
-                        if a.hole != cur.origin.1 {
-                            let occ = placement::occupancy(&bb, &project.components, &lib);
-                            let c =
-                                placement::check(&bb, def, a.hole, cur.rotation, &occ, Some(&m.id));
-                            if c.ok() {
-                                if !m.recorded {
-                                    ed.history.record(project);
-                                    if let Some(mm2) = ed.moving.as_mut() {
-                                        mm2.recorded = true;
-                                    }
-                                }
-                                if let Some(p) = project.part_mut(&m.id) {
-                                    p.origin.1 = a.hole;
-                                }
-                                ed.message = c.warnings.first().cloned();
-                            }
-                        }
+            if resp.drag_started_by(PointerButton::Primary) {
+                let press = canvas.press_mm.unwrap_or(m);
+                match ed.selection.clone() {
+                    Selection::Part(id) => {
+                        let p0 = parts::part_origin_mm(project, &id).unwrap_or(press);
+                        ed.moving = Some(super::palette::Moving {
+                            id,
+                            grab_mm: (press.0 - p0.0, press.1 - p0.1),
+                            recorded: false,
+                        });
                     }
+                    Selection::Breadboard(id) => breadboards::start_move(ed, project, id, press),
+                    _ => {}
                 }
             }
-            if clicked && hit.is_none() {
-                let bestw = project
-                    .wires
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, w)| {
-                        let a = view::node_mm(&w.a, board, bo, &bb, bbo)?;
-                        let b = view::node_mm(&w.b, board, bo, &bb, bbo)?;
-                        let d = placement::dist_to_segment(mm, a, b);
-                        (d < PITCH_MM * 0.4).then_some((d, i))
-                    })
-                    .min_by(|a, b| a.0.total_cmp(&b.0));
-                ed.selection = bestw.map_or(Selection::None, |(_, i)| Selection::Wire(i));
+            if resp.dragged_by(PointerButton::Primary) {
+                if let Some(mv) = ed.moving.clone() {
+                    parts::drag_move(project, &lib, ed, &mv, m);
+                }
+                if ed.moving_bb.is_some() {
+                    breadboards::drag_move(project, ed, board, m);
+                }
             }
         }
     }
     if resp.drag_stopped() || ctx.input(|i| i.pointer.any_released()) {
         ed.moving = None;
+        ed.moving_bb = None;
         ed.pressed = None;
     }
     // Pointer left the canvas while holding a button: release it.
@@ -369,78 +422,81 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
         ed.pressed = None;
     }
 
-    // Wire tool.
-    if ed.tool == Tool::Wire && !space {
-        if let Some(l) = local {
-            let node = canvas
-                .hover_pin
-                .as_ref()
-                .map(|p| Node::BoardPin(p.name.clone()))
-                .or_else(|| {
-                    canvas.hover_hole.map(|h| Node::Hole {
-                        breadboard: h.breadboard,
-                        hole: h.hole,
-                    })
-                });
-            if clicked {
-                match (ed.wire_start.clone(), node.clone()) {
-                    (None, Some(n)) => ed.wire_start = Some(n),
-                    (Some(a), Some(b)) => match project.check_wire(&a, &b) {
-                        Ok(()) => {
-                            ed.history.record(project);
-                            let _ = project.add_wire(a, b);
-                            ed.wire_start = None;
-                            ed.message = None;
-                        }
-                        Err(e) => ed.message = Some(e.to_string()),
-                    },
-                    _ => {}
-                }
-            }
-            if let Some(a) = &ed.wire_start {
-                if let Some(am) = view::node_mm(a, board, bo, &bb, bbo) {
-                    let end = node
-                        .as_ref()
-                        .and_then(|n| view::node_mm(n, board, bo, &bb, bbo))
-                        .map_or(pos(l, min), |m| pos(v.to_screen(m), min));
-                    painter.line_segment(
-                        [pos(v.to_screen(am), min), end],
-                        Stroke::new(2.0, pal.hover),
-                    );
-                }
-            }
+    // Hover: header pins first, then holes of any breadboard.
+    canvas.hover = None;
+    if !placing_any && ed.moving.is_none() && ed.moving_bb.is_none() && !space {
+        if let Some(l) = local.filter(|_| resp.hovered()) {
+            canvas.hover = view::resolve_wire_endpoint(&v, board, project, l);
         }
     }
 
-    draw_parts(
-        &painter, &v, min, project, &lib, &bb, bbo, ed, &pal, cx.snap,
-    );
+    // Wire tool.
+    if ed.tool == Tool::Wire && !space && clicked {
+        wires::click(project, ed, canvas.hover.as_ref());
+    }
+
+    parts::draw(&fr, project, &lib, ed, cx.snap);
     let sel_wire = match ed.selection {
         Selection::Wire(i) => Some(i),
         _ => None,
     };
-    draw_wires(&painter, &v, min, project, board, &bb, &pal, sel_wire);
-
-    let ring = Stroke::new(2.0, pal.hover);
-    let rr = (v.pitch_px() * 0.45).max(4.0);
-    let mut tip = None;
-    if let Some(h) = &canvas.hover_pin {
-        painter.circle_stroke(pos(v.to_screen(h.mm), min), rr, ring);
-        tip = Some(format!("{} ({})", h.name, header_name(board, h.header)));
-    } else if let Some(h) = &canvas.hover_hole {
-        if let Some(mm) = view::hole_mm(&bb, bbo, h.hole) {
-            painter.circle_stroke(pos(v.to_screen(mm), min), rr, ring);
-            tip = Some(view::hole_label(h.hole));
+    wires::draw(&fr, project, board, sel_wire);
+    if let (Some(a), Some(p)) = (&ed.wire_start, ptr) {
+        if ed.tool == Tool::Wire {
+            wires::preview(&fr, project, board, a, canvas.hover.as_ref(), p);
         }
     }
-    if let Some(t) = tip {
-        resp.on_hover_text_at_pointer(t);
+
+    // Hover ring and tooltip (pins and holes).
+    if let (Some(h), Some(p)) = (canvas.hover.as_ref(), ptr) {
+        let rr = if h.pin.is_some() {
+            (v.pitch_px() * 0.5).max(6.0)
+        } else {
+            (v.pitch_px() * 0.45).max(4.0)
+        };
+        painter.circle_stroke(fr.pos(h.mm), rr, egui::Stroke::new(2.0, pal.hover));
+        let rev = project.revision();
+        if canvas
+            .net_cache
+            .as_ref()
+            .is_none_or(|c| c.0 != rev || c.1 != h.node)
+        {
+            let n = wires::net_label(project, &lib, board, &h.node);
+            canvas.net_cache = Some((rev, h.node.clone(), n));
+        }
+        let net = canvas.net_cache.as_ref().and_then(|c| c.2.as_deref());
+        tips.push((p, wires::tip_text(project, board, h, net), false));
+    }
+    if ed.tool == Tool::Wire && ed.wire_start.is_some() {
+        if let Some(p) = ptr {
+            if canvas.hover.is_none() {
+                tips.push((
+                    p,
+                    "end the wire on a pin or hole (Esc cancels)".into(),
+                    false,
+                ));
+            }
+        }
+    }
+    for (at, text, bad) in tips {
+        fr.tip(at, &text, bad);
     }
     ed.library = Some(lib);
 }
 
-/// After undo or redo, `Selection::Wire(i)` and `Part(id)` may point at other contents:
-/// drop the selection so Delete cannot remove the wrong item.
+fn toggle_wire(ed: &mut Editor) {
+    ed.tool = if ed.tool == Tool::Wire {
+        Tool::Select
+    } else {
+        Tool::Wire
+    };
+    ed.wire_start = None;
+    ed.armed = None;
+    ed.armed_breadboard = None;
+}
+
+/// After undo or redo, `Selection::Wire(i)`, `Part(id)` and `Breadboard(id)` may point at other
+/// contents: drop the selection so Delete cannot remove the wrong item.
 fn after_history_step(ed: &mut Editor) {
     ed.selection = Selection::None;
 }
@@ -451,7 +507,7 @@ fn keys(
     ed: &mut Editor,
     project: &mut Project,
     lib: &ComponentLibrary,
-    bb: &Breadboard,
+    board: &Board,
 ) {
     use egui::{Key, Modifiers};
     let (redo, undo, redo_y) = ctx.input_mut(|i| {
@@ -477,13 +533,7 @@ fn keys(
         )
     });
     if w {
-        ed.tool = if ed.tool == Tool::Wire {
-            Tool::Select
-        } else {
-            Tool::Wire
-        };
-        ed.wire_start = None;
-        ed.armed = None;
+        toggle_wire(ed);
     }
     if esc {
         egui::DragAndDrop::clear_payload(ctx);
@@ -492,10 +542,15 @@ fn keys(
             if m.recorded && ed.history.undo(project) {
                 after_history_step(ed);
             }
+        } else if let Some(m) = ed.moving_bb.take() {
+            if m.recorded && ed.history.undo(project) {
+                after_history_step(ed);
+            }
         } else if ed.wire_start.is_some() {
             ed.wire_start = None;
-        } else if ed.armed.is_some() {
+        } else if ed.armed.is_some() || ed.armed_breadboard.is_some() {
             ed.armed = None;
+            ed.armed_breadboard = None;
         } else if ed.tool == Tool::Wire {
             ed.tool = Tool::Select;
         } else {
@@ -503,23 +558,17 @@ fn keys(
         }
     }
     if rot {
-        if ed.armed.is_some() {
+        let drag_bb = egui::DragAndDrop::has_payload_of_type::<BreadboardDrag>(ctx);
+        let drag_part = egui::DragAndDrop::has_payload_of_type::<PaletteDrag>(ctx);
+        if ed.armed_breadboard.is_some() || drag_bb {
+            ed.armed_bb_rotation = (ed.armed_bb_rotation + 1) % 4;
+        } else if ed.armed.is_some() || drag_part {
             ed.armed_rotation = ed.armed_rotation.cw();
-        } else if let Selection::Part(id) = ed.selection.clone() {
-            if let Some(cur) = project.part(&id).cloned() {
-                let next = cur.rotation.cw();
-                if let Some(def) = lib.get(&cur.component) {
-                    let occ = placement::occupancy(bb, &project.components, lib);
-                    let c = placement::check(bb, def, cur.origin.1, next, &occ, Some(&id));
-                    if c.ok() {
-                        ed.history.record(project);
-                        if let Some(p) = project.part_mut(&id) {
-                            p.rotation = next;
-                        }
-                    } else {
-                        ed.message = c.error.map(|e| e.to_string());
-                    }
-                }
+        } else {
+            match ed.selection.clone() {
+                Selection::Part(id) => parts::rotate(project, lib, ed, &id),
+                Selection::Breadboard(id) => breadboards::rotate(project, ed, board, id),
+                _ => {}
             }
         }
     }
@@ -533,409 +582,12 @@ fn keys(
                 ed.history.record(project);
                 project.remove_wire(i);
             }
+            Selection::Breadboard(id) => breadboards::delete(project, ed, id),
             Selection::None => {}
         }
         ed.selection = Selection::None;
     }
 }
 
-fn part_at(
-    project: &Project,
-    lib: &ComponentLibrary,
-    bb: &Breadboard,
-    bbo: Mm,
-    mm: Mm,
-) -> Option<String> {
-    project
-        .components
-        .iter()
-        .rev()
-        .find(|p| {
-            let (Some(def), Some(p0)) = (lib.get(&p.component), view::hole_mm(bb, bbo, p.origin.1))
-            else {
-                return false;
-            };
-            Geom::of(def, p.rotation).contains((mm.0 - p0.0, mm.1 - p0.1))
-        })
-        .map(|p| p.id.clone())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_parts(
-    painter: &egui::Painter,
-    v: &View,
-    min: Pos2,
-    project: &Project,
-    lib: &ComponentLibrary,
-    bb: &Breadboard,
-    bbo: Mm,
-    ed: &Editor,
-    pal: &Palette,
-    snap: &Snapshot,
-) {
-    for p in &project.components {
-        let (Some(def), Some(p0)) = (lib.get(&p.component), view::hole_mm(bb, bbo, p.origin.1))
-        else {
-            continue;
-        };
-        let g = Geom::of(def, p.rotation);
-        let map = |q: (f64, f64)| pos(v.to_screen((p0.0 + q.0, p0.1 + q.1)), min);
-        let label = p.resistance_ohm.or(match def.behavior {
-            Behavior::Resistor { resistance_ohm } => Some(resistance_ohm),
-            _ => None,
-        });
-        let label = label.map(fmt_ohm);
-        let pressed = ed.pressed.as_deref() == Some(p.id.as_str());
-        paint_part(
-            painter,
-            def,
-            &g,
-            &map,
-            v.scale,
-            None,
-            p.color,
-            label.as_deref(),
-            pressed,
-        );
-        if let Behavior::Led { color, .. } = &def.behavior {
-            let b = snap
-                .leds
-                .iter()
-                .find(|l| l.id == p.id)
-                .map_or(0.0, |l| l.brightness);
-            if b > 0.02 {
-                let col = led_rgb(p.color.unwrap_or(*color));
-                let r = Rect::from_two_pos(
-                    map((g.center.0 - g.half.0, g.center.1 - g.half.1)),
-                    map((g.center.0 + g.half.0, g.center.1 + g.half.1)),
-                );
-                let (c, rad) = (map(g.center), r.width().min(r.height()) / 2.0);
-                let b = b.min(1.0);
-                painter.circle_filled(c, rad * (1.0 + 1.6 * b), col.gamma_multiply(0.35 * b));
-                painter.circle_filled(c, rad, col.gamma_multiply(b.max(0.3)));
-                painter.circle_filled(c, rad * 0.4, Color32::WHITE.gamma_multiply(0.6 * b));
-                painter.circle_stroke(c, rad, Stroke::new(1.0, Color32::from_gray(40)));
-            }
-        }
-        if ed.selection == Selection::Part(p.id.clone()) {
-            let r = Rect::from_two_pos(
-                map((g.center.0 - g.half.0, g.center.1 - g.half.1)),
-                map((g.center.0 + g.half.0, g.center.1 + g.half.1)),
-            )
-            .expand(3.0);
-            painter.rect_stroke(r, 3.0, Stroke::new(2.0, pal.hover));
-        }
-    }
-}
-
-fn header_name(board: &Board, i: usize) -> String {
-    board
-        .layout
-        .as_ref()
-        .and_then(|l| l.headers.get(i))
-        .map(|h| h.name.clone())
-        .unwrap_or_default()
-}
-
-fn mm_rect(v: &View, min: Pos2, a: Mm, b: Mm) -> Rect {
-    Rect::from_two_pos(pos(v.to_screen(a), min), pos(v.to_screen(b), min))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_board(
-    p: &egui::Painter,
-    v: &View,
-    min: Pos2,
-    clip: Rect,
-    board: &Board,
-    o: Mm,
-    pal: &Palette,
-    snap: &Snapshot,
-) {
-    let Some(l) = board.layout.as_ref() else {
-        return;
-    };
-    let r = mm_rect(v, min, o, (o.0 + l.width_mm, o.1 + l.height_mm));
-    if !r.intersects(clip) {
-        return;
-    }
-    if !super::board_art::draw(p, v, min, clip, board, o, pal.bg) {
-        p.rect_filled(r, 3.0 * v.scale, pal.board);
-    }
-    let pitch = v.pitch_px();
-    let pins = view::board_pins(board, o);
-    let half = pitch * 0.5;
-    let center_y = o.1 + l.height_mm / 2.0;
-    for hi in 0..l.headers.len() {
-        let mine: Vec<&PinHit> = pins.iter().filter(|q| q.header == hi).collect();
-        if mine.is_empty() {
-            continue;
-        }
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for q in &mine {
-            x0 = x0.min(q.mm.0);
-            y0 = y0.min(q.mm.1);
-            x1 = x1.max(q.mm.0);
-            y1 = y1.max(q.mm.1);
-        }
-        let m = PITCH_MM / 2.0;
-        let hr = mm_rect(v, min, (x0 - m, y0 - m), (x1 + m, y1 + m));
-        if !hr.intersects(clip) {
-            continue;
-        }
-        p.rect_filled(hr, 0.0, pal.header);
-        for q in mine {
-            let c = pos(v.to_screen(q.mm), min);
-            if !clip.expand(40.0).contains(c) {
-                continue;
-            }
-            p.rect_filled(
-                Rect::from_center_size(c, Vec2::splat(half * 0.8)),
-                0.0,
-                pal.pad,
-            );
-            if pitch >= 14.0 {
-                let st = board
-                    .pins
-                    .iter()
-                    .find(|b| b.name == q.name)
-                    .and_then(|b| snap.pins.get(b.digital as usize));
-                let over = snap.circuit_warnings.contains(&q.name);
-                if let Some(st) = st {
-                    pin_dot(p, c, half * 0.3, st, over);
-                }
-            }
-            if pitch >= 26.0 {
-                let (anchor, off) = if q.mm.1 > center_y {
-                    (Align2::CENTER_BOTTOM, -half * 1.1)
-                } else {
-                    (Align2::CENTER_TOP, half * 1.1)
-                };
-                let fs = (pitch * 0.32).clamp(8.0, 14.0);
-                p.text(
-                    Pos2::new(c.x, c.y + off),
-                    anchor,
-                    &q.name,
-                    FontId::monospace(fs),
-                    Color32::WHITE,
-                );
-            }
-        }
-    }
-}
-
-/// Level dot: filled = driven output (bright high / dim low), ring = input.
-/// `over`: pin named in an overcurrent warning, drawn red and larger.
-fn pin_dot(p: &egui::Painter, c: Pos2, r: f32, st: &crate::emulator::PinState, over: bool) {
-    let (hi, lo) = (
-        Color32::from_rgb(90, 255, 90),
-        Color32::from_rgb(25, 80, 25),
-    );
-    let (col, r) = if over {
-        (Color32::from_rgb(255, 40, 40), r * 1.4)
-    } else if st.level {
-        (hi, r)
-    } else {
-        (lo, r)
-    };
-    if st.driven.is_some() {
-        p.circle_filled(c, r, col);
-    } else {
-        p.circle_stroke(c, r, Stroke::new(1.5, col));
-    }
-}
-
-fn draw_breadboard(
-    p: &egui::Painter,
-    v: &View,
-    min: Pos2,
-    clip: Rect,
-    bb: &Breadboard,
-    o: Mm,
-    pal: &Palette,
-) {
-    let pm = PITCH_MM;
-    let (w, _) = bb.size_cells();
-    let body = mm_rect(
-        v,
-        min,
-        (o.0, o.1 - 0.5 * pm),
-        (o.0 + w as f64 * pm, o.1 + 17.5 * pm),
-    );
-    if !body.intersects(clip) {
-        return;
-    }
-    let round = 0.4 * pm as f32 * v.scale;
-    p.rect_filled(body, round, pal.bb_body);
-    p.rect_stroke(body, round, Stroke::new(1.0, pal.bb_edge));
-    let x0 = o.0 + 0.3 * pm;
-    let x1 = o.0 + (w as f64 - 0.3) * pm;
-    // Centre gap and rail stripes.
-    p.rect_filled(
-        mm_rect(v, min, (x0, o.1 + 7.6 * pm), (x1, o.1 + 9.4 * pm)),
-        0.0,
-        pal.gap,
-    );
-    let sw = (0.25 * pm as f32 * v.scale).clamp(1.0, 4.0);
-    for (y, c) in [
-        (-0.3, pal.plus),
-        (1.4, pal.minus),
-        (15.6, pal.minus),
-        (17.3, pal.plus),
-    ] {
-        let a = pos(v.to_screen((x0, o.1 + y * pm)), min);
-        let b = pos(v.to_screen((x1, o.1 + y * pm)), min);
-        p.line_segment([a, b], Stroke::new(sw, c));
-    }
-
-    let pitch = v.pitch_px();
-    if pitch < 4.0 {
-        // Far zoom: strips as bars instead of holes.
-        for row in 1..=bb.rows {
-            let x = o.0 + row as f64 * pm;
-            for (a, b) in [(3.0, 7.0), (10.0, 14.0)] {
-                let r = mm_rect(
-                    v,
-                    min,
-                    (x - 0.35 * pm, o.1 + (a - 0.4) * pm),
-                    (x + 0.35 * pm, o.1 + (b + 0.4) * pm),
-                );
-                if r.intersects(clip) {
-                    p.rect_filled(r, 0.0, pal.hole);
-                }
-            }
-        }
-        for (side, pol) in rails() {
-            let a = bb.hole_cell(Hole::rail(side, pol, 0));
-            let b = bb.hole_cell(Hole::rail(side, pol, bb.rail_len.saturating_sub(1)));
-            let (Some(a), Some(b)) = (a, b) else {
-                continue;
-            };
-            let r = mm_rect(
-                v,
-                min,
-                (
-                    o.0 + (a.0 as f64 - 0.4) * pm,
-                    o.1 + (a.1 as f64 - 0.35) * pm,
-                ),
-                (
-                    o.0 + (b.0 as f64 + 0.4) * pm,
-                    o.1 + (b.1 as f64 + 0.35) * pm,
-                ),
-            );
-            if r.intersects(clip) {
-                p.rect_filled(r, 0.0, pal.hole);
-            }
-        }
-        return;
-    }
-    // Holes: one mesh, culled to the clip rect.
-    let mut mesh = Mesh::default();
-    let hs = (pitch * 0.34).max(1.5);
-    let cull = clip.expand(hs);
-    for h in bb.holes() {
-        if let Some(mm) = view::hole_mm(bb, o, h) {
-            let c = pos(v.to_screen(mm), min);
-            if cull.contains(c) {
-                mesh.add_colored_rect(Rect::from_center_size(c, Vec2::splat(hs)), pal.hole);
-            }
-        }
-    }
-    p.add(mesh);
-    if pitch >= 14.0 {
-        let f = FontId::proportional((pitch * 0.38).clamp(8.0, 13.0));
-        for row in 1..=bb.rows {
-            if row == 1 || row % 5 == 0 {
-                let c = pos(v.to_screen((o.0 + row as f64 * pm, o.1 + 2.2 * pm)), min);
-                if cull.contains(c) {
-                    p.text(
-                        c,
-                        Align2::CENTER_CENTER,
-                        row.to_string(),
-                        f.clone(),
-                        pal.hole,
-                    );
-                }
-            }
-        }
-        for (i, ch) in ('a'..='j').enumerate() {
-            let y = 3 + i as u32 + 2 * u32::from(i >= 5);
-            let c = pos(v.to_screen((o.0 + 0.45 * pm, o.1 + y as f64 * pm)), min);
-            if cull.contains(c) {
-                p.text(
-                    c,
-                    Align2::CENTER_CENTER,
-                    ch.to_string(),
-                    f.clone(),
-                    pal.hole,
-                );
-            }
-        }
-    }
-}
-
-fn rails() -> [(RailSide, Polarity); 4] {
-    [
-        (RailSide::Top, Polarity::Plus),
-        (RailSide::Top, Polarity::Minus),
-        (RailSide::Bottom, Polarity::Minus),
-        (RailSide::Bottom, Polarity::Plus),
-    ]
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_wires(
-    p: &egui::Painter,
-    v: &View,
-    min: Pos2,
-    project: &Project,
-    board: &Board,
-    bb: &Breadboard,
-    pal: &Palette,
-    selected: Option<usize>,
-) {
-    const COLORS: [(u8, u8, u8); 6] = [
-        (220, 60, 60),
-        (60, 160, 70),
-        (60, 110, 220),
-        (230, 170, 30),
-        (150, 80, 200),
-        (30, 170, 180),
-    ];
-    let (bo, bbo) = (project.board_origin_mm(), project.breadboard_origin_mm());
-    let w = (0.5 * v.scale).clamp(1.5, 6.0);
-    for (i, wire) in project.wires.iter().enumerate() {
-        let a = view::node_mm(&wire.a, board, bo, bb, bbo);
-        let b = view::node_mm(&wire.b, board, bo, bb, bbo);
-        if let (Some(a), Some(b)) = (a, b) {
-            let (r, g, bl) = COLORS[i % COLORS.len()];
-            let (pa, pb) = (pos(v.to_screen(a), min), pos(v.to_screen(b), min));
-            let w = if selected == Some(i) { w * 2.0 } else { w };
-            p.line_segment([pa, pb], Stroke::new(w, Color32::from_rgb(r, g, bl)));
-            p.circle_filled(pa, w, pal.text);
-            p.circle_filled(pb, w, pal.text);
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn history_step_drops_selection() {
-        let mut ed = Editor::default();
-        let mut p = Project::default();
-        ed.history.record(&p);
-        p.add_wire(Node::BoardPin("D2".into()), Node::BoardPin("D3".into()))
-            .unwrap();
-        ed.selection = Selection::Wire(0);
-        assert!(ed.history.undo(&mut p));
-        after_history_step(&mut ed);
-        assert_eq!(ed.selection, Selection::None);
-        ed.selection = Selection::Wire(0);
-        assert!(ed.history.redo(&mut p));
-        after_history_step(&mut ed);
-        assert_eq!(ed.selection, Selection::None);
-    }
-}
+mod tests;

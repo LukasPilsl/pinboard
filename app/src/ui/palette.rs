@@ -2,9 +2,10 @@
 //! selected part and the project file dialog. Placement rules live in `placement.rs`.
 use super::UiCtx;
 use crate::placement::Geom;
-use crate::project::{History, Project, Rotation};
+use crate::project::{History, Project, Rotation, WIRE_COLORS};
 use crate::state::AppState;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
+use pinboard_core::circuit::breadboard::BreadboardPreset;
 use pinboard_core::circuit::component::{Behavior, Component, LedColor};
 use pinboard_core::circuit::component_loader::ComponentLibrary;
 use pinboard_core::circuit::netlist::Node;
@@ -14,6 +15,10 @@ use std::path::Path;
 /// Payload of a palette drag: the component name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaletteDrag(pub String);
+
+/// Payload of a palette drag of a breadboard preset.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BreadboardDrag(pub BreadboardPreset);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tool {
@@ -28,6 +33,8 @@ pub enum Selection {
     None,
     Part(String),
     Wire(usize),
+    /// Breadboard id (`Node::Hole::breadboard`).
+    Breadboard(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +53,15 @@ pub struct Moving {
     pub recorded: bool,
 }
 
+/// A placed breadboard being dragged with the pointer.
+#[derive(Debug, Clone)]
+pub struct MovingBb {
+    pub id: usize,
+    /// Pointer minus the breadboard origin, in mm, at the press.
+    pub grab_mm: (f64, f64),
+    pub recorded: bool,
+}
+
 /// Editing state (not saved).
 #[derive(Debug, Clone, Default)]
 pub struct Editor {
@@ -56,6 +72,11 @@ pub struct Editor {
     /// Component armed by a palette click, placed by the next canvas click.
     pub armed: Option<String>,
     pub armed_rotation: Rotation,
+    /// Breadboard preset armed by a palette click, placed by the next canvas click.
+    pub armed_breadboard: Option<BreadboardPreset>,
+    /// Clockwise quarter turns of the breadboard being placed.
+    pub armed_bb_rotation: u8,
+    pub moving_bb: Option<MovingBb>,
     pub search: String,
     pub history: History,
     pub wire_start: Option<Node>,
@@ -252,6 +273,61 @@ fn entry(ui: &mut egui::Ui, def: &Component, armed: bool) -> egui::Response {
     resp.on_hover_text(&def.component.description)
 }
 
+/// Palette row of a breadboard preset: a small drawing, the name and the number of tie points.
+fn breadboard_entry(ui: &mut egui::Ui, preset: &BreadboardPreset, armed: bool) -> egui::Response {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 36.0), Sense::click_and_drag());
+    let v = ui.visuals();
+    if armed {
+        ui.painter().rect_filled(rect, 3.0, v.selection.bg_fill);
+    } else if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, 3.0, v.widgets.hovered.weak_bg_fill);
+    }
+    let bb = preset.build();
+    let icon = Rect::from_min_size(rect.min + Vec2::new(4.0, 6.0), Vec2::new(60.0, 24.0));
+    let p = ui.painter();
+    p.rect_filled(icon, 2.0, Color32::from_rgb(232, 230, 222));
+    p.rect_stroke(icon, 2.0, Stroke::new(1.0, Color32::from_gray(140)));
+    let dots = 12;
+    for i in 0..dots {
+        let x = icon.left() + 4.0 + (icon.width() - 8.0) * i as f32 / (dots - 1) as f32;
+        for y in [0.3, 0.42, 0.58, 0.7] {
+            p.circle_filled(
+                Pos2::new(x, icon.top() + icon.height() * y),
+                1.0,
+                Color32::from_gray(70),
+            );
+        }
+    }
+    if bb.rail_len > 0 {
+        for (y, c) in [
+            (0.1, Color32::from_rgb(214, 48, 48)),
+            (0.9, Color32::from_rgb(48, 90, 214)),
+        ] {
+            let y = icon.top() + icon.height() * y;
+            p.line_segment(
+                [
+                    Pos2::new(icon.left() + 3.0, y),
+                    Pos2::new(icon.right() - 3.0, y),
+                ],
+                Stroke::new(1.0, c),
+            );
+        }
+    }
+    p.text(
+        Pos2::new(icon.right() + 8.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        preset.display_name(),
+        FontId::proportional(14.0),
+        v.text_color(),
+    );
+    resp.on_hover_text(format!(
+        "{} tie points. Drag onto the canvas, or click and then click the canvas; R rotates.",
+        bb.hole_count()
+    ))
+}
+
 pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
     let st = &mut *cx.state;
     st.editor.ensure_library(cx.data_dir);
@@ -263,6 +339,17 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
             ui.label(format!("Click the board to place {name}"));
             if ui.small_button("Cancel").clicked() {
                 st.editor.armed = None;
+            }
+        });
+    }
+    if let Some(preset) = st.editor.armed_breadboard.clone() {
+        ui.horizontal(|ui| {
+            ui.label(format!(
+                "Click the canvas to place {} (R rotates)",
+                preset.display_name()
+            ));
+            if ui.small_button("Cancel").clicked() {
+                st.editor.armed_breadboard = None;
             }
         });
     }
@@ -285,9 +372,32 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
             }
         }
     }
+    let show_bb = q.is_empty() || q.contains("breadboard") || "breadboard".contains(&q);
     egui::ScrollArea::vertical()
         .max_height((ui.available_height() - 190.0).max(80.0))
         .show(ui, |ui| {
+            if show_bb {
+                egui::CollapsingHeader::new("Breadboards")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        for preset in BreadboardPreset::all() {
+                            let armed = st.editor.armed_breadboard.as_ref() == Some(&preset);
+                            let r = breadboard_entry(ui, &preset, armed);
+                            if r.drag_started() {
+                                egui::DragAndDrop::set_payload(
+                                    &ctx,
+                                    BreadboardDrag(preset.clone()),
+                                );
+                            }
+                            if r.clicked() {
+                                st.editor.armed_breadboard = (!armed).then(|| preset.clone());
+                                st.editor.armed = None;
+                                st.editor.tool = Tool::Select;
+                                st.editor.armed_bb_rotation = 0;
+                            }
+                        }
+                    });
+            }
             for (cat, defs) in &cats {
                 egui::CollapsingHeader::new(cat)
                     .default_open(true)
@@ -303,6 +413,7 @@ pub fn show(ui: &mut egui::Ui, cx: &mut UiCtx) {
                             }
                             if r.clicked() {
                                 st.editor.armed = (!armed).then(|| def.name().to_string());
+                                st.editor.armed_breadboard = None;
                                 st.editor.tool = Tool::Select;
                                 st.editor.armed_rotation = Rotation::R0;
                             }
@@ -327,9 +438,42 @@ fn properties(ui: &mut egui::Ui, cx: &mut UiCtx) {
         }
         Selection::Wire(i) => {
             ui.label(format!("Wire {}", i + 1));
+            let cur = project.wire_color(i);
+            ui.horizontal_wrapped(|ui| {
+                for (n, (name, (r, g, b))) in WIRE_COLORS.iter().enumerate() {
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+                    ui.painter()
+                        .rect_filled(rect, 3.0, Color32::from_rgb(*r, *g, *b));
+                    if n == cur {
+                        let s = Stroke::new(2.0, ui.visuals().text_color());
+                        ui.painter().rect_stroke(rect.expand(1.0), 3.0, s);
+                    }
+                    if resp.on_hover_text(*name).clicked() && n != cur {
+                        ed.history.record(project);
+                        project.set_wire_color(i, n);
+                    }
+                }
+            });
             if ui.button("Delete wire").clicked() {
                 ed.history.record(project);
                 project.remove_wire(i);
+                ed.selection = Selection::None;
+            }
+        }
+        Selection::Breadboard(id) => {
+            let Some(spec) = project.breadboard(id).cloned() else {
+                ed.selection = Selection::None;
+                return;
+            };
+            ui.label(format!("{} (#{})", spec.preset.display_name(), id + 1));
+            ui.weak(format!(
+                "{} tie points, turned {} degrees. Drag to move, R to rotate.",
+                spec.build().hole_count(),
+                u32::from(spec.rotation % 4) * 90
+            ));
+            if ui.button("Delete (with its parts and wires)").clicked() {
+                ed.history.record(project);
+                project.remove_breadboard(spec.id);
                 ed.selection = Selection::None;
             }
         }

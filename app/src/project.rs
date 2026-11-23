@@ -166,12 +166,34 @@ impl std::fmt::Display for WireError {
 }
 impl std::error::Error for WireError {}
 
-/// What undo restores: parts and wires.
+/// Jumper wire colors offered in the properties (red, orange, yellow, green, blue, purple,
+/// white, black).
+pub const WIRE_COLORS: [(&str, (u8, u8, u8)); 8] = [
+    ("Red", (220, 60, 60)),
+    ("Orange", (240, 140, 30)),
+    ("Yellow", (230, 200, 40)),
+    ("Green", (60, 160, 70)),
+    ("Blue", (60, 110, 220)),
+    ("Purple", (150, 80, 200)),
+    ("White", (235, 235, 235)),
+    ("Black", (40, 40, 40)),
+];
+
+/// The color chosen for the wire between `a` and `b` (either order).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireColor {
+    pub a: Node,
+    pub b: Node,
+    pub color: u8,
+}
+
+/// What undo restores: breadboards, parts and wires.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edit {
     breadboards: Vec<PlacedBreadboard>,
     components: Vec<PlacedPart>,
     wires: Vec<Wire>,
+    wire_colors: Vec<WireColor>,
 }
 
 /// Snapshot undo/redo stack for placement and wire edits.
@@ -189,6 +211,7 @@ impl History {
             breadboards: p.breadboards.clone(),
             components: p.components.clone(),
             wires: p.wires.clone(),
+            wire_colors: p.wire_colors.clone(),
         }
     }
 
@@ -206,7 +229,8 @@ impl History {
             return false;
         };
         self.redo.push(Self::snap(p));
-        (p.breadboards, p.components, p.wires) = (e.breadboards, e.components, e.wires);
+        (p.breadboards, p.components, p.wires, p.wire_colors) =
+            (e.breadboards, e.components, e.wires, e.wire_colors);
         p.touch();
         true
     }
@@ -216,7 +240,8 @@ impl History {
             return false;
         };
         self.undo.push(Self::snap(p));
-        (p.breadboards, p.components, p.wires) = (e.breadboards, e.components, e.wires);
+        (p.breadboards, p.components, p.wires, p.wire_colors) =
+            (e.breadboards, e.components, e.wires, e.wire_colors);
         p.touch();
         true
     }
@@ -259,6 +284,9 @@ pub struct Project {
     pub board_origin: GridPos,
     pub components: Vec<PlacedPart>,
     pub wires: Vec<Wire>,
+    /// Chosen jumper colors (index into `WIRE_COLORS`), keyed by wire endpoints.
+    #[serde(default)]
+    pub wire_colors: Vec<WireColor>,
     pub hex_path: String,
     #[serde(skip)]
     rev: Rev,
@@ -275,6 +303,7 @@ struct ProjectFile {
     breadboard_origin: Option<GridPos>,
     components: Vec<PlacedPart>,
     wires: Vec<Wire>,
+    wire_colors: Vec<WireColor>,
     hex_path: String,
 }
 
@@ -289,6 +318,7 @@ impl Default for ProjectFile {
             breadboard_origin: None,
             components: Vec::new(),
             wires: Vec::new(),
+            wire_colors: Vec::new(),
             hex_path: String::new(),
         }
     }
@@ -306,6 +336,7 @@ impl From<ProjectFile> for Project {
             board_origin: f.board_origin,
             components: f.components,
             wires: f.wires,
+            wire_colors: f.wire_colors,
             hex_path: f.hex_path,
             rev: Rev::default(),
         }
@@ -322,6 +353,7 @@ impl Default for Project {
             board_origin: GridPos::new(0, 0),
             components: Vec::new(),
             wires: Vec::new(),
+            wire_colors: Vec::new(),
             hex_path: String::new(),
             rev: Rev::default(),
         }
@@ -450,7 +482,7 @@ impl Project {
                 continue;
             };
             if let Some(def) = lib.get(&p.component) {
-                let c = placement::check(&bb, def, p.origin.1, p.rotation, &none, None);
+                let c = placement::check(p.origin.0, &bb, def, p.origin.1, p.rotation, &none, None);
                 out.extend(c.warnings.iter().map(|w| format!("{}: {w}", p.id)));
             }
         }
@@ -573,9 +605,49 @@ impl Project {
     pub fn remove_wire(&mut self, index: usize) -> Option<Wire> {
         let w = (index < self.wires.len()).then(|| self.wires.remove(index));
         if w.is_some() {
+            self.prune_wire_colors();
             self.touch();
         }
         w
+    }
+
+    /// Index into `WIRE_COLORS` for wire `index`: the chosen one, else a default by position.
+    pub fn wire_color(&self, index: usize) -> usize {
+        let Some(w) = self.wires.get(index) else {
+            return 0;
+        };
+        self.wire_colors
+            .iter()
+            .find(|c| (c.a == w.a && c.b == w.b) || (c.a == w.b && c.b == w.a))
+            .map_or(index % WIRE_COLORS.len(), |c| {
+                (c.color as usize).min(WIRE_COLORS.len() - 1)
+            })
+    }
+
+    /// Choose the color of wire `index` (bumps the revision).
+    pub fn set_wire_color(&mut self, index: usize, color: usize) {
+        let Some(w) = self.wires.get(index).cloned() else {
+            return;
+        };
+        let color = color.min(WIRE_COLORS.len() - 1) as u8;
+        self.wire_colors
+            .retain(|c| !((c.a == w.a && c.b == w.b) || (c.a == w.b && c.b == w.a)));
+        self.wire_colors.push(WireColor {
+            a: w.a,
+            b: w.b,
+            color,
+        });
+        self.touch();
+    }
+
+    /// Drop color entries whose wire no longer exists.
+    fn prune_wire_colors(&mut self) {
+        let wires = &self.wires;
+        self.wire_colors.retain(|c| {
+            wires
+                .iter()
+                .any(|w| (c.a == w.a && c.b == w.b) || (c.a == w.b && c.b == w.a))
+        });
     }
 
     /// Writes `<name>.tmp` next to `path`, then renames it over `path`, so a failed or
@@ -714,8 +786,63 @@ impl Project {
                 .iter()
                 .any(|n| matches!(n, Node::Hole { breadboard, .. } if on(*breadboard)))
         });
+        self.prune_wire_colors();
         self.touch();
         true
+    }
+
+    /// Whether `spec` fits the workspace: no overlap with the board or any other breadboard
+    /// (touching is fine). `ignore` is the breadboard being moved.
+    pub fn check_breadboard(
+        &self,
+        board: &Board,
+        spec: &PlacedBreadboard,
+        ignore: Option<BreadboardId>,
+    ) -> Result<(), GridError> {
+        let mut ws = Workspace::new();
+        ws.place_board(self.board_origin, board)?;
+        ws.breadboards = self.breadboards.clone();
+        ws.check_spec(spec, ignore)
+    }
+
+    /// Move and/or rotate breadboard `id` (bumps the revision); refuses overlap.
+    pub fn set_breadboard_pose(
+        &mut self,
+        board: &Board,
+        id: BreadboardId,
+        origin: GridPos,
+        rotation: u8,
+    ) -> Result<(), GridError> {
+        let Some(cur) = self.breadboards.iter().find(|b| b.id == id).cloned() else {
+            return Ok(());
+        };
+        let next = cur.clone().at(origin, rotation);
+        if next == cur {
+            return Ok(());
+        }
+        self.check_breadboard(board, &next, Some(id))?;
+        if let Some(b) = self.breadboards.iter_mut().find(|b| b.id == id) {
+            *b = next;
+        }
+        self.touch();
+        Ok(())
+    }
+
+    /// Position of hole `hole` of breadboard `id` in mm.
+    pub fn hole_pos_mm(&self, id: usize, hole: Hole) -> Option<(f64, f64)> {
+        self.breadboard(id)?.hole_mm(hole)
+    }
+
+    /// Breadboard whose (rotated) outline contains `mm`; the topmost (last) wins.
+    pub fn breadboard_at_mm(&self, mm: (f64, f64)) -> Option<BreadboardId> {
+        if !mm.0.is_finite() || !mm.1.is_finite() {
+            return None;
+        }
+        self.breadboards
+            .iter()
+            .rev()
+            .find(|b| crate::view::bb_body_contains(b, mm))
+            .map(|b| b.id)
     }
 
     /// Hole nearest to `mm` within `radius_mm`, over all breadboards. Breadboards whose

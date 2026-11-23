@@ -111,21 +111,40 @@ if it must be saved; it derives serde with `#[serde(default)]`).
   `save` / `load` write project JSON (all fields `#[serde(default)]`, old files load).
 - `view.rs` (no egui): `View {origin, scale}` px/mm; `to_screen/to_mm`, `zoom_at` (cursor point fixed,
   limits 0.3..300, NaN/inf ignored), `pan`, `fit`. Header pins follow docs/board-format.md (Eagle Y flipped,
-  XIO rule); `nearest_header_pin`, `nearest_hole` (inverse of `Breadboard::hole_cell`), `hole_label`,
-  `node_mm` (wire endpoints). Screen points are `(f32, f32)` relative to the canvas top-left.
-- `ui/canvas.rs`: draws board silhouette, headers (labels at >= 26 px pitch), breadboard (holes in one
-  mesh, culled; bars below 4 px pitch; row numbers and letters at >= 14 px), wires, hover ring + tooltip.
-  Input: scroll zoom, right/middle drag or space+drag pan, Fit button. `CanvasState` (not saved) holds the
-  view, the loaded `Board` and `hover_hole`/`hover_pin`. `pin_screen_pos` is for the wire tool.
+  XIO rule); `board_pins` also lists the pinless ICSP header as `ICSP.0..5` (core's names). Wire endpoints:
+  `resolve_wire_endpoint(view, board, project, screen_px)` returns a header pin first (radius
+  `pin_hit_radius_px`: 0.6 pitch, 9..20 px), else the nearest hole of ANY breadboard
+  (`hole_hit_radius_px`: 8..16 px, holes ignored below 3 px pitch). `pin_description` builds the tooltip text
+  (`D13 / PB5 / SCK / LED_BUILTIN`). `node_mm` / `wire_ends_mm` place endpoints; pins that share a name (the
+  three GND) are one electrical node, drawn to the physical pin nearest the other end. `bb_to_mm` / `mm_to_bb` /
+  `bb_body_contains` map a breadboard's own cell frame to the workspace for any origin and quarter turn.
+- `ui/canvas.rs` plus `ui/canvas/`: `canvas.rs` is the frame loop (input, pick order part > wire > breadboard,
+  keys, tooltips, `CanvasState` with `hover: Option<Endpoint>`); `board.rs` draws the artwork, header pin
+  markers, level dots and names (no art: names from 12 px pitch; with art its silkscreen labels show);
+  `breadboards.rs` draws every breadboard (rotation, culling per breadboard, bars below 4 px pitch) and holds the
+  placement ghost, move, rotate and delete; `parts.rs` draws parts turned with their breadboard, ghost with
+  reason, move across breadboards; `wires.rs` wire tool, drawing, hit test, net label; `tests.rs` headless tests.
+- Breadboards are components: palette category "Breadboards" (`BreadboardPreset::all()`), drag onto the canvas or
+  click-to-arm then click (ghost centred on the pointer, snapped to the 2.54 grid, red + reason on overlap with the
+  board or another breadboard, touching allowed; R turns it before placing). Select tool: pressing a breadboard
+  body selects it (parts and wires take priority), dragging moves it (every cell re-validated, the last valid
+  pose is kept), R rotates a quarter turn (refused on overlap), Delete removes it with its parts and wires
+  (`Project::remove_breadboard`; one undo step restores all), Esc cancels a drag. With the wire tool armed, a
+  hole starts a wire instead. Everything records into `History` (which snapshots breadboards, parts, wires and
+  wire colours) and bumps `Project::revision`. `Project` gained `check_breadboard`, `set_breadboard_pose`,
+  `breadboard_at_mm`, `hole_pos_mm`, `wire_colors` (chosen `WIRE_COLORS` index per wire, keyed by endpoints,
+  pruned with the wire).
 - `placement.rs` (no egui, unit-tested): pin offsets from the footprint (mm relative to pin 0, rounded to the 2.54 grid,
-  rotated clockwise), `leg_holes`, `check` (off-board and occupied are errors, two legs in one strip a warning),
-  `occupancy`, `Geom` hit box, `dist_to_segment`. The pushbutton pins are 3 cells apart (7.62 mm) so it straddles the gap.
+  rotated clockwise), `leg_holes`, `check(bb_id, ...)` (off-board and occupied are errors, two legs in one strip a
+  warning), `occupancy` keyed `(breadboard id, hole)`, `Geom` hit box, `dist_to_segment`. A part's legs always sit on
+  the one breadboard of its anchor hole. The pushbutton pins are 3 cells apart (7.62 mm) so it straddles the gap.
 - Editing (`ui/palette.rs` `Editor`, not saved): palette entries drag (egui `DragAndDrop` payload) or click-to-arm then
-  click; ghost is green/red. Select tool: click, drag to move (re-validated), R rotate, Delete/Backspace remove,
-  Ctrl/Cmd+Z, +Shift+Z or +Y undo/redo. Wire tool (W or button): click hole/header pin, click second; Esc cancels;
-  wires are selectable and deletable. Properties: resistor E12 + ohm field, LED color. While running, holding the mouse
-  on a pushbutton sets `Editor::pressed` (forwarded by `Controller::sync_buttons`).
-  File menu: Save/Open project take a typed path (no native dialog dependency).
+  click; ghost is green/red with a reason tooltip. Select tool: click, drag to move (re-validated), R rotate,
+  Delete/Backspace remove, Ctrl/Cmd+Z, +Shift+Z or +Y undo/redo. Wire tool (W or button): click hole/header pin, click
+  second; hover shows a ring and a tooltip (pin name/function, net name once connected); Esc cancels; wires are
+  selectable and deletable, and take one of 8 jumper colours chosen in the properties. Properties: resistor E12 + ohm
+  field, LED color, breadboard info. While running, holding the mouse on a pushbutton sets `Editor::pressed`
+  (forwarded by `Controller::sync_buttons`). File menu: Save/Open project take a typed path.
 - Not verified visually: no one has run the window yet.
 
 ## Tests

@@ -3,14 +3,14 @@
 //! relative to pin 0) and are snapped to the 2.54 mm grid.
 use crate::project::{PlacedPart, Rotation};
 use crate::view::hole_at_cell;
-use pinboard_core::circuit::breadboard::{Breadboard, Hole};
+use pinboard_core::circuit::breadboard::{Breadboard, BreadboardSpec, Hole};
 use pinboard_core::circuit::component::Component;
 use pinboard_core::circuit::component_loader::ComponentLibrary;
 use pinboard_core::circuit::grid::PITCH_MM;
 use std::collections::HashMap;
 
-/// Hole to the id of the part whose leg sits in it (one leg per hole).
-pub type Occupancy = HashMap<Hole, String>;
+/// (breadboard id, hole) to the id of the part whose leg sits in it (one leg per hole).
+pub type Occupancy = HashMap<(usize, Hole), String>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaceError {
@@ -135,8 +135,10 @@ impl Check {
     }
 }
 
-/// Validate a placement. `ignore` is the id of a part being moved (its own holes are free).
+/// Validate a placement on breadboard `bb_id` (model `bb`). `ignore` is the id of a part being
+/// moved (its own holes are free). Holes of other breadboards never collide.
 pub fn check(
+    bb_id: usize,
     bb: &Breadboard,
     def: &Component,
     anchor: Hole,
@@ -162,7 +164,7 @@ pub fn check(
             });
             break;
         }
-        if let Some(by) = occ.get(h).filter(|b| Some(b.as_str()) != ignore) {
+        if let Some(by) = occ.get(&(bb_id, *h)).filter(|b| Some(b.as_str()) != ignore) {
             c.error = Some(PlaceError::Occupied {
                 pin: i,
                 by: by.clone(),
@@ -182,14 +184,21 @@ pub fn check(
     c
 }
 
-/// Holes used by `parts` (parts that fail to resolve are skipped).
-pub fn occupancy(bb: &Breadboard, parts: &[PlacedPart], lib: &ComponentLibrary) -> Occupancy {
+/// Holes used by `parts`, per breadboard (parts that fail to resolve are skipped).
+pub fn occupancy(
+    boards: &[BreadboardSpec],
+    parts: &[PlacedPart],
+    lib: &ComponentLibrary,
+) -> Occupancy {
     let mut occ = Occupancy::new();
     for p in parts {
+        let Some(spec) = boards.iter().find(|b| b.id.index() == p.origin.0) else {
+            continue;
+        };
         if let Some(def) = lib.get(&p.component) {
-            if let Ok(h) = leg_holes(bb, def, p.origin.1, p.rotation) {
+            if let Ok(h) = leg_holes(&spec.build(), def, p.origin.1, p.rotation) {
                 for hole in h {
-                    occ.insert(hole, p.id.clone());
+                    occ.insert((p.origin.0, hole), p.id.clone());
                 }
             }
         }
@@ -213,6 +222,7 @@ pub fn dist_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
 mod tests {
     use super::*;
     use crate::project::Rotation::*;
+    use pinboard_core::circuit::breadboard::BreadboardPreset;
 
     fn lib() -> ComponentLibrary {
         ComponentLibrary::scan(format!("{}/../components", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -297,7 +307,7 @@ mod tests {
             let def = l.get(name).unwrap();
             for anchor in bb.holes() {
                 for rot in [R0, R90, R180, R270] {
-                    let c = check(&bb, def, anchor, rot, &Occupancy::new(), None);
+                    let c = check(0, &bb, def, anchor, rot, &Occupancy::new(), None);
                     assert_eq!(c.ok(), !c.holes.is_empty());
                 }
             }
@@ -310,9 +320,13 @@ mod tests {
         let bb = Breadboard::full();
         let led = l.get("led").unwrap();
         let part = PlacedPart::new("led1", "led", h('b', 3), R0);
-        let occ = occupancy(&bb, &[part], &l);
+        let occ = occupancy(
+            &[BreadboardSpec::new(0, BreadboardPreset::Full)],
+            &[part],
+            &l,
+        );
         assert_eq!(occ.len(), 2);
-        let c = check(&bb, led, h('b', 4), R0, &occ, None);
+        let c = check(0, &bb, led, h('b', 4), R0, &occ, None);
         assert_eq!(
             c.error,
             Some(PlaceError::Occupied {
@@ -320,8 +334,31 @@ mod tests {
                 by: "led1".into()
             })
         );
-        assert!(check(&bb, led, h('b', 4), R0, &occ, Some("led1")).ok());
-        assert!(check(&bb, led, h('b', 5), R0, &occ, None).ok());
+        assert!(check(0, &bb, led, h('b', 4), R0, &occ, Some("led1")).ok());
+        assert!(check(0, &bb, led, h('b', 5), R0, &occ, None).ok());
+    }
+
+    #[test]
+    fn occupancy_is_keyed_per_breadboard() {
+        let l = lib();
+        let led = l.get("led").unwrap();
+        let boards = [
+            BreadboardSpec::new(0, BreadboardPreset::Full),
+            BreadboardSpec::new(1, BreadboardPreset::Half),
+        ];
+        let on0 = PlacedPart::new("a", "led", h('b', 3), R0);
+        let mut on1 = PlacedPart::new("b", "led", h('b', 3), R0);
+        on1.origin.0 = 1;
+        let occ = occupancy(&boards, &[on0, on1.clone()], &l);
+        assert_eq!(occ.len(), 4, "same hole names on two boards do not collide");
+        assert_eq!(occ.get(&(0, h('b', 3))).map(String::as_str), Some("a"));
+        assert_eq!(occ.get(&(1, h('b', 3))).map(String::as_str), Some("b"));
+        let bb0 = Breadboard::full();
+        assert!(!check(0, &bb0, led, h('b', 3), R0, &occ, None).ok());
+        assert!(check(0, &bb0, led, h('b', 3), R0, &occ, Some("a")).ok());
+        // A part on a missing breadboard is skipped, not a panic.
+        on1.origin.0 = 9;
+        assert_eq!(occupancy(&boards, &[on1], &l).len(), 0);
     }
 
     #[test]
@@ -330,6 +367,7 @@ mod tests {
         let bb = Breadboard::full();
         // LED rotated 90: b3 and c3 are the same 5-hole strip.
         let c = check(
+            0,
             &bb,
             l.get("led").unwrap(),
             h('b', 3),
@@ -340,6 +378,7 @@ mod tests {
         assert!(c.ok());
         assert_eq!(c.warnings.len(), 1);
         let c = check(
+            0,
             &bb,
             l.get("led").unwrap(),
             h('b', 3),
