@@ -198,8 +198,8 @@ fn rcall_ret_on_both_mcus() {
 
 #[test]
 fn unimplemented_and_illegal() {
-    let mut c = cpu(&[0x1C01]); // ADC r0, r1
-    assert_eq!(c.step(), Err(CpuError::Unimplemented("ADC".into())));
+    let mut c = cpu(&[0x940B]); // DES (AES-only, intentionally unimplemented)
+    assert_eq!(c.step(), Err(CpuError::Unimplemented("DES".into())));
     assert_eq!(c.pc, 0, "pc restored on error");
     let mut c = cpu(&[0x0001]);
     assert!(matches!(
