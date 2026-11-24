@@ -787,6 +787,7 @@ mod tests {
                 false,
             ),
             ("mega2560", "atmega2560", "wiring", "@big", true),
+            ("mega2560", "atmega2560", "wiring", "@big", false),
         ] {
             let d = tempfile::tempdir().unwrap();
             let c = cfg(d.path());
@@ -807,7 +808,7 @@ mod tests {
             if let Some(conf) = std::env::var_os("PINBOARD_AVRDUDE_CONF") {
                 cmd.arg("-C").arg(conf);
             }
-            cmd.args(["-p", part, "-c", prog, "-b", "115200", "-D"])
+            cmd.args(["-v", "-p", part, "-c", prog, "-b", "115200", "-D"])
                 .arg("-P")
                 .arg(&host.path);
             if !verify {

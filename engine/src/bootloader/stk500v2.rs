@@ -77,7 +77,21 @@ impl Responder {
                 v
             }
             0x02 | 0x10 => ok(cmd),
-            0x03 => vec![cmd, STATUS_OK, 0x00],
+            // GET_PARAMETER: HW version, SW major/minor like the Wiring bootloader.
+            0x03 => vec![
+                cmd,
+                STATUS_OK,
+                match body.get(1) {
+                    Some(0x90) => 0x0F,
+                    Some(0x91) => 0x02,
+                    Some(0x92) => 0x0A,
+                    _ => 0x00,
+                },
+            ],
+            // READ_FUSE/LOCK/SIGNATURE/OSCCAL_ISP: cmd pollIndex c1 c2 c3 c4 -> cmd OK value OK
+            0x18 | 0x1A | 0x1B | 0x1C if body.len() >= 6 => {
+                vec![cmd, STATUS_OK, self.geo.isp_read(&body[2..6]), STATUS_OK]
+            }
             0x12 => {
                 self.flash.erase();
                 ok(cmd)
@@ -114,15 +128,7 @@ impl Responder {
                     *slot = tx.get(i - 1).copied().unwrap_or(0);
                 }
                 if num_rx >= 4 {
-                    // Read signature byte is `30 00 idx 00`; everything else answers 0.
-                    rx[3] = if tx.first() == Some(&0x30) {
-                        tx.get(2)
-                            .and_then(|&i| self.geo.signature.get(i as usize))
-                            .copied()
-                            .unwrap_or(0)
-                    } else {
-                        0
-                    };
+                    rx[3] = self.geo.isp_read(tx);
                 }
                 let mut v = vec![cmd, STATUS_OK];
                 v.extend(rx);

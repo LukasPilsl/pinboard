@@ -33,16 +33,35 @@ impl Protocol {
 pub struct Geometry {
     pub flash_bytes: usize,
     pub signature: [u8; 3],
+    /// Factory/Arduino fuses: low, high, extended, lock.
+    pub fuses: [u8; 4],
+}
+
+impl Geometry {
+    /// Answer a 4-byte AVR ISP read command (signature, fuses, lock, calibration).
+    pub fn isp_read(&self, cmd: &[u8]) -> u8 {
+        let b = |i: usize| cmd.get(i).copied().unwrap_or(0);
+        match (b(0), b(1)) {
+            (0x30, _) => self.signature.get(b(2) as usize).copied().unwrap_or(0),
+            (0x50, 0x00) => self.fuses[0],
+            (0x58, 0x08) => self.fuses[1],
+            (0x50, 0x08) => self.fuses[2],
+            (0x58, 0x00) => self.fuses[3],
+            _ => 0,
+        }
+    }
 }
 
 impl Geometry {
     pub const UNO: Geometry = Geometry {
         flash_bytes: 0x8000,
         signature: [0x1E, 0x95, 0x0F],
+        fuses: [0xFF, 0xDE, 0xFD, 0xCF],
     };
     pub const MEGA: Geometry = Geometry {
         flash_bytes: 0x4_0000,
         signature: [0x1E, 0x98, 0x01],
+        fuses: [0xFF, 0xD8, 0xFD, 0xCF],
     };
 }
 
