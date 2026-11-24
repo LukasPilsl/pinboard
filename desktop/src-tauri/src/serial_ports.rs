@@ -1,0 +1,766 @@
+//! Virtual serial port for the Arduino IDE (Roadmap Phases 5 and 6).
+//!
+//! macOS/Linux: a pty pair; the master stays in a backend thread, the slave path is published
+//! through a port file that the user-level `pinboard-discovery` platform (installed into the
+//! sketchbook `hardware/` folder by an explicit Install step) lists with Arduino USB IDs.
+//! Bytes from the port go through the bootloader [`Router`]: normal traffic to USART0,
+//! STK500 sync switches to the bootloader responder which programs the emulated flash.
+//! Windows: stub, needs com0com (see docs/serial-ports.md).
+use crate::state::Backend;
+use pinboard_discovery::state::{self as pstate, Board as DBoard};
+use pinboard_engine::bootloader::{Protocol, Router};
+use pinboard_engine::emulator::Command;
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Mutex;
+use tauri::State;
+
+/// Where everything is read and written. Tests point all of it at temp dirs.
+#[derive(Debug, Clone)]
+pub struct SerialConfig {
+    /// Arduino sketchbook (contains `hardware/`). `PINBOARD_SKETCHBOOK` overrides.
+    pub sketchbook: Option<PathBuf>,
+    /// Port state dir read by the discovery tool.
+    pub ports_dir: Option<PathBuf>,
+    /// The compiled `pinboard-discovery` executable to install.
+    pub discovery_bin: Option<PathBuf>,
+}
+
+impl SerialConfig {
+    pub fn from_env() -> Self {
+        let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        let home = env("HOME").or_else(|| env("USERPROFILE"));
+        let sketchbook = env("PINBOARD_SKETCHBOOK").map(PathBuf::from).or_else(|| {
+            home.as_ref()
+                .map(|h| PathBuf::from(h).join("Documents/Arduino"))
+        });
+        let ports_dir = pstate::default_dir(
+            env("PINBOARD_PORTS_DIR").as_deref(),
+            env("XDG_CONFIG_HOME").as_deref(),
+            env("APPDATA").as_deref(),
+            home.as_deref(),
+        );
+        let discovery_bin = env("PINBOARD_DISCOVERY_BIN")
+            .map(PathBuf::from)
+            .or_else(|| {
+                let exe = std::env::current_exe().ok()?;
+                let p = exe.parent()?.join("pinboard-discovery");
+                p.is_file().then_some(p)
+            });
+        SerialConfig {
+            sketchbook,
+            ports_dir,
+            discovery_bin,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SerialStatus {
+    /// `unsupported` (Windows: needs com0com), `blocked` (Program mode owns the board),
+    /// `exposed` (port live), `installed`, `not_installed`.
+    pub state: String,
+    pub installed: bool,
+    pub port: Option<String>,
+    pub sketchbook: Option<String>,
+    pub board: Option<String>,
+    pub message: String,
+}
+
+/// Live port: the thread owns the pty master.
+pub struct PortHost {
+    pub path: String,
+    id: String,
+    ports_dir: Option<PathBuf>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for PortHost {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        if let Some(d) = &self.ports_dir {
+            let _ = pstate::remove_port(d, &self.id);
+        }
+    }
+}
+
+pub(crate) struct SerialState {
+    pub cfg: SerialConfig,
+    pub host: Option<PortHost>,
+    pub blocked: bool,
+}
+
+impl SerialState {
+    pub fn new() -> Self {
+        SerialState {
+            cfg: SerialConfig::from_env(),
+            host: None,
+            blocked: false,
+        }
+    }
+}
+
+#[cfg(unix)]
+mod pty {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    pub struct Pty {
+        pub master: OwnedFd,
+        /// Kept open so the master never sees a hangup while no client is connected.
+        pub _keeper: OwnedFd,
+        pub path: String,
+    }
+
+    pub fn open() -> std::io::Result<Pty> {
+        use std::ffi::CStr;
+        // SAFETY: plain libc pty calls; fds are wrapped in OwnedFd right away.
+        unsafe {
+            let m = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY);
+            if m < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let master = OwnedFd::from_raw_fd(m);
+            if libc::grantpt(m) != 0 || libc::unlockpt(m) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let p = libc::ptsname(m);
+            if p.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            let path = CStr::from_ptr(p).to_string_lossy().into_owned();
+            let s = libc::open(p, libc::O_RDWR | libc::O_NOCTTY);
+            if s < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let keeper = OwnedFd::from_raw_fd(s);
+            let mut t: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(s, &mut t) == 0 {
+                libc::cfmakeraw(&mut t);
+                libc::cfsetspeed(&mut t, libc::B115200);
+                libc::tcsetattr(s, libc::TCSANOW, &t);
+                libc::tcsetattr(m, libc::TCSANOW, &t);
+            }
+            // Spawned children (arduino-cli) must not inherit either end.
+            libc::fcntl(m, libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(s, libc::F_SETFD, libc::FD_CLOEXEC);
+            let fl = libc::fcntl(m, libc::F_GETFL);
+            libc::fcntl(m, libc::F_SETFL, fl | libc::O_NONBLOCK);
+            Ok(Pty {
+                master,
+                _keeper: keeper,
+                path,
+            })
+        }
+    }
+
+    /// Wait up to `ms` for data; then read what is there.
+    pub fn read(fd: &OwnedFd, ms: i32) -> Vec<u8> {
+        let mut p = libc::pollfd {
+            fd: fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: valid pollfd and buffer.
+        unsafe {
+            if libc::poll(&mut p, 1, ms) <= 0 {
+                return Vec::new();
+            }
+            let mut buf = [0u8; 4096];
+            let n = libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len());
+            if n > 0 {
+                buf[..n as usize].to_vec()
+            } else {
+                // Hangup or EOF: do not let the caller spin.
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                Vec::new()
+            }
+        }
+    }
+
+    pub fn write(fd: &OwnedFd, mut data: &[u8]) {
+        let mut spins = 0;
+        while !data.is_empty() && spins < 200 {
+            // SAFETY: valid buffer.
+            let n = unsafe { libc::write(fd.as_raw_fd(), data.as_ptr().cast(), data.len()) };
+            if n > 0 {
+                data = &data[n as usize..];
+            } else {
+                spins += 1;
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        }
+    }
+}
+
+/// Idle time after which a partially matched sync prefix is released to the sketch. Longer
+/// than the gap between avrdude's drained sync probes (see docs/serial-ports.md).
+#[cfg(unix)]
+const SYNC_IDLE: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// Send to USART0 in chunks.
+fn to_usart(tx: &Sender<Command>, bytes: Vec<u8>) {
+    for c in bytes.chunks(256) {
+        let _ = tx.send(Command::SerialRx {
+            index: 0,
+            bytes: c.to_vec(),
+        });
+    }
+}
+
+/// Opens a pty, publishes the port file and starts the I/O thread.
+#[cfg(unix)]
+pub fn start_host(
+    cfg: &SerialConfig,
+    board: &str,
+    board_toml: PathBuf,
+    emu: Sender<Command>,
+    from_sketch: Receiver<Vec<u8>>,
+    is_running: Box<dyn Fn() -> bool + Send>,
+) -> Result<PortHost, String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+    let (proto, geo) =
+        Protocol::for_board(board).ok_or_else(|| format!("unknown board {board}"))?;
+    let dboard = DBoard::parse(board).ok_or_else(|| format!("unknown board {board}"))?;
+    let pty = pty::open().map_err(|e| format!("open pty: {e}"))?;
+    let id = format!("pinboard-{}", std::process::id());
+    if let Some(d) = &cfg.ports_dir {
+        pstate::write_port(d, &id, &pty.path, dboard, std::process::id())
+            .map_err(|e| format!("write port file: {e}"))?;
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop2 = stop.clone();
+    let path = pty.path.clone();
+    let thread = std::thread::Builder::new()
+        .name("serial-port".into())
+        .spawn(move || {
+            // Move the whole struct in: closures capture disjoint fields, which would drop
+            // the keeper fd (slave kept open) and lose raw mode / spin on hangup.
+            let pty = pty;
+            let trace = std::env::var_os("PINBOARD_SERIAL_TRACE").is_some();
+            let t0 = Instant::now();
+            let mut was_running = false;
+            let mut router = Router::new(proto, geo);
+            let mut last_boot = Instant::now();
+            let mut last_rx = Instant::now();
+            while !stop2.load(Ordering::SeqCst) {
+                let data = pty::read(&pty.master, 20);
+                if !data.is_empty() {
+                    last_rx = Instant::now();
+                    last_boot = last_rx;
+                    if trace {
+                        eprintln!("rx +{:?} {:02x?}", t0.elapsed(), data);
+                    }
+                    let in_bl = router.in_bootloader();
+                    let o = router.feed(&data);
+                    if o.entered {
+                        if !in_bl {
+                            was_running = is_running();
+                        }
+                        let _ = emu.send(Command::Stop);
+                    }
+                    if !o.to_usart.is_empty() {
+                        to_usart(&emu, o.to_usart);
+                    }
+                    if !o.to_port.is_empty() {
+                        pty::write(&pty.master, &o.to_port);
+                    }
+                    if let Some(fin) = o.finished {
+                        match fin {
+                            Some(image) => {
+                                let _ = emu.send(Command::Program {
+                                    board_toml: board_toml.clone(),
+                                    image,
+                                });
+                            }
+                            None => {
+                                if was_running {
+                                    let _ = emu.send(Command::Run);
+                                }
+                            }
+                        }
+                    }
+                } else if last_rx.elapsed() > SYNC_IDLE {
+                    let held = router.flush_held();
+                    if !held.is_empty() {
+                        to_usart(&emu, held);
+                    }
+                }
+                if router.in_bootloader() && last_boot.elapsed() > Duration::from_secs(5) {
+                    router.abort();
+                    if was_running {
+                        let _ = emu.send(Command::Run);
+                    }
+                }
+                while let Ok(b) = from_sketch.try_recv() {
+                    if !router.in_bootloader() {
+                        pty::write(&pty.master, &b);
+                    }
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(PortHost {
+        path,
+        id,
+        ports_dir: cfg.ports_dir.clone(),
+        stop,
+        thread: Some(thread),
+    })
+}
+
+#[cfg(not(unix))]
+pub fn start_host(
+    _cfg: &SerialConfig,
+    _board: &str,
+    _board_toml: PathBuf,
+    _emu: Sender<Command>,
+    _from_sketch: Receiver<Vec<u8>>,
+    _is_running: Box<dyn Fn() -> bool + Send>,
+) -> Result<PortHost, String> {
+    Err("Windows needs a com0com virtual port pair (see docs/serial-ports.md)".into())
+}
+
+fn platform_dir(cfg: &SerialConfig) -> Option<PathBuf> {
+    cfg.sketchbook
+        .as_ref()
+        .map(|s| s.join("hardware/pinboard/avr"))
+}
+
+impl Backend {
+    /// Reconcile the port with the project state: exposed only with a project open and
+    /// Program mode NOT owning the board. Call after open/create and mode changes.
+    pub fn serial_sync(&self) {
+        let (want, board, toml, emu, probe) = {
+            let g = self.lock();
+            let owns = g
+                .folder
+                .as_ref()
+                .and_then(|f| f.meta.program_mode_enabled)
+                .unwrap_or(false);
+            let board = g.folder.as_ref().map(|f| f.meta.controller.clone());
+            let toml = board
+                .as_ref()
+                .map(|b| pinboard_engine::state::board_toml(&self.data_dir, b));
+            (
+                g.folder.is_some() && !owns,
+                board,
+                toml,
+                g.controller.emu.sender(),
+                g.controller.emu.running_probe(),
+            )
+        };
+        let blocked = self.lock().folder.is_some() && !want;
+        let mut s = self.serial.lock().unwrap_or_else(|e| e.into_inner());
+        s.blocked = blocked;
+        // Drop the old host (and its feed) whenever the board or the allowance changes.
+        let same = s.host.is_some() && want;
+        if same
+            && self
+                .serial_board
+                .lock()
+                .map(|b| *b == board)
+                .unwrap_or(false)
+        {
+            return;
+        }
+        s.host = None;
+        self.lock().port_tx = None;
+        if !want {
+            return;
+        }
+        let (Some(board), Some(toml), Some(emu)) = (board.clone(), toml, emu) else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        match start_host(&s.cfg, &board, toml, emu, rx, Box::new(probe)) {
+            Ok(h) => {
+                s.host = Some(h);
+                self.lock().port_tx = Some(tx);
+                if let Ok(mut b) = self.serial_board.lock() {
+                    *b = Some(board);
+                }
+            }
+            Err(e) => eprintln!("serial port: {e}"),
+        }
+    }
+
+    pub fn serial_port_status(&self) -> SerialStatus {
+        let s = self.serial.lock().unwrap_or_else(|e| e.into_inner());
+        let installed = platform_dir(&s.cfg)
+            .map(|d| d.join("platform.txt").is_file() && d.join("bin/pinboard-discovery").is_file())
+            .unwrap_or(false);
+        let mk = |state: &str, message: &str| SerialStatus {
+            state: state.into(),
+            installed,
+            port: s.host.as_ref().map(|h| h.path.clone()),
+            sketchbook: s
+                .cfg
+                .sketchbook
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
+            board: self.serial_board.lock().ok().and_then(|b| b.clone()),
+            message: message.into(),
+        };
+        if cfg!(not(unix)) {
+            return mk(
+                "unsupported",
+                "Windows needs a com0com virtual port pair; see docs/serial-ports.md.",
+            );
+        }
+        if s.blocked {
+            return mk("blocked", "Program mode is on: the port is not exposed.");
+        }
+        if s.host.is_some() {
+            return mk(
+                "exposed",
+                if installed {
+                    "Select this port in the Arduino IDE."
+                } else {
+                    "Port is live, but the Arduino IDE cannot list it until you install the helper."
+                },
+            );
+        }
+        if installed {
+            mk("installed", "Open a project to expose the port.")
+        } else {
+            mk("not_installed", "The IDE helper is not installed.")
+        }
+    }
+
+    /// Writes the discovery platform into the sketchbook. Explicit user action only.
+    pub fn serial_port_install(&self) -> Result<Vec<String>, String> {
+        let s = self.serial.lock().unwrap_or_else(|e| e.into_inner());
+        let sk = s
+            .cfg
+            .sketchbook
+            .clone()
+            .ok_or("no sketchbook folder known")?;
+        let bin = s
+            .cfg
+            .discovery_bin
+            .clone()
+            .ok_or("pinboard-discovery executable not found next to the app")?;
+        let dir = pinboard_discovery::install::install(&sk, &bin).map_err(|e| e.to_string())?;
+        Ok(["platform.txt", "boards.txt", "bin/pinboard-discovery"]
+            .iter()
+            .map(|f| dir.join(f).to_string_lossy().into_owned())
+            .collect())
+    }
+
+    pub fn serial_port_uninstall(&self) -> Result<(), String> {
+        let s = self.serial.lock().unwrap_or_else(|e| e.into_inner());
+        let sk = s
+            .cfg
+            .sketchbook
+            .clone()
+            .ok_or("no sketchbook folder known")?;
+        pinboard_discovery::install::uninstall(&sk).map_err(|e| e.to_string())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_serial_config(&self, cfg: SerialConfig) {
+        self.serial.lock().unwrap().cfg = cfg;
+    }
+}
+
+#[tauri::command]
+pub fn serial_port_status(b: State<Backend>) -> SerialStatus {
+    b.serial_port_status()
+}
+#[tauri::command]
+pub fn serial_port_install(b: State<Backend>) -> Result<Vec<String>, String> {
+    let r = b.serial_port_install();
+    b.serial_sync();
+    r
+}
+#[tauri::command]
+pub fn serial_port_uninstall(b: State<Backend>) -> Result<(), String> {
+    b.serial_port_uninstall()
+}
+
+/// Shared with `Backend` construction.
+pub(crate) type BoardSlot = Mutex<Option<String>>;
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn cfg(d: &std::path::Path) -> SerialConfig {
+        SerialConfig {
+            sketchbook: Some(d.join("sketchbook")),
+            ports_dir: Some(d.join("ports")),
+            discovery_bin: None,
+        }
+    }
+
+    #[test]
+    fn program_mode_blocks_and_unblocks_port_and_install_is_sandboxed() {
+        let d = tempfile::tempdir().unwrap();
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let b = Backend::new(root, d.path().join("recent.json")).unwrap();
+        let fake_bin = d.path().join("fake-discovery");
+        std::fs::write(&fake_bin, "bin").unwrap();
+        let mut c = cfg(d.path());
+        c.discovery_bin = Some(fake_bin);
+        b.set_serial_config(c.clone());
+        assert_eq!(b.serial_port_status().state, "not_installed");
+        let files = b.serial_port_install().unwrap();
+        assert_eq!(files.len(), 3);
+        assert!(files
+            .iter()
+            .all(|f| f.starts_with(d.path().to_str().unwrap())));
+        assert_eq!(b.serial_port_install().unwrap(), files); // idempotent
+        assert_eq!(b.serial_port_status().state, "installed");
+        b.project_create(d.path().to_str().unwrap(), "P", "", "uno")
+            .unwrap();
+        let s = b.serial_port_status();
+        assert_eq!(s.state, "exposed");
+        assert!(s.port.is_some());
+        b.set_program_mode_enabled(Some(true)).unwrap();
+        let s = b.serial_port_status();
+        assert_eq!((s.state.as_str(), s.port), ("blocked", None));
+        assert!(pstate::read_ports(c.ports_dir.as_ref().unwrap(), &|_| true).is_empty());
+        b.set_program_mode_enabled(Some(false)).unwrap();
+        assert_eq!(b.serial_port_status().state, "exposed");
+        b.serial_port_uninstall().unwrap();
+        assert!(!c.sketchbook.unwrap().join("hardware").exists());
+    }
+
+    #[test]
+    fn pty_client_gets_serial_and_uploads() {
+        let d = tempfile::tempdir().unwrap();
+        let c = cfg(d.path());
+        let (etx, erx) = std::sync::mpsc::channel();
+        let (stx, srx) = std::sync::mpsc::channel();
+        let host = start_host(
+            &c,
+            "uno",
+            PathBuf::from("/x/board.toml"),
+            etx,
+            srx,
+            Box::new(|| true),
+        )
+        .unwrap();
+        // port file published and valid
+        let ports = pstate::read_ports(c.ports_dir.as_ref().unwrap(), &|_| true);
+        assert_eq!(ports.len(), 1);
+        assert_eq!(ports[0].address, host.path);
+        // client side: open slave like a terminal program
+        let mut f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&host.path)
+            .unwrap();
+        use std::io::{Read, Write};
+        // Serial tools (avrdude, the IDE monitor) put the port in raw mode themselves.
+        {
+            use std::os::fd::AsRawFd;
+            let fd = f.as_raw_fd();
+            // SAFETY: valid fd and termios struct.
+            unsafe {
+                let mut t: libc::termios = std::mem::zeroed();
+                assert_eq!(libc::tcgetattr(fd, &mut t), 0);
+                libc::cfmakeraw(&mut t);
+                assert_eq!(libc::tcsetattr(fd, libc::TCSANOW, &t), 0);
+            }
+        }
+        stx.send(b"hi\n".to_vec()).unwrap();
+        let mut buf = [0u8; 3];
+        f.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"hi\n");
+        f.write_all(b"abc").unwrap();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut got = Vec::new();
+        while got.len() < 3 && Instant::now() < end {
+            if let Ok(Command::SerialRx { bytes, .. }) = erx.recv_timeout(Duration::from_millis(50))
+            {
+                got.extend(bytes);
+            }
+        }
+        assert_eq!(got, b"abc");
+        // STK500 sync: answered on the port, sketch stopped
+        f.write_all(&[0x30, 0x20, 0x30, 0x20, 0x30, 0x20]).unwrap();
+        let mut r = [0u8; 2];
+        f.read_exact(&mut r).unwrap();
+        assert_eq!(r, [0x14, 0x10]);
+        let cmd = erx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(cmd, Command::Stop));
+        drop(host);
+        assert!(pstate::read_ports(c.ports_dir.as_ref().unwrap(), &|_| true).is_empty());
+    }
+
+    fn raw_echo(path: &str) -> bool {
+        use std::os::fd::AsRawFd;
+        let f = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .unwrap();
+        // SAFETY: valid fd and termios struct.
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            assert_eq!(libc::tcgetattr(f.as_raw_fd(), &mut t), 0);
+            t.c_lflag & libc::ECHO != 0
+        }
+    }
+
+    #[test]
+    fn keeper_fd_stays_open_so_port_stays_raw_and_idle_does_not_spin() {
+        let d = tempfile::tempdir().unwrap();
+        let c = cfg(d.path());
+        let (etx, _erx) = std::sync::mpsc::channel();
+        let (_stx, srx) = std::sync::mpsc::channel();
+        let host =
+            start_host(&c, "uno", PathBuf::from("/x"), etx, srx, Box::new(|| false)).unwrap();
+        assert!(!raw_echo(&host.path), "echo on at first open");
+        // client opened and closed: with the keeper gone the settings would reset
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!raw_echo(&host.path), "raw mode lost after a client cycle");
+        // no client: the master must neither see EOF nor spin
+        let p = pty::open().unwrap();
+        let t = Instant::now();
+        let mut loops = 0;
+        while t.elapsed() < Duration::from_millis(200) {
+            assert!(pty::read(&p.master, 20).is_empty());
+            loops += 1;
+        }
+        assert!(loops <= 12, "read loop spins: {loops} iterations in 200 ms");
+        // FD_CLOEXEC on both ends
+        use std::os::fd::AsRawFd;
+        for fd in [p.master.as_raw_fd(), p._keeper.as_raw_fd()] {
+            // SAFETY: valid fd.
+            assert!(unsafe { libc::fcntl(fd, libc::F_GETFD) } & libc::FD_CLOEXEC != 0);
+        }
+    }
+
+    #[test]
+    fn running_sketch_text_with_zero_space_is_not_a_reset() {
+        let d = tempfile::tempdir().unwrap();
+        let c = cfg(d.path());
+        let (etx, erx) = std::sync::mpsc::channel();
+        let (_stx, srx) = std::sync::mpsc::channel();
+        let host = start_host(&c, "uno", PathBuf::from("/x"), etx, srx, Box::new(|| true)).unwrap();
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&host.path)
+            .unwrap();
+        f.write_all(b"value 0 \n0 ").unwrap();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut got = Vec::new();
+        while got.len() < 11 && Instant::now() < end {
+            match erx.recv_timeout(Duration::from_millis(50)) {
+                Ok(Command::SerialRx { bytes, .. }) => got.extend(bytes),
+                Ok(other) => panic!("unexpected command {other:?}"),
+                Err(_) => {}
+            }
+        }
+        assert_eq!(got, b"value 0 \n0 ");
+    }
+
+    /// Reproducible evidence run against the real avrdude of the Arduino IDE.
+    /// `PINBOARD_REAL_AVRDUDE=<avrdude> [PINBOARD_AVRDUDE_CONF=<avrdude.conf>]
+    ///  cargo test -p pinboard-desktop real_avrdude -- --ignored --nocapture`
+    /// Set `PINBOARD_SERIAL_TRACE=1` to log the exact bytes avrdude sends.
+    #[test]
+    #[ignore]
+    fn real_avrdude_uploads_uno_and_mega() {
+        use pinboard_engine::emulator::EmulatorHandle;
+        let Some(exe) = std::env::var_os("PINBOARD_REAL_AVRDUDE") else {
+            eprintln!("PINBOARD_REAL_AVRDUDE not set; skipped");
+            return;
+        };
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        for (board, part, prog, hex, verify) in [
+            (
+                "uno",
+                "atmega328p",
+                "arduino",
+                "blink_classic_uno.hex",
+                true,
+            ),
+            (
+                "uno",
+                "atmega328p",
+                "arduino",
+                "blink_classic_uno.hex",
+                false,
+            ),
+            (
+                "mega2560",
+                "atmega2560",
+                "wiring",
+                "blink_classic_mega2560.hex",
+                true,
+            ),
+            (
+                "mega2560",
+                "atmega2560",
+                "wiring",
+                "blink_classic_mega2560.hex",
+                false,
+            ),
+            ("mega2560", "atmega2560", "wiring", "@big", true),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let c = cfg(d.path());
+            let emu = EmulatorHandle::spawn();
+            emu.send(Command::SetSpeed(100.0));
+            let (_stx, srx) = std::sync::mpsc::channel();
+            let toml = pinboard_engine::state::board_toml(&root, board);
+            let host = start_host(
+                &c,
+                board,
+                toml,
+                emu.sender().unwrap(),
+                srx,
+                Box::new(emu.running_probe()),
+            )
+            .unwrap();
+            let mut cmd = std::process::Command::new(&exe);
+            if let Some(conf) = std::env::var_os("PINBOARD_AVRDUDE_CONF") {
+                cmd.arg("-C").arg(conf);
+            }
+            cmd.args(["-p", part, "-c", prog, "-b", "115200", "-D"])
+                .arg("-P")
+                .arg(&host.path);
+            if !verify {
+                cmd.arg("-V");
+            }
+            let hex_path = if hex == "@big" {
+                // synthetic image above 128 KB, uploaded through extended addressing
+                let img: Vec<u8> = (0..0x3F000u32)
+                    .map(|i| (i.wrapping_mul(31) >> 3) as u8)
+                    .collect();
+                let p = d.path().join("big.hex");
+                std::fs::write(&p, pinboard_engine::bootloader::image_to_hex(&img)).unwrap();
+                p
+            } else {
+                root.join("firmware/out").join(hex)
+            };
+            cmd.arg(format!("-Uflash:w:{}:i", hex_path.display()));
+            let out = cmd.output().unwrap();
+            let text = String::from_utf8_lossy(&out.stderr).into_owned();
+            eprintln!("== {board} verify={verify} status={:?}\n{text}", out.status);
+            assert!(out.status.success(), "avrdude failed for {board}");
+            if hex == "@big" {
+                continue;
+            }
+            let end = Instant::now() + Duration::from_secs(20);
+            while emu.snapshot().toggles.get(13).copied().unwrap_or(0) < 2 {
+                assert!(Instant::now() < end, "D13 did not toggle after upload");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}

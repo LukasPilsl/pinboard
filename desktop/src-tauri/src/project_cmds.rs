@@ -75,6 +75,8 @@ impl Backend {
         let i = info(&f);
         g.schematic = Some(sch);
         g.folder = Some(f);
+        drop(g);
+        self.serial_sync();
         Ok(i)
     }
 
@@ -202,11 +204,13 @@ impl Backend {
 
     /// `None` clears the override (back to the default, IDE path).
     pub fn set_program_mode_enabled(&self, v: Option<bool>) -> Result<ProjectInfo, String> {
-        self.with_folder(|f, _| {
+        let r = self.with_folder(|f, _| {
             f.meta.program_mode_enabled = v;
             f.save().map_err(err)?;
             Ok(info(f))
-        })
+        });
+        self.serial_sync();
+        r
     }
 }
 

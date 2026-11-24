@@ -113,6 +113,11 @@ pub enum Command {
         pin: u8,
         volts: f32,
     },
+    /// Replace the program with a flash `image` (as written by a bootloader upload) and run it.
+    Program {
+        board_toml: PathBuf,
+        image: Vec<u8>,
+    },
     /// Bytes for the receiver of USART `index` (ignored when no board is loaded).
     SerialRx {
         index: usize,
@@ -204,6 +209,17 @@ impl EmulatorHandle {
         if let Some(tx) = &self.tx {
             let _ = tx.send(c);
         }
+    }
+
+    /// A clone of the command channel, for threads that feed the emulator directly.
+    pub fn sender(&self) -> Option<Sender<Command>> {
+        self.tx.clone()
+    }
+
+    /// A cheap probe of the current run state that outlives borrows of the handle.
+    pub fn running_probe(&self) -> impl Fn() -> bool + Send + 'static {
+        let shared = self.shared.clone();
+        move || shared.lock().unwrap_or_else(|e| e.into_inner()).running
     }
 
     /// Latest snapshot. Never blocks on emulation. Serial bytes are handed out exactly once.
@@ -509,6 +525,11 @@ impl Worker {
                 if let Some(s) = &self.session {
                     s.mcu.with_pins(|p| p.set_external_analog(pin, volts));
                 }
+            }
+            Command::Program { board_toml, image } => {
+                let hex = crate::bootloader::image_to_hex(&image);
+                self.handle_inner(Command::Load { board_toml, hex });
+                self.handle_inner(Command::Run);
             }
             Command::SerialRx { index, bytes } => {
                 if let Some(h) = self

@@ -27,12 +27,18 @@ pub(crate) struct Inner {
     /// Failure of an OS-handed project open (double-click / CLI argument) that happened
     /// before the UI registered its listeners. Taken once by `take_startup_error`.
     pub startup_error: Option<String>,
+    /// Feed of USART0 output to the virtual serial port thread (when exposed).
+    pub port_tx: Option<std::sync::mpsc::Sender<Vec<u8>>>,
 }
 
 pub struct Backend {
     pub(crate) data_dir: PathBuf,
     pub(crate) recent_file: PathBuf,
     pub(crate) lib: ComponentLibrary,
+    // Declared before `inner`: the port thread holds an emulator Sender clone, so it must be
+    // joined before the emulator handle (dropped with `inner`) waits for its channel to close.
+    pub(crate) serial: Mutex<crate::serial_ports::SerialState>,
+    pub(crate) serial_board: crate::serial_ports::BoardSlot,
     pub(crate) inner: Mutex<Inner>,
 }
 
@@ -45,6 +51,8 @@ impl Backend {
             data_dir,
             recent_file,
             lib,
+            serial: Mutex::new(crate::serial_ports::SerialState::new()),
+            serial_board: Mutex::new(None),
             inner: Mutex::new(Inner {
                 folder: None,
                 schematic: None,
@@ -54,6 +62,7 @@ impl Backend {
                 tx_until: None,
                 rx_until: None,
                 startup_error: None,
+                port_tx: None,
             }),
         })
     }

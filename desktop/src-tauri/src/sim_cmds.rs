@@ -178,6 +178,11 @@ impl Backend {
                 }),
             }
         }
+        if let Some(tx) = &g.port_tx {
+            for c in serial.iter().filter(|c| c.usart == 0) {
+                let _ = tx.send(c.bytes.clone());
+            }
+        }
         let active = |u: Option<Instant>| u.is_some_and(|t| now < t);
         let pins: Vec<PinDto> = s
             .pins

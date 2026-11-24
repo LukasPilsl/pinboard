@@ -1,4 +1,5 @@
 //! Pinboard engine (GPL-3.0-only): UI-independent app logic shared by the desktop front ends.
+pub mod bootloader;
 pub mod controller;
 pub mod emulator;
 pub mod placement;

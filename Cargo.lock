@@ -2478,11 +2478,13 @@ name = "pinboard-desktop"
 version = "0.1.0"
 dependencies = [
  "block2",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
  "pinboard-core",
+ "pinboard-discovery",
  "pinboard-engine",
  "serde",
  "serde_json",

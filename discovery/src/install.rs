@@ -16,24 +16,69 @@ fn write_atomic(dst: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(tmp, dst)
 }
 
+fn refuse(msg: String) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::AlreadyExists, msg)
+}
+
+/// Err if `dir` holds anything that is not ours: an unreadable or foreign platform.txt,
+/// a foreign boards.txt, or unknown files in the folder or its bin/.
+fn check_not_foreign(dir: &Path) -> std::io::Result<()> {
+    match std::fs::read(dir.join("platform.txt")) {
+        Ok(b) => {
+            let txt = String::from_utf8_lossy(&b);
+            if platform_name(&txt) != platform_name(PLATFORM_TXT) {
+                return Err(refuse(format!(
+                    "{} already contains a different platform; refusing to overwrite",
+                    dir.display()
+                )));
+            }
+            return Ok(());
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(refuse(format!(
+                "cannot read {}/platform.txt ({e}); refusing to touch it",
+                dir.display()
+            )))
+        }
+    }
+    // No platform.txt: tolerate only leftovers of an interrupted install of ours.
+    let entries = match std::fs::read_dir(dir) {
+        Ok(r) => r,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let foreign = || refuse(format!("{} holds foreign files; refusing", dir.display()));
+    for ent in entries {
+        let ent = ent?;
+        match ent.file_name().to_string_lossy().as_ref() {
+            "platform.tmp-pinboard" => {}
+            "boards.txt" | "boards.tmp-pinboard" => {
+                if std::fs::read(ent.path())? != BOARDS_TXT.as_bytes() {
+                    return Err(foreign());
+                }
+            }
+            "bin" => {
+                for f in std::fs::read_dir(ent.path())? {
+                    let n = f?.file_name();
+                    if n != "pinboard-discovery" && n != ".pinboard-discovery.tmp" {
+                        return Err(foreign());
+                    }
+                }
+            }
+            _ => return Err(foreign()),
+        }
+    }
+    Ok(())
+}
+
 /// Writes `<sketchbook>/hardware/pinboard/avr/{platform.txt,boards.txt,bin/pinboard-discovery}`.
 /// `discovery_bin` is the compiled discovery executable to copy. Returns the platform dir.
 /// Safe to call repeatedly, also with the already installed binary as the source.
 /// Refuses to touch a platform folder that belongs to something else.
 pub fn install(sketchbook: &Path, discovery_bin: &Path) -> std::io::Result<PathBuf> {
     let dir = sketchbook.join("hardware/pinboard/avr");
-    let ours = platform_name(PLATFORM_TXT);
-    if let Ok(existing) = std::fs::read_to_string(dir.join("platform.txt")) {
-        if platform_name(&existing) != ours {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
-                format!(
-                    "{} already contains a different platform; refusing to overwrite",
-                    dir.display()
-                ),
-            ));
-        }
-    }
+    check_not_foreign(&dir)?;
     std::fs::create_dir_all(dir.join("bin"))?;
     let dst = dir.join("bin/pinboard-discovery");
     let same = matches!(
@@ -60,14 +105,17 @@ pub fn install(sketchbook: &Path, discovery_bin: &Path) -> std::io::Result<PathB
 pub fn uninstall(sketchbook: &Path) -> std::io::Result<()> {
     let hw = sketchbook.join("hardware");
     let dir = hw.join("pinboard/avr");
-    let Ok(existing) = std::fs::read_to_string(dir.join("platform.txt")) else {
-        return Ok(());
-    };
-    if platform_name(&existing) != platform_name(PLATFORM_TXT) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            "platform folder belongs to something else; not removing",
-        ));
+    match std::fs::read(dir.join("platform.txt")) {
+        Ok(b) => {
+            if platform_name(&String::from_utf8_lossy(&b)) != platform_name(PLATFORM_TXT) {
+                return Err(refuse(
+                    "platform folder belongs to something else; not removing".into(),
+                ));
+            }
+        }
+        // Nothing of ours to remove.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
     }
     for f in [
         "bin/pinboard-discovery",
@@ -133,6 +181,36 @@ mod tests {
             "name=Someone Else\n"
         );
         assert!(uninstall(&d.join("sk")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn refuses_invalid_utf8_platform_and_foreign_boards() {
+        let d = tmp("utf8");
+        let fake = d.join("fake");
+        std::fs::write(&fake, "x").unwrap();
+        let sk = d.join("sk");
+        let dir = sk.join("hardware/pinboard/avr");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("platform.txt"), b"\xff\xfe").unwrap();
+        assert!(install(&sk, &fake).is_err());
+        assert!(uninstall(&sk).is_err());
+        assert_eq!(
+            std::fs::read(dir.join("platform.txt")).unwrap(),
+            b"\xff\xfe"
+        );
+        assert!(!dir.join("boards.txt").exists() && !dir.join("bin").exists());
+        // foreign boards.txt without platform.txt
+        std::fs::remove_file(dir.join("platform.txt")).unwrap();
+        std::fs::write(dir.join("boards.txt"), "mine\n").unwrap();
+        assert!(install(&sk, &fake).is_err());
+        assert_eq!(std::fs::read(dir.join("boards.txt")).unwrap(), b"mine\n");
+        std::fs::remove_file(dir.join("boards.txt")).unwrap();
+        // foreign bin/ content
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin/tool"), "t").unwrap();
+        assert!(install(&sk, &fake).is_err());
+        assert!(dir.join("bin/tool").is_file());
         let _ = std::fs::remove_dir_all(&d);
     }
 
