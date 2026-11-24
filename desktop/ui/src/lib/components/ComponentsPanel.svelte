@@ -1,20 +1,111 @@
 <script lang="ts">
-  import { Search, Spline, Lightbulb, Zap, ToggleLeft, CircleDot, SlidersHorizontal, Cable } from '@lucide/svelte';
+  import { Search, Lightbulb, Zap, CircleDot, Grid3x3, Component as PartIcon, ChevronRight, FileCode } from '@lucide/svelte';
+  import { TEMPLATES } from '../api';
+  import type { CircuitStore } from '../circuit/store.svelte';
+
+  let { store }: { store: CircuitStore } = $props();
 
   let query = $state('');
   let input: HTMLInputElement;
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 
-  const parts = [
-    { name: 'Wire', icon: Cable, hint: 'Draw connections' },
-    { name: 'LED', icon: Lightbulb, hint: 'Light emitting diode' },
-    { name: 'Resistor', icon: Zap, hint: 'Fixed resistance' },
-    { name: 'Push button', icon: CircleDot, hint: 'Momentary switch' },
-    { name: 'Switch', icon: ToggleLeft, hint: 'Slide switch' },
-    { name: 'Potentiometer', icon: SlidersHorizontal, hint: 'Variable resistor' },
-    { name: 'Capacitor', icon: Spline, hint: 'Stores charge' },
-  ];
-  const shown = $derived(parts.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase())));
+  interface Item {
+    kind: 'part' | 'bb';
+    id: string;
+    name: string;
+    hint: string;
+    category: string;
+    icon: typeof Lightbulb;
+  }
+  const ICON: Record<string, typeof Lightbulb> = { led: Lightbulb, resistor: Zap, pushbutton: CircleDot };
+  const CATEGORY: Record<string, string> = { passive: 'Passive', input: 'Input', output: 'Output', breadboard: 'Breadboards' };
+
+  // Real parts from component_library(); the jumper is not listed (wires become a tool).
+  const items = $derived<Item[]>([
+    ...Object.values(store.defs)
+      .filter((d) => d.name !== 'jumper')
+      .map((d) => ({
+        kind: 'part' as const,
+        id: d.name,
+        name: d.display_name,
+        hint: d.description.split('.')[0],
+        category: d.category,
+        icon: ICON[d.behavior.type] ?? PartIcon,
+      })),
+    ...store.presets.map((p) => ({
+      kind: 'bb' as const,
+      id: p.id,
+      name: p.name,
+      hint: `${p.points} tie points`,
+      category: 'breadboard',
+      icon: Grid3x3,
+    })),
+  ]);
+  const shown = $derived(
+    items.filter((i) => {
+      const q = query.trim().toLowerCase();
+      return !q || i.name.toLowerCase().includes(q) || i.id.includes(q);
+    }),
+  );
+  const groups = $derived.by(() => {
+    const order = ['passive', 'input', 'output', 'breadboard'];
+    const cats = [...new Set(shown.map((i) => i.category))].sort((a, b) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    });
+    return cats.map((c) => ({ category: c, label: CATEGORY[c] ?? c[0].toUpperCase() + c.slice(1), items: shown.filter((i) => i.category === c) }));
+  });
+
+  // Click arms the tool (click again or Esc to stop); press and drag onto the canvas drops one part.
+  let press: { item: Item; x: number; y: number; moved: boolean } | null = null;
+  function down(e: PointerEvent, item: Item) {
+    if (e.button !== 0) return;
+    press = { item, x: e.clientX, y: e.clientY, moved: false };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+  function move(e: PointerEvent) {
+    if (!press || press.moved || Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
+    press.moved = true;
+    store.armed = { kind: press.item.kind, id: press.item.id };
+    store.armedRot = 0;
+    store.panelDrag = true;
+  }
+  function up() {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    if (!press) return;
+    const { item, moved } = press;
+    press = null;
+    if (moved) {
+      // released over the canvas: Canvas already placed it; released elsewhere: cancel.
+      if (store.panelDrag) {
+        store.panelDrag = false;
+        store.armed = null;
+      }
+      return;
+    }
+    const same = store.armed?.kind === item.kind && store.armed.id === item.id;
+    store.armed = same ? null : { kind: item.kind, id: item.id };
+    store.armedRot = 0;
+  }
+  const isArmed = (i: Item) => store.armed?.kind === i.kind && store.armed.id === i.id;
+
+  // Templates flyout: opens to the right on hover, positioned with fixed coords so the scrolling panel does not clip it.
+  let tplOpen = $state(false);
+  let tplPos = $state({ x: 0, y: 0 });
+  let tplRow: HTMLElement;
+  let closeTimer: ReturnType<typeof setTimeout>;
+  function openTpl() {
+    clearTimeout(closeTimer);
+    const r = tplRow.getBoundingClientRect();
+    tplPos = { x: r.right + 8, y: r.top };
+    tplOpen = true;
+  }
+  function closeTpl() {
+    closeTimer = setTimeout(() => (tplOpen = false), 140);
+  }
 
   function onkey(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -27,26 +118,67 @@
 
 <svelte:window onkeydown={onkey} />
 
-<aside class="panel">
+<aside class="panel" data-testid="components-panel">
   <h2>Components</h2>
   <label class="search">
     <Search size={15} />
     <input bind:this={input} bind:value={query} placeholder="Search" data-testid="search" />
     <kbd>{isMac ? '⌘K' : 'Ctrl+K'}</kbd>
   </label>
-  <ul>
-    {#each shown as p (p.name)}
-      <li>
-        <button class="item">
-          <span class="ico"><p.icon size={17} /></span>
-          <span class="txt"><b>{p.name}</b><small>{p.hint}</small></span>
-        </button>
-      </li>
-    {:else}
-      <li class="empty">No matches</li>
-    {/each}
-  </ul>
+
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="tpl" bind:this={tplRow} onmouseenter={openTpl} onmouseleave={closeTpl} data-testid="templates-row">
+    <button class="item" aria-haspopup="menu" aria-expanded={tplOpen} onfocus={openTpl}>
+      <span class="ico alt"><FileCode size={17} /></span>
+      <span class="txt"><b>Templates</b><small>Starter circuits and sketches</small></span>
+      <ChevronRight size={16} class="chev" />
+    </button>
+  </div>
+
+  {#each groups as g (g.category)}
+    <section>
+      <h3>{g.label}</h3>
+      <ul>
+        {#each g.items as p (p.kind + p.id)}
+          <li>
+            <button
+              class="item"
+              class:armed={isArmed(p)}
+              aria-pressed={isArmed(p)}
+              data-testid={`part-${p.kind}-${p.id}`}
+              onpointerdown={(e) => down(e, p)}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  store.armed = isArmed(p) ? null : { kind: p.kind, id: p.id };
+                  store.armedRot = 0;
+                }
+              }}
+            >
+              <span class="ico"><p.icon size={17} /></span>
+              <span class="txt"><b>{p.name}</b><small>{p.hint}</small></span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {:else}
+    <p class="empty">No matches</p>
+  {/each}
 </aside>
+
+{#if tplOpen}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="fly" style:left="{tplPos.x}px" style:top="{tplPos.y}px" onmouseenter={openTpl} onmouseleave={closeTpl} data-testid="templates-flyout" role="menu" tabindex="-1">
+    <h3>Templates</h3>
+    {#each TEMPLATES as t (t.id)}
+      <button class="item" role="menuitem" onclick={() => { store.toast(`Loading "${t.name}" is not available yet.`, 'info'); tplOpen = false; }}>
+        <span class="ico alt"><FileCode size={16} /></span>
+        <span class="txt"><b>{t.name}</b><small>{t.hint}</small></span>
+      </button>
+    {/each}
+  </div>
+{/if}
 
 <style>
   .panel {
@@ -54,7 +186,7 @@
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     padding: 16px 12px;
     background: var(--surface);
     border-right: 1px solid var(--border);
@@ -65,6 +197,14 @@
     font-size: 11px;
     font-weight: 650;
     letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-3);
+  }
+  h3 {
+    margin: 6px 4px 4px;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-3);
   }
@@ -113,7 +253,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
   }
   .item {
     display: flex;
@@ -123,32 +263,72 @@
     padding: 8px;
     border-radius: var(--radius-md);
     text-align: left;
+    touch-action: none;
     transition: background 0.15s var(--ease), transform 0.15s var(--ease);
   }
   .item:hover {
     background: var(--surface-hover);
     transform: translateX(2px);
   }
+  .item.armed {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
   .ico {
     display: grid;
     place-items: center;
+    flex: none;
     width: 36px;
     height: 36px;
     border-radius: 10px;
     background: var(--accent-soft);
     color: var(--accent);
   }
+  .item.armed .ico {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+  .ico.alt {
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
   .txt {
     display: flex;
     flex-direction: column;
+    flex: 1;
+    min-width: 0;
+  }
+  .txt b {
+    font-weight: 600;
   }
   small {
     color: var(--text-3);
     font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :global(.chev) {
+    color: var(--text-3);
+    flex: none;
   }
   .empty {
     padding: 16px;
     text-align: center;
     color: var(--text-3);
+  }
+  .fly {
+    position: fixed;
+    z-index: 30;
+    width: 268px;
+    padding: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+    animation: fade-up 0.16s var(--ease);
+  }
+  .fly h3 {
+    margin-top: 2px;
   }
 </style>

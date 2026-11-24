@@ -16,7 +16,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.screenshot({ path: `shots/shell-${theme}.png` });
 
     await page.getByTestId('menu-button').click();
-    await page.getByText('Templates').hover();
+    await page.getByText('Templates').first().hover();
     await page.waitForTimeout(400);
     await page.screenshot({ path: `shots/menu-${theme}.png` });
   });

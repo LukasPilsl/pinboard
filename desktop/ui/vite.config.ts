@@ -5,10 +5,12 @@ import { fileURLToPath } from 'node:url';
 // Single source for board data: the repo's boards/ folder (also embedded by src-tauri).
 const boards = fileURLToPath(new URL('../../boards', import.meta.url));
 
+const components = fileURLToPath(new URL('../../components', import.meta.url));
+
 export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
-  resolve: { alias: { '@boards': boards } },
+  resolve: { alias: { '@boards': boards, '@components': components } },
   server: { port: 1420, strictPort: true, fs: { allow: ['../..'] } },
   test: { include: ['src/**/*.test.ts'] },
 });

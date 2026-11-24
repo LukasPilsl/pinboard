@@ -31,11 +31,18 @@ export function describePin(name: string, def?: PinDef): string {
   if (def.spi) parts.push(def.spi.toUpperCase());
   if (def.i2c) parts.push(def.i2c.toUpperCase());
   if (def.uart) parts.push(`${def.uart.role.toUpperCase()}${def.uart.n}`);
-  if (def.analog !== undefined && name[0] !== 'A') parts.push(`A${def.analog}`);
+  // Analog pins read "PC0 / ADC0" (title "A0"); digital-named pins with an ADC channel add "A<n>".
+  if (def.analog !== undefined) parts.push(name[0] === 'A' ? `ADC${def.analog}` : `A${def.analog} / ADC${def.analog}`);
   if (def.pwm) parts.push(`PWM T${def.pwm.timer}${def.pwm.channel}`);
   if (def.ext_interrupt !== undefined) parts.push(`INT${def.ext_interrupt}`);
   if (name === 'D13') parts.push('LED_BUILTIN');
   return parts.join(' / ');
+}
+
+/** SDA/SCL header pins are aliases of the pin carrying that I2C role (A4/A5 on the Uno). */
+function aliasOf(name: string, pins: PinDef[]): PinDef | undefined {
+  if (name !== 'SDA' && name !== 'SCL') return undefined;
+  return pins.find((p) => p.i2c === name.toLowerCase());
 }
 
 /** All header pins in world coordinates. Layout rules: docs/board-format.md "Header pins". */
@@ -61,7 +68,9 @@ export function boardPins(data: BoardData): Pin[] {
         y = h.y_mm + ((cols - 1) / 2) * 2.54 - 2.54 * Math.floor(i / 2);
       }
       const d = defs.get(name);
-      out.push({ name, x, y: H - y, header: h.name, title: name, detail: describePin(name, d) });
+      const alias = d ? undefined : aliasOf(name, board.pins);
+      const detail = alias ? `= ${alias.name} / ${describePin(alias.name, alias)}` : describePin(name, d);
+      out.push({ name, x, y: H - y, header: h.name, title: name, detail });
     });
   }
   return out;

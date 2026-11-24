@@ -1,6 +1,8 @@
 //! Pinboard desktop shell (Tauri 2). Thin command glue; mock data until the
 //! `engine` crate lands.
 
+mod circuit_cmds;
+
 use serde::Serialize;
 use tauri::Manager;
 
@@ -109,6 +111,11 @@ pub fn run() {
             sim_cmds::sim_set_speed,
             sim_cmds::sim_serial_send,
             sim_cmds::sim_apply_schematic,
+            circuit_cmds::breadboard_presets,
+            circuit_cmds::breadboard_layout,
+            circuit_cmds::component_library,
+            circuit_cmds::circuit_check,
+            circuit_cmds::placement_check,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Pinboard");

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'smol-toml';
 import type { BoardData } from '../../board';
 import { fitRect, gridPitch, toScreen, toWorld, zoomAt } from './viewport';
+import { tipPlacement } from './tipPlacement';
 import { boardPins, pinAt } from './pins';
 
 const load = (id: string): BoardData => ({
@@ -72,5 +73,42 @@ describe('pins', () => {
   it('uno D13 is SCK', () => {
     const d13 = boardPins(load('uno')).find((p) => p.name === 'D13')!;
     expect(d13.detail).toContain('SCK');
+  });
+  it('analog pins show the port and ADC channel', () => {
+    const a0 = boardPins(load('uno')).find((p) => p.name === 'A0')!;
+    expect(a0.title).toBe('A0');
+    expect(a0.detail).toBe('PC0 / ADC0');
+  });
+  it('SDA/SCL headers alias A4/A5 on the Uno', () => {
+    const pins = boardPins(load('uno'));
+    expect(pins.find((p) => p.name === 'SDA')!.detail).toMatch(/^= A4 \/ PC4/);
+    expect(pins.find((p) => p.name === 'SCL')!.detail).toMatch(/^= A5 \/ PC5/);
+  });
+});
+
+describe('tip placement', () => {
+  const box = { w: 400, h: 300 };
+  const tip = { w: 120, h: 40 };
+  it('sits right of and below the cursor when there is room', () => {
+    expect(tipPlacement([100, 100], [14, 16], box, tip)).toEqual({ left: 114, top: 116 });
+  });
+  it('flips left of the cursor near the right edge', () => {
+    // 350 + 14 + 120 + 8 > 400, so the tip goes to 350 - 14 - 120 = 216.
+    expect(tipPlacement([350, 100], [14, 16], box, tip).left).toBe(216);
+  });
+  it('flips above the cursor near the bottom edge', () => {
+    // 280 + 16 + 40 + 8 > 300, so the tip goes to 280 - 16 - 40 = 224.
+    expect(tipPlacement([100, 280], [14, 16], box, tip).top).toBe(224);
+  });
+  it('stays inside the canvas at the bottom-right corner', () => {
+    const p = tipPlacement([395, 295], [14, 16], box, tip);
+    expect(p.left + tip.w).toBeLessThanOrEqual(box.w - 8);
+    expect(p.top + tip.h).toBeLessThanOrEqual(box.h - 8);
+  });
+  it('never goes past the left or top margin', () => {
+    expect(tipPlacement([0, 0], [14, 16], box, tip)).toEqual({ left: 14, top: 16 });
+    const q = tipPlacement([5, 5], [-200, -200], box, tip);
+    expect(q.left).toBeGreaterThanOrEqual(8);
+    expect(q.top).toBeGreaterThanOrEqual(8);
   });
 });

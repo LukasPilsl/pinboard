@@ -1,0 +1,325 @@
+// Breadboard and part geometry in world mm (y down, the frame of art.json). Ports the layout rules of
+// engine/src/placement.rs and core's breadboard model; the hole data itself comes from the
+// `breadboard_layout` command (never re-derived here).
+import type { BB, ComponentDef, Layout, LayoutHole, Part } from './types';
+
+export const PITCH = 2.54;
+export type Layouts = Record<string, Layout>;
+
+interface Index {
+  byId: Map<string, LayoutHole>;
+  byCell: Map<string, LayoutHole>;
+}
+const cache = new WeakMap<Layout, Index>();
+export function index(l: Layout): Index {
+  let i = cache.get(l);
+  if (!i) {
+    i = { byId: new Map(l.holes.map((h) => [h.id, h])), byCell: new Map(l.holes.map((h) => [`${h.x},${h.y}`, h])) };
+    cache.set(l, i);
+  }
+  return i;
+}
+export const holeById = (l: Layout, id: string) => index(l).byId.get(id);
+export const holeAtCell = (l: Layout, x: number, y: number) => index(l).byCell.get(`${x},${y}`);
+
+/** Cell after rotating `q` clockwise quarter turns inside the (w x h) box (core: hole_cell_rot). */
+export function rotCell(x: number, y: number, w: number, h: number, q: number): [number, number] {
+  switch (((q % 4) + 4) % 4) {
+    case 1:
+      return [h - 1 - y, x];
+    case 2:
+      return [w - 1 - x, h - 1 - y];
+    case 3:
+      return [y, w - 1 - x];
+    default:
+      return [x, y];
+  }
+}
+/** Size in cells after rotation. */
+export const sizeCells = (l: Layout, q: number): [number, number] => (q % 2 ? [l.h, l.w] : [l.w, l.h]);
+
+/** Hole centre in world mm. */
+export function holeWorld(bb: BB, l: Layout, hole: LayoutHole): [number, number] {
+  const [cx, cy] = rotCell(hole.x, hole.y, l.w, l.h, bb.rot);
+  return [(bb.x + cx) * PITCH, (bb.y + cy) * PITCH];
+}
+
+/** Rotate a vector by `q` clockwise quarter turns on screen (y down). Engine: rotate(). */
+export function rotVec(x: number, y: number, q: number): [number, number] {
+  switch (((q % 4) + 4) % 4) {
+    case 1:
+      return [-y, x];
+    case 2:
+      return [-x, -y];
+    case 3:
+      return [y, -x];
+    default:
+      return [x, y];
+  }
+}
+
+/** Leg offsets in cells relative to pin 0 (engine: pin_offsets_cells). */
+export function legOffsets(def: ComponentDef, q: number): [number, number][] {
+  const p0 = def.pins[0];
+  return def.pins.map((p) => {
+    const [x, y] = rotVec(p.x_mm - p0.x_mm, p.y_mm - p0.y_mm, q);
+    return [Math.round(x / PITCH), Math.round(y / PITCH)];
+  });
+}
+
+export type LegResult = { holes: LayoutHole[] } | { error: string };
+
+/** Hole under each leg when pin 0 sits on `anchor` (engine: leg_holes). */
+export function legHoles(l: Layout, def: ComponentDef, anchor: string, q: number): LegResult {
+  const a = holeById(l, anchor);
+  if (!a || !def.pins.length) return { error: 'no hole under the cursor' };
+  const holes: LayoutHole[] = [];
+  const offs = legOffsets(def, q);
+  for (let i = 0; i < offs.length; i++) {
+    const h = holeAtCell(l, a.x + offs[i][0], a.y + offs[i][1]);
+    if (!h) return { error: `pin ${i + 1} is off the breadboard` };
+    holes.push(h);
+  }
+  return { holes };
+}
+
+/** Core: Breadboard::hole_at_cell is the inverse of hole_cell; kept as lookups above. */
+
+// ---- placement validation (mirrors circuit_cmds::placement_check; the command is authoritative) ----
+
+export interface Placement {
+  ok: boolean;
+  holes: string[];
+  error: string | null;
+  /** Same message as the backend ("LED legs share a strip (row 3 a-e)..."). */
+  warning: string | null;
+  /** Hole ids of the shared strip, for highlighting. */
+  strip: string[];
+}
+
+export function stripLabel(l: Layout, h: LayoutHole): string {
+  const m = /^s(\d+)([lu])$/.exec(h.net);
+  if (m) return `row ${m[1]} ${m[2] === 'u' ? 'f-j' : 'a-e'}`;
+  return `${h.id[0] === 'T' ? 'top' : 'bottom'} ${h.id[1]} rail`;
+}
+
+export function checkPlacement(
+  l: Layout,
+  def: ComponentDef,
+  anchor: string,
+  q: number,
+  occupied: ReadonlySet<string>,
+): Placement {
+  const r = legHoles(l, def, anchor, q);
+  if ('error' in r) return { ok: false, holes: [], error: r.error, warning: null, strip: [] };
+  const holes = r.holes;
+  let error: string | null = null;
+  holes.forEach((h, i) => {
+    if (error) return;
+    if (holes.findIndex((o) => o.id === h.id) !== i) error = `pin ${i + 1} hits a hole used by itself`;
+    else if (occupied.has(h.id)) error = `pin ${i + 1} hits a hole used by another part`;
+  });
+  let warning: string | null = null;
+  let strip: string[] = [];
+  if (holes.length === 2 && holes[0].id !== holes[1].id && holes[0].net === holes[1].net) {
+    warning = `${def.display_name} legs share a strip (${stripLabel(l, holes[0])}); the part would be shorted out.`;
+    strip = l.holes.filter((h) => h.net === holes[0].net).map((h) => h.id);
+  }
+  return { ok: !error, holes: holes.map((h) => h.id), error, warning, strip };
+}
+
+// ---- breadboard placement on the workspace grid ----
+
+export interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+export function bbRect(bb: BB, l: Layout): Rect {
+  const [w, h] = sizeCells(l, bb.rot);
+  return { x0: bb.x, y0: bb.y, x1: bb.x + w, y1: bb.y + h };
+}
+/** Touching is fine (core: Rect::overlaps). */
+export const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** The board in grid cells (rounded outwards), origin at world (0,0). */
+export const boardRect = (wmm: number, hmm: number): Rect => ({
+  x0: 0,
+  y0: 0,
+  x1: Math.ceil(wmm / PITCH),
+  y1: Math.ceil(hmm / PITCH),
+});
+
+/** Whether `bb` fits: no overlap with the board or another breadboard (`ignore` = id being moved). */
+export function bbFits(bb: BB, layouts: Layouts, others: BB[], board: Rect, ignore?: number): boolean {
+  const r = bbRect(bb, layouts[bb.preset]);
+  if (overlaps(r, board)) return false;
+  return !others.some((o) => o.id !== ignore && overlaps(r, bbRect(o, layouts[o.preset])));
+}
+
+/** Nearest free origin for a breadboard of `preset`, scanning right of the board then down. */
+export function freeSpot(preset: string, rot: number, layouts: Layouts, others: BB[], board: Rect, from?: [number, number]): [number, number] {
+  const l = layouts[preset];
+  const start: [number, number] = from ?? [board.x1 + 3, 0];
+  for (let ring = 0; ring < 80; ring++) {
+    for (let dy = -ring; dy <= ring; dy++) {
+      for (let dx = -ring; dx <= ring; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+        const bb: BB = { id: -1, preset, rot, x: start[0] + dx * 2, y: start[1] + dy * 2 };
+        if (bbFits(bb, layouts, others, board)) return [bb.x, bb.y];
+      }
+    }
+  }
+  void l;
+  return start;
+}
+
+/** Origin (cells) that centres a breadboard on world point (wx, wy). */
+export function originForCentre(wx: number, wy: number, preset: string, rot: number, layouts: Layouts): [number, number] {
+  const [w, h] = sizeCells(layouts[preset], rot);
+  return [Math.round(wx / PITCH - w / 2), Math.round(wy / PITCH - h / 2)];
+}
+
+/** Rotate a breadboard clockwise keeping its centre; returns the new pose. */
+export function rotatedBB(bb: BB, l: Layout): BB {
+  const [w, h] = sizeCells(l, bb.rot);
+  const [w2, h2] = sizeCells(l, bb.rot + 1);
+  return { ...bb, rot: (bb.rot + 1) % 4, x: Math.round(bb.x + w / 2 - w2 / 2), y: Math.round(bb.y + h / 2 - h2 / 2) };
+}
+
+/** Whether world point is inside the breadboard body (the rotated cell box). */
+export function bbContains(bb: BB, l: Layout, wx: number, wy: number): boolean {
+  const r = bbRect(bb, l);
+  return wx >= r.x0 * PITCH && wx <= r.x1 * PITCH && wy >= r.y0 * PITCH && wy <= r.y1 * PITCH;
+}
+
+// ---- hole hit-testing ----
+
+export interface HoleHit {
+  bb: number;
+  hole: string;
+  x: number;
+  y: number;
+}
+/** Nearest hole over all breadboards within `radius` mm (topmost/last board wins ties). */
+export function nearestHole(bbs: BB[], layouts: Layouts, wx: number, wy: number, radius: number): HoleHit | null {
+  let best: HoleHit | null = null;
+  let bd = radius * radius;
+  for (let i = bbs.length - 1; i >= 0; i--) {
+    const bb = bbs[i];
+    const l = layouts[bb.preset];
+    const r = bbRect(bb, l);
+    if (wx < r.x0 * PITCH - radius || wx > r.x1 * PITCH + radius || wy < r.y0 * PITCH - radius || wy > r.y1 * PITCH + radius) continue;
+    // Invert the rotation to look up the few candidate cells instead of scanning every hole.
+    const cx = Math.round(wx / PITCH) - bb.x;
+    const cy = Math.round(wy / PITCH) - bb.y;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const [gx, gy] = [cx + dx, cy + dy];
+        const [lx, ly] = unrotCell(gx, gy, l.w, l.h, bb.rot);
+        const h = holeAtCell(l, lx, ly);
+        if (!h) continue;
+        const [hx, hy] = holeWorld(bb, l, h);
+        const d = (hx - wx) ** 2 + (hy - wy) ** 2;
+        if (d <= bd) {
+          bd = d;
+          best = { bb: bb.id, hole: h.id, x: hx, y: hy };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/** Inverse of rotCell (engine: nearest_hole_mm). */
+export function unrotCell(gx: number, gy: number, w: number, h: number, q: number): [number, number] {
+  switch (((q % 4) + 4) % 4) {
+    case 1:
+      return [gy, h - 1 - gx];
+    case 2:
+      return [w - 1 - gx, h - 1 - gy];
+    case 3:
+      return [w - 1 - gy, gx];
+    default:
+      return [gx, gy];
+  }
+}
+
+// ---- parts ----
+
+export interface PartPin {
+  name: string;
+  hole: string;
+  x: number;
+  y: number;
+}
+export interface PartGeom {
+  pins: PartPin[];
+  /** Pin 0 in world mm: the origin of the part's local frame. */
+  origin: [number, number];
+  /** Total clockwise quarter turns (part + breadboard). */
+  turns: number;
+  /** Body centre and half size in world mm. */
+  centre: [number, number];
+  half: [number, number];
+}
+
+/** Resolve a part to world geometry; null if its breadboard or a leg hole is missing. */
+export function partGeom(part: Part, def: ComponentDef, bbs: BB[], layouts: Layouts): PartGeom | null {
+  const bb = bbs.find((b) => b.id === part.bb);
+  if (!bb) return null;
+  const l = layouts[bb.preset];
+  const r = legHoles(l, def, part.hole, part.rot);
+  if ('error' in r) return null;
+  const pins = r.holes.map((h, i) => {
+    const [x, y] = holeWorld(bb, l, h);
+    return { name: def.pins[i].name, hole: h.id, x, y };
+  });
+  const turns = (part.rot + bb.rot) % 4;
+  const xs = pins.map((p) => p.x);
+  const ys = pins.map((p) => p.y);
+  const centre: [number, number] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  const odd = turns % 2 === 1;
+  const fw = odd ? def.footprint.height_mm : def.footprint.width_mm;
+  const fh = odd ? def.footprint.width_mm : def.footprint.height_mm;
+  return {
+    pins,
+    origin: [pins[0].x, pins[0].y],
+    turns,
+    centre,
+    half: [Math.max(fw / 2, PITCH * 0.6), Math.max(fh / 2, PITCH * 0.6)],
+  };
+}
+
+export const partContains = (g: PartGeom, wx: number, wy: number) =>
+  Math.abs(wx - g.centre[0]) <= g.half[0] && Math.abs(wy - g.centre[1]) <= g.half[1];
+
+/** Pin of a part within `radius` mm, or null. For wires. */
+export function partPinNear(g: PartGeom, wx: number, wy: number, radius: number): PartPin | null {
+  let best: PartPin | null = null;
+  let bd = radius * radius;
+  for (const p of g.pins) {
+    const d = (p.x - wx) ** 2 + (p.y - wy) ** 2;
+    if (d <= bd) {
+      bd = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+/** Resistor colour code: [band1, band2, multiplier] colour names, or null for 0 / out of range. */
+export function resistorBands(ohms: number): [string, string, string] | null {
+  if (!(ohms >= 1)) return null;
+  const names = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'grey', 'white'];
+  let exp = Math.floor(Math.log10(ohms)) - 1;
+  let sig = Math.round(ohms / 10 ** exp);
+  if (sig >= 100) {
+    sig = Math.round(sig / 10);
+    exp += 1;
+  }
+  if (exp < -2 || exp > 9) return null;
+  const mult = exp === -1 ? 'gold' : exp === -2 ? 'silver' : names[exp];
+  return [names[Math.floor(sig / 10)], names[sig % 10], mult];
+}

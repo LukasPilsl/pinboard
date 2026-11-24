@@ -1,24 +1,44 @@
 <script lang="ts">
   import { getBoard, type BoardInfo } from '../api';
   import type { BoardData } from '../board';
+  import { CircuitStore } from '../circuit/store.svelte';
   import TopBar from './TopBar.svelte';
   import ComponentsPanel from './ComponentsPanel.svelte';
   import Canvas from './canvas/Canvas.svelte';
+  import Toasts from './Toasts.svelte';
   import StatusBar from './StatusBar.svelte';
 
   let { board, onhome }: { board: BoardInfo; onhome: () => void } = $props();
   let mode = $state<'build' | 'program'>('build');
   let data = $state<BoardData | null>(null);
+  const store = new CircuitStore();
+  // Exposed for the screenshot scenarios (lights an LED without a simulation).
+  (window as unknown as { __pinboard: CircuitStore }).__pinboard = store;
+
   $effect(() => {
-    getBoard(board.id).then((d) => (data = d));
+    getBoard(board.id).then((d) => {
+      data = d;
+      void store.init(d.id, d.art.width_mm, d.art.height_mm);
+    });
   });
 </script>
 
 <div class="shell" data-testid="shell">
-  <TopBar {onhome} bind:mode />
+  <TopBar
+    {onhome}
+    bind:mode
+    canUndo={store.canUndo}
+    canRedo={store.canRedo}
+    onundo={() => store.undo()}
+    onredo={() => store.redo()}
+    oncheck={() => store.check()}
+  />
   <div class="body">
-    <ComponentsPanel />
-    <Canvas {data} />
+    <ComponentsPanel {store} />
+    <div class="stage">
+      <Canvas {data} {store} />
+      <Toasts {store} />
+    </div>
   </div>
   <StatusBar board={board.name} />
 </div>
@@ -34,5 +54,11 @@
     flex: 1;
     display: flex;
     min-height: 0;
+  }
+  .stage {
+    flex: 1;
+    position: relative;
+    display: flex;
+    min-width: 0;
   }
 </style>

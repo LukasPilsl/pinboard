@@ -1,5 +1,7 @@
 import { parse } from 'smol-toml';
 import type { BoardData } from './board';
+import type { CheckResult, CircuitSpec, ComponentDef, Layout, PlacementReq, PlacementResult, PresetInfo } from './circuit/types';
+import { mockCircuitCheck, mockComponents, mockLayout, mockPlacementCheck, mockPresets } from './circuit/mock';
 import unoToml from '@boards/uno/board.toml?raw';
 import unoArt from '@boards/uno/art.json?raw';
 import megaToml from '@boards/mega2560/board.toml?raw';
@@ -108,3 +110,32 @@ export const onSimSnapshot = (cb: (s: SimSnapshot) => void) => listenEvent<SimSn
 /** Emitted when the OS opens a `.pinboard` file (double-click / CLI argument). */
 export const onProjectOpened = (cb: (p: ProjectInfo) => void) => listenEvent<ProjectInfo>('project-opened', cb);
 export const onProjectOpenFailed = (cb: (err: string) => void) => listenEvent<string>('project-open-failed', cb);
+
+// ---- circuit commands (src-tauri/src/circuit_cmds.rs); browser mode uses circuit/mock.ts ----
+async function invokeCmd<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<T>(cmd, args);
+}
+export const breadboardPresets = async (): Promise<PresetInfo[]> =>
+  inTauri() ? invokeCmd('breadboard_presets', {}) : mockPresets();
+export const breadboardLayout = async (preset: string): Promise<Layout> =>
+  inTauri() ? invokeCmd('breadboard_layout', { preset }) : mockLayout(preset);
+export const componentLibrary = async (): Promise<ComponentDef[]> =>
+  inTauri() ? invokeCmd('component_library', {}) : mockComponents();
+export const circuitCheck = async (spec: CircuitSpec): Promise<CheckResult> =>
+  inTauri() ? invokeCmd('circuit_check', { spec }) : mockCircuitCheck(spec);
+export const placementCheck = async (req: PlacementReq): Promise<PlacementResult> =>
+  inTauri() ? invokeCmd('placement_check', { req }) : mockPlacementCheck(req);
+
+/** Starter templates (stub: names and descriptions from firmware/; loading is not wired yet). */
+export interface Template {
+  id: string;
+  name: string;
+  hint: string;
+}
+export const TEMPLATES: Template[] = [
+  { id: 'blink', name: 'Blink', hint: 'Toggle the built-in LED' },
+  { id: 'adc_read', name: 'Analog read', hint: 'Read A0 and print it' },
+  { id: 'millis_pwm', name: 'Millis and PWM', hint: 'Timer0 timing and fading' },
+  { id: 'serial_hello', name: 'Serial hello', hint: 'Print over the serial port' },
+];

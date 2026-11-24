@@ -6,7 +6,16 @@
   import ThemeToggle from './ThemeToggle.svelte';
   import ModeSwitch from './ModeSwitch.svelte';
 
-  let { onhome, mode = $bindable('build') }: { onhome: () => void; mode?: 'build' | 'program' } = $props();
+  interface Props {
+    onhome: () => void;
+    mode?: 'build' | 'program';
+    canUndo?: boolean;
+    canRedo?: boolean;
+    onundo?: () => void;
+    onredo?: () => void;
+    oncheck?: () => void;
+  }
+  let { onhome, mode = $bindable('build'), canUndo = false, canRedo = false, onundo, onredo, oncheck }: Props = $props();
   let speed = $state(1);
 </script>
 
@@ -18,10 +27,10 @@
   <div class="group centre">
     <IconButton icon={Maximize} label="Fit to view" text="Fit" onclick={() => window.dispatchEvent(new Event('pinboard:fit'))} />
     <span class="div"></span>
-    <IconButton icon={Undo2} label="Undo" />
-    <IconButton icon={Redo2} label="Redo" />
+    <IconButton icon={Undo2} label="Undo" disabled={!canUndo} onclick={onundo} />
+    <IconButton icon={Redo2} label="Redo" disabled={!canRedo} onclick={onredo} />
     <span class="div"></span>
-    <IconButton icon={CircleCheck} label="Check circuit" text="Check" />
+    <IconButton icon={CircleCheck} label="Check circuit" text="Check" onclick={oncheck} />
   </div>
   <div class="right">
     <div class="group">
