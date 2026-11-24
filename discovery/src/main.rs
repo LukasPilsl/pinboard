@@ -27,7 +27,8 @@ fn main() {
         let sk = std::path::Path::new(sk);
         let r = if mode == "--install" {
             let exe = std::env::current_exe().expect("current exe");
-            install::install(sk, &exe).map(|p| format!("installed {}", p.display()))
+            install::install(sk, &exe, &exe.with_file_name("pinboard-monitor"))
+                .map(|p| format!("installed {}", p.display()))
         } else {
             install::uninstall(sk).map(|_| "uninstalled".to_string())
         };

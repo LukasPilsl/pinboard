@@ -1,7 +1,8 @@
 name=Pinboard Virtual Boards
-version=0.1.0
+version=0.2.0
 # Keep the builtin discoveries so real boards stay listed; add ours via the dev pattern syntax.
 pluggable_discovery.required.0=builtin:serial-discovery
 pluggable_discovery.required.1=builtin:mdns-discovery
 pluggable_discovery.pinboard.pattern="{runtime.platform.path}/bin/pinboard-discovery"
 pluggable_monitor.required.serial=builtin:serial-monitor
+pluggable_monitor.required.pinboard=pinboard:pinboard-monitor

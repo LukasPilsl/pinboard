@@ -27,7 +27,7 @@
     "active": true,
     "targets": "all",
     "icon": ["icons/icon.png"],
-    "externalBin": ["binaries/pinboard-discovery"],
+    "externalBin": ["binaries/pinboard-discovery", "binaries/pinboard-monitor"],
     "fileAssociations": [
       {
         "ext": ["pinboard"],

@@ -38,6 +38,16 @@ fn find_bundled_discovery() -> Option<PathBuf> {
     c.into_iter().find(|p| p.is_file())
 }
 
+/// The monitor sidecar sits beside the discovery one under the same naming scheme
+/// (`pinboard-discovery[-<triple>]` -> `pinboard-monitor[-<triple>]`).
+fn monitor_for(discovery: &std::path::Path) -> PathBuf {
+    let name = discovery
+        .file_name()
+        .map(|n| n.to_string_lossy().replacen("discovery", "monitor", 1))
+        .unwrap_or_default();
+    discovery.with_file_name(name)
+}
+
 #[derive(Debug, Clone)]
 pub struct SerialConfig {
     /// Arduino sketchbook (contains `hardware/`). `PINBOARD_SKETCHBOOK` overrides.
@@ -499,11 +509,26 @@ impl Backend {
             .discovery_bin
             .clone()
             .ok_or("pinboard-discovery executable not found next to the app")?;
-        let dir = pinboard_discovery::install::install(&sk, &bin).map_err(|e| e.to_string())?;
-        Ok(["platform.txt", "boards.txt", "bin/pinboard-discovery"]
+        let mon = monitor_for(&bin);
+        if !mon.is_file() {
+            return Err(format!(
+                "pinboard-monitor executable not found: {}",
+                mon.display()
+            ));
+        }
+        let dir =
+            pinboard_discovery::install::install(&sk, &bin, &mon).map_err(|e| e.to_string())?;
+        let mut out: Vec<String> = ["platform.txt", "boards.txt", "bin/pinboard-discovery"]
             .iter()
             .map(|f| dir.join(f).to_string_lossy().into_owned())
-            .collect())
+            .collect();
+        out.push(
+            sk.join(pinboard_discovery::install::MONITOR_DIR)
+                .join("pinboard-monitor")
+                .to_string_lossy()
+                .into_owned(),
+        );
+        Ok(out)
     }
 
     pub fn serial_port_uninstall(&self) -> Result<(), String> {
@@ -586,12 +611,13 @@ mod tests {
         let b = Backend::new(root, d.path().join("recent.json")).unwrap();
         let fake_bin = d.path().join("fake-discovery");
         std::fs::write(&fake_bin, "bin").unwrap();
+        std::fs::write(d.path().join("fake-monitor"), "bin").unwrap();
         let mut c = cfg(d.path());
         c.discovery_bin = Some(fake_bin);
         b.set_serial_config(c.clone());
         assert_eq!(b.serial_port_status().state, "not_installed");
         let files = b.serial_port_install().unwrap();
-        assert_eq!(files.len(), 3);
+        assert_eq!(files.len(), 4);
         assert!(files
             .iter()
             .all(|f| f.starts_with(d.path().to_str().unwrap())));
@@ -950,7 +976,7 @@ mod tests {
         assert!(ours.is_object(), "port {port} not listed: {out}");
         assert_eq!(ours["port"]["properties"]["vid"], "0x2341");
         assert_eq!(ours["port"]["properties"]["pid"], pid);
-        assert_eq!(ours["port"]["protocol"], "serial");
+        assert_eq!(ours["port"]["protocol"], "pinboard");
         if ours["matching_boards"][0]["fqbn"] != fqbn {
             eprintln!("WARN: {port} matched no {fqbn} after retries: {ours}");
         }
@@ -960,5 +986,137 @@ mod tests {
         b.set_program_mode_enabled(Some(true)).unwrap();
         assert!(!list().contains("pinboard-"), "listed in Program mode");
         eprintln!("OK: arduino-cli lists {port} as {board} (2341:{pid}), fqbn {fqbn}");
+    }
+
+    /// Real chain, all in scratch dirs: install, `arduino-cli upload` (protocol pinboard, the
+    /// serial_echo sketch) and `arduino-cli monitor` echo round trip, per board and monitor baud.
+    /// Run with `scripts/ide-visibility-check.sh`. Needs PINBOARD_ARDUINO_CLI and a read-only
+    /// Arduino data dir with the arduino:avr core (PINBOARD_ARDUINO_PACKAGES, default
+    /// ~/Library/Arduino15/packages/arduino); it is copied into the scratch data dir.
+    #[test]
+    #[ignore]
+    fn arduino_cli_uploads_and_monitor_echoes() {
+        use std::io::{Read, Write};
+        use std::process::{Command as P, Stdio};
+        let cli = std::env::var("PINBOARD_ARDUINO_CLI").expect("PINBOARD_ARDUINO_CLI");
+        let src = std::env::var("PINBOARD_ARDUINO_PACKAGES").unwrap_or_else(|_| {
+            format!(
+                "{}/Library/Arduino15/packages/arduino",
+                std::env::var("HOME").unwrap()
+            )
+        });
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        for (board, fqbn, baud) in [
+            ("mega2560", "arduino:avr:mega", "9600"),
+            ("uno", "arduino:avr:uno", "115200"),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let b = Backend::new(root.clone(), d.path().join("recent.json")).unwrap();
+            let mut c = cfg(d.path());
+            c.discovery_bin = find_bundled_discovery();
+            b.set_serial_config(c.clone());
+            let data = d.path().join("data");
+            std::fs::create_dir_all(data.join("packages")).unwrap();
+            let st = P::new("cp")
+                .args(["-R", &src, data.join("packages").to_str().unwrap()])
+                .status()
+                .unwrap();
+            assert!(st.success());
+            let yaml = d.path().join("arduino-cli.yaml");
+            std::fs::write(
+                &yaml,
+                format!(
+                    "directories:\n  user: {}\n  data: {}\n  downloads: {}\n",
+                    c.sketchbook.as_ref().unwrap().display(),
+                    data.display(),
+                    d.path().join("dl").display()
+                ),
+            )
+            .unwrap();
+            b.set_scratch_board(Some(board.into()));
+            b.serial_port_install().unwrap();
+            let port = b.serial_port_status().port.expect("port exposed");
+            let hex = root.join(format!("firmware/out/serial_echo_{board}.hex"));
+            let cli_cmd = |args: &[&str]| {
+                let mut p = P::new(&cli);
+                p.args(["--config-file", yaml.to_str().unwrap()]).args(args);
+                p.env("PINBOARD_PORTS_DIR", c.ports_dir.as_ref().unwrap());
+                p
+            };
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            std::thread::scope(|sc| {
+                sc.spawn(|| {
+                    while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                        b.poll_snapshot(Instant::now());
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                });
+                let up = cli_cmd(&[
+                    "upload",
+                    "-p",
+                    &port,
+                    "--protocol",
+                    "pinboard",
+                    "-b",
+                    fqbn,
+                    "--input-file",
+                    hex.to_str().unwrap(),
+                    "-v",
+                ])
+                .output()
+                .unwrap();
+                eprintln!(
+                    "== upload {board}: {:?}\n{}{}",
+                    up.status,
+                    String::from_utf8_lossy(&up.stdout),
+                    String::from_utf8_lossy(&up.stderr)
+                );
+                assert!(up.status.success(), "upload failed for {board}");
+                let cfgarg = format!("baudrate={baud}");
+                let mut mon = cli_cmd(&[
+                    "monitor",
+                    "-p",
+                    &port,
+                    "--protocol",
+                    "pinboard",
+                    "-b",
+                    fqbn,
+                    "--config",
+                    &cfgarg,
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+                let mut out = mon.stdout.take().unwrap();
+                let rd = std::thread::spawn(move || {
+                    let mut v = Vec::new();
+                    let mut buf = [0u8; 256];
+                    while let Ok(n) = out.read(&mut buf) {
+                        if n == 0 {
+                            break;
+                        }
+                        v.extend_from_slice(&buf[..n]);
+                    }
+                    v
+                });
+                std::thread::sleep(Duration::from_millis(1500));
+                let mut sin = mon.stdin.take().unwrap();
+                sin.write_all(b"pinboard-echo-42\n").unwrap();
+                sin.flush().unwrap();
+                std::thread::sleep(Duration::from_secs(3));
+                let _ = mon.kill();
+                let _ = mon.wait();
+                let got = String::from_utf8_lossy(&rd.join().unwrap()).into_owned();
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+                eprintln!("== monitor {board} @{baud} received: {got:?}");
+                assert!(
+                    got.contains("pinboard-echo-42"),
+                    "no echo for {board}: {got:?}"
+                );
+            });
+        }
+        eprintln!("OK: arduino-cli upload + monitor echo, uno and mega");
     }
 }

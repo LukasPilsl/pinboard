@@ -9,6 +9,8 @@
   import Toasts from './Toasts.svelte';
   import StatusBar from './StatusBar.svelte';
   import ProgramMode from '../program/ProgramMode.svelte';
+  import SerialDrawer from '../serial/SerialDrawer.svelte';
+  import { serial } from '../program/serialStore.svelte';
   import { hasUnsavedWork } from '../program/unsaved';
   import { session } from '../project/session.svelte';
   import { fromProject } from '../project/fromProject';
@@ -22,6 +24,14 @@
   (window as unknown as { __pinboard: CircuitStore }).__pinboard = store;
 
   sim.start();
+  serial.start(); // collect the sketch's USART0 output also while the Build-mode drawer is closed
+  let monitorOpen = $state(false);
+  {
+    // dev/screenshot hooks (browser mode has no simulator)
+    const w = window as unknown as { __pbSerial?: (s: string) => void; __pbConnect?: (c: boolean) => void };
+    w.__pbSerial = (t) => serial.feedText(t);
+    w.__pbConnect = (c) => (serial.connected = c);
+  }
   const loadTemplate = (id: string) => sim.loadTemplate(id, board.id, store);
   const loadHex = () => sim.loadHexFile(board.id, store);
 
@@ -98,7 +108,8 @@
         <Toasts {store} />
       </div>
     </div>
-    <StatusBar board={board.name} />
+    {#if monitorOpen}<SerialDrawer onclose={() => (monitorOpen = false)} />{/if}
+    <StatusBar board={board.name} bind:monitorOpen />
   {/if}
 </div>
 

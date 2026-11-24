@@ -7,3 +7,4 @@ description = "Arduino pluggable-discovery tool that lists Pinboard virtual seri
 
 [dependencies]
 serde_json = "1"
+libc = "0.2"

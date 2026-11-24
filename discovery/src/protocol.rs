@@ -108,7 +108,7 @@ pub fn port_json(p: &PortEntry) -> Value {
     json!({
         "address": p.address,
         "label": p.address,
-        "protocol": "serial",
+        "protocol": "pinboard",
         "protocolLabel": "Pinboard virtual serial port",
         "hardwareId": p.id,
         "properties": {
@@ -127,7 +127,7 @@ pub fn add(p: &PortEntry) -> String {
     line(json!({"eventType":"add","port":port_json(p)}))
 }
 pub fn remove(address: &str) -> String {
-    line(json!({"eventType":"remove","port":{"address":address,"protocol":"serial"}}))
+    line(json!({"eventType":"remove","port":{"address":address,"protocol":"pinboard"}}))
 }
 
 /// Diff two snapshots into add/remove event lines (changed entries are re-added).
@@ -212,7 +212,7 @@ mod tests {
         let port = &v["port"];
         assert_eq!(port["address"], "/tmp/pty");
         assert_eq!(port["label"], "/tmp/pty");
-        assert_eq!(port["protocol"], "serial");
+        assert_eq!(port["protocol"], "pinboard");
         assert_eq!(port["properties"]["vid"], "0x2341");
         assert_eq!(port["properties"]["pid"], "0x0043");
         assert_eq!(port["properties"]["serialNumber"], "i1");
@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(m["ports"][0]["properties"]["pid"], "0x0042");
         let r: Value = serde_json::from_str(&remove("/a")).unwrap();
         assert_eq!(r["port"]["address"], "/a");
-        assert_eq!(r["port"]["protocol"], "serial");
+        assert_eq!(r["port"]["protocol"], "pinboard");
         assert!(r["port"].get("properties").is_none());
     }
 

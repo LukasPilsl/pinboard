@@ -110,6 +110,7 @@ mod tests {
                 "blink",
                 "blink_classic",
                 "millis_pwm",
+                "serial_echo",
                 "serial_hello"
             ]
         );
@@ -117,7 +118,7 @@ mod tests {
             .iter()
             .all(|e| e.1.to_string_lossy().ends_with("_uno.hex")));
         let mega = examples(&root(), "mega2560");
-        assert_eq!(mega.len(), 5);
+        assert_eq!(mega.len(), 6);
         assert!(mega
             .iter()
             .all(|e| e.1.to_string_lossy().ends_with("_mega2560.hex")));

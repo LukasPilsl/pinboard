@@ -50,24 +50,26 @@ fn stage_discovery() {
     } else {
         ""
     };
-    let built = out
-        .join(&target)
-        .join(if release { "release" } else { "debug" })
-        .join(format!("pinboard-discovery{exe}"));
-    let dst_dir = manifest.join("binaries");
-    std::fs::create_dir_all(&dst_dir).expect("create binaries dir");
-    let dst = dst_dir.join(format!("pinboard-discovery-{target}{exe}"));
-    // Only rewrite when changed so tauri-build does not retrigger needlessly.
-    let new = std::fs::read(&built).expect("read built discovery binary");
-    if std::fs::read(&dst).map(|o| o != new).unwrap_or(true) {
-        std::fs::write(&dst, new).expect("stage discovery sidecar");
-    }
-    // Always executable, also when the contents were unchanged: Tauri copies this file over
-    // target/<profile>/pinboard-discovery, and a plain write would leave it 0644.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755))
-            .expect("chmod sidecar");
+    for bin in ["pinboard-discovery", "pinboard-monitor"] {
+        let built = out
+            .join(&target)
+            .join(if release { "release" } else { "debug" })
+            .join(format!("{bin}{exe}"));
+        let dst_dir = manifest.join("binaries");
+        std::fs::create_dir_all(&dst_dir).expect("create binaries dir");
+        let dst = dst_dir.join(format!("{bin}-{target}{exe}"));
+        // Only rewrite when changed so tauri-build does not retrigger needlessly.
+        let new = std::fs::read(&built).expect("read built binary");
+        if std::fs::read(&dst).map(|o| o != new).unwrap_or(true) {
+            std::fs::write(&dst, new).expect("stage sidecar");
+        }
+        // Always executable, also when the contents were unchanged: Tauri copies this file over
+        // target/<profile>/pinboard-discovery, and a plain write would leave it 0644.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod sidecar");
+        }
     }
 }

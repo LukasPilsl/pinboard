@@ -61,7 +61,7 @@ fn check_not_foreign(dir: &Path) -> std::io::Result<()> {
             "bin" => {
                 for f in std::fs::read_dir(ent.path())? {
                     let n = f?.file_name();
-                    if n != "pinboard-discovery" && n != ".pinboard-discovery.tmp" {
+                    if n != "pinboard-discovery" && n != "pinboard-discovery.tmp-pinboard" {
                         return Err(foreign());
                     }
                 }
@@ -72,29 +72,42 @@ fn check_not_foreign(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Monitor tool location below the sketchbook (version must match `pluggable_monitor.required`).
+pub const MONITOR_DIR: &str = "hardware/pinboard/tools/pinboard-monitor/0.1.0";
+
+fn copy_exec(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let same = matches!((src.canonicalize(), dst.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if same {
+        return Ok(());
+    }
+    let tmp = dst.with_extension("tmp-pinboard");
+    std::fs::copy(src, &tmp)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+    }
+    std::fs::rename(&tmp, dst)
+}
+
 /// Writes `<sketchbook>/hardware/pinboard/avr/{platform.txt,boards.txt,bin/pinboard-discovery}`.
 /// `discovery_bin` is the compiled discovery executable to copy. Returns the platform dir.
 /// Safe to call repeatedly, also with the already installed binary as the source.
 /// Refuses to touch a platform folder that belongs to something else.
-pub fn install(sketchbook: &Path, discovery_bin: &Path) -> std::io::Result<PathBuf> {
+pub fn install(
+    sketchbook: &Path,
+    discovery_bin: &Path,
+    monitor_bin: &Path,
+) -> std::io::Result<PathBuf> {
     let dir = sketchbook.join("hardware/pinboard/avr");
     check_not_foreign(&dir)?;
     std::fs::create_dir_all(dir.join("bin"))?;
-    let dst = dir.join("bin/pinboard-discovery");
-    let same = matches!(
-        (discovery_bin.canonicalize(), dst.canonicalize()),
-        (Ok(a), Ok(b)) if a == b
-    );
-    if !same {
-        let tmp = dir.join("bin/.pinboard-discovery.tmp");
-        std::fs::copy(discovery_bin, &tmp)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
-        }
-        std::fs::rename(&tmp, &dst)?;
-    }
+    copy_exec(discovery_bin, &dir.join("bin/pinboard-discovery"))?;
+    // The monitor is a tool of the `pinboard` package (hardware/pinboard/tools/<name>/<ver>/),
+    // which is how a platform without a package index can bind a monitor to a protocol.
+    let tool = sketchbook.join(MONITOR_DIR);
+    std::fs::create_dir_all(&tool)?;
+    copy_exec(monitor_bin, &tool.join("pinboard-monitor"))?;
     write_atomic(&dir.join("platform.txt"), PLATFORM_TXT.as_bytes())?;
     write_atomic(&dir.join("boards.txt"), BOARDS_TXT.as_bytes())?;
     Ok(dir)
@@ -119,7 +132,7 @@ pub fn uninstall(sketchbook: &Path) -> std::io::Result<()> {
     }
     for f in [
         "bin/pinboard-discovery",
-        "bin/.pinboard-discovery.tmp",
+        "bin/pinboard-discovery.tmp-pinboard",
         "platform.txt",
         "platform.tmp-pinboard",
         "boards.txt",
@@ -130,8 +143,23 @@ pub fn uninstall(sketchbook: &Path) -> std::io::Result<()> {
             _ => {}
         }
     }
+    let tool = sketchbook.join(MONITOR_DIR);
+    for f in ["pinboard-monitor", "pinboard-monitor.tmp-pinboard"] {
+        match std::fs::remove_file(tool.join(f)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
     // remove_dir only succeeds on empty directories.
-    for d in [dir.join("bin"), dir.clone(), hw.join("pinboard"), hw] {
+    for d in [
+        tool.clone(),
+        hw.join("pinboard/tools/pinboard-monitor"),
+        hw.join("pinboard/tools"),
+        dir.join("bin"),
+        dir.clone(),
+        hw.join("pinboard"),
+        hw,
+    ] {
         let _ = std::fs::remove_dir(d);
     }
     Ok(())
@@ -154,15 +182,18 @@ mod tests {
         let fake = d.join("fake");
         std::fs::write(&fake, "binary-bytes").unwrap();
         let sk = d.join("sk");
-        let p = install(&sk, &fake).unwrap();
+        let p = install(&sk, &fake, &fake).unwrap();
         let bin = p.join("bin/pinboard-discovery");
         assert!(p.join("platform.txt").is_file() && p.join("boards.txt").is_file());
-        install(&sk, &fake).unwrap();
+        install(&sk, &fake, &fake).unwrap();
         assert_eq!(std::fs::metadata(&bin).unwrap().len(), 12);
         // source is the installed copy itself
-        install(&sk, &bin).unwrap();
+        install(&sk, &bin, &fake).unwrap();
         assert_eq!(std::fs::read(&bin).unwrap(), b"binary-bytes");
-        assert!(!p.join("bin/.pinboard-discovery.tmp").exists());
+        assert!(!p.join("bin/pinboard-discovery.tmp-pinboard").exists());
+        let mon = sk.join(MONITOR_DIR).join("pinboard-monitor");
+        assert_eq!(std::fs::read(&mon).unwrap(), b"binary-bytes");
+        install(&sk, &fake, &mon).unwrap();
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -174,7 +205,7 @@ mod tests {
         let dir = d.join("sk/hardware/pinboard/avr");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("platform.txt"), "name=Someone Else\n").unwrap();
-        let e = install(&d.join("sk"), &fake).unwrap_err();
+        let e = install(&d.join("sk"), &fake, &fake).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(
             std::fs::read_to_string(dir.join("platform.txt")).unwrap(),
@@ -193,7 +224,7 @@ mod tests {
         let dir = sk.join("hardware/pinboard/avr");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("platform.txt"), b"\xff\xfe").unwrap();
-        assert!(install(&sk, &fake).is_err());
+        assert!(install(&sk, &fake, &fake).is_err());
         assert!(uninstall(&sk).is_err());
         assert_eq!(
             std::fs::read(dir.join("platform.txt")).unwrap(),
@@ -203,13 +234,13 @@ mod tests {
         // foreign boards.txt without platform.txt
         std::fs::remove_file(dir.join("platform.txt")).unwrap();
         std::fs::write(dir.join("boards.txt"), "mine\n").unwrap();
-        assert!(install(&sk, &fake).is_err());
+        assert!(install(&sk, &fake, &fake).is_err());
         assert_eq!(std::fs::read(dir.join("boards.txt")).unwrap(), b"mine\n");
         std::fs::remove_file(dir.join("boards.txt")).unwrap();
         // foreign bin/ content
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         std::fs::write(dir.join("bin/tool"), "t").unwrap();
-        assert!(install(&sk, &fake).is_err());
+        assert!(install(&sk, &fake, &fake).is_err());
         assert!(dir.join("bin/tool").is_file());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -220,12 +251,12 @@ mod tests {
         let fake = d.join("fake");
         std::fs::write(&fake, "x").unwrap();
         let sk = d.join("sk");
-        install(&sk, &fake).unwrap();
+        install(&sk, &fake, &fake).unwrap();
         uninstall(&sk).unwrap();
         assert!(!sk.join("hardware").exists());
         assert!(sk.exists());
         // other content is preserved
-        install(&sk, &fake).unwrap();
+        install(&sk, &fake, &fake).unwrap();
         std::fs::create_dir_all(sk.join("hardware/other")).unwrap();
         std::fs::write(sk.join("hardware/pinboard/keep.txt"), "k").unwrap();
         uninstall(&sk).unwrap();

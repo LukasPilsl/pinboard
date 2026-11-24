@@ -1,7 +1,7 @@
 <script lang="ts">
   import { sim } from '../sim/sim.svelte';
   import SerialPanel from '../serial/SerialPanel.svelte';
-  let { board }: { board: string } = $props();
+  let { board, monitorOpen = $bindable(false) }: { board: string; monitorOpen?: boolean } = $props();
   const running = $derived(sim.running);
   const fmtSpeed = (s: number) => (s >= 1 ? s.toFixed(s >= 10 ? 0 : 1) : s.toFixed(2)) + '×';
   const achieved = $derived(sim.achieved);
@@ -19,6 +19,7 @@
     t = {sim.simSeconds.toFixed(2)} s at {achieved === null ? fmtSpeed(sim.speed) : fmtSpeed(achieved)}{achieved !== null && Math.abs(achieved - sim.speed) / sim.speed > 0.05 ? ` (${fmtSpeed(sim.speed)} requested)` : ''}
   </span>
   <span>{mhz} MHz</span>
+  <button class="mon" class:on={monitorOpen} data-testid="serial-monitor-toggle" aria-pressed={monitorOpen} title="Show what the sketch prints and send text to it" onclick={() => (monitorOpen = !monitorOpen)}>Serial Monitor</button>
   <SerialPanel />
   <span class:err={!!sim.error}>{status}</span>
 </footer>
@@ -34,6 +35,18 @@
     border-top: 1px solid var(--border);
     color: var(--text-3);
     font-size: 11.5px;
+  }
+  .mon {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .mon.on {
+    color: var(--text);
+    text-decoration: underline;
   }
   .err {
     color: var(--danger);

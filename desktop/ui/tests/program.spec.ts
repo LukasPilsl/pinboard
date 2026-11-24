@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const BASE = 'http://localhost:4173';
+const BASE = `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 
 async function open(page: Page, theme: 'light' | 'dark', enabled: boolean | null) {
   await page.addInitScript(
