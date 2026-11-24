@@ -1,7 +1,7 @@
 <script lang="ts">
   // Renders art.json as flat vector shapes in world mm. Everything here is plain SVG, so it stays crisp at any zoom.
   import type { BoardData, Shape } from '../../board';
-  import { PALETTES, PART_FILL, arcPath, keepLabel, labelText } from './artStyle';
+  import { PALETTES, PART_FILL, R_BODY, R_SMD, SILK, arcPath, bodyFill, keepLabel, labelSize, labelText, resolveLabel, type Box } from './artStyle';
   import type { Pin } from './pins';
   import Led from './Led.svelte';
 
@@ -35,27 +35,23 @@
     headers.some((h) => x >= h.bbox[0] - 0.2 && x <= h.bbox[2] + 0.2 && y >= h.bbox[1] - 0.2 && y <= h.bbox[3] + 0.2);
   const nearLed = (x: number, y: number) =>
     ledParts.some((c) => x > c.bbox[0] - 6 && x < c.bbox[2] + 6 && y > c.bbox[1] - 6 && y < c.bbox[3] + 6);
-  /** Eagle writes upside-down (180 deg) text as right-reading text that ends at x. */
-  function place(l: (typeof art.labels)[number]) {
-    const size = l.size_mm * 0.92;
-    const rot = l.rotation_deg === 180 ? 0 : l.rotation_deg;
-    const len = labelText(l.text).length * size * 0.62;
-    let x = l.x_mm;
-    let end = l.rotation_deg === 180;
-    if (rot === 0) {
-      // keep section labels off the mounting holes: slide left until clear
-      for (let i = 0; i < 40; i++) {
-        const x0 = end ? x - len : x;
-        const hit = holes.some(
-          (h) => Math.abs(h.y - l.y_mm + size / 3) < h.r + size / 2 && x0 < h.x + h.r + 0.6 && x0 + len > h.x - h.r - 0.6,
+  /** Eagle writes upside-down (180 deg) text as right-reading text that ends at x. Labels are placed in order,
+   * each kept clear of mounting holes and of labels already placed. */
+  const labels = $derived.by(() => {
+    const placed: Box[] = [];
+    return art.labels
+      .filter((l) => keepLabel(l.text) && (l.text === 'ON' || !nearLed(l.x_mm, l.y_mm)))
+      .map((l) => {
+        const rot = l.rotation_deg === 180 ? 0 : l.rotation_deg;
+        const { label, box } = resolveLabel(
+          { text: labelText(l.text), x: l.x_mm, y: l.y_mm, size: labelSize(l.size_mm), rot, end: l.rotation_deg === 180 },
+          holes.map((h) => ({ x: h.x as number, y: h.y as number, r: h.r as number })),
+          placed,
         );
-        if (!hit) break;
-        x -= 0.5;
-      }
-    }
-    return { text: labelText(l.text), x, y: l.y_mm, size, rot, end, px: l.size_mm * k };
-  }
-  const labels = $derived(art.labels.filter((l) => keepLabel(l.text) && (l.text === 'ON' || !nearLed(l.x_mm, l.y_mm))).map(place));
+        placed.push(box);
+        return { ...label, px: label.size * k };
+      });
+  });
 </script>
 
 <defs>
@@ -64,15 +60,38 @@
     <stop offset="1" stop-color={pal.bottom} />
   </linearGradient>
   <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#eef0f4" />
-    <stop offset="1" stop-color="#b8bec9" />
+    <stop offset="0" stop-color="#f4f6f9" />
+    <stop offset="0.5" stop-color="#d3d8e0" />
+    <stop offset="1" stop-color="#a9b0bc" />
+  </linearGradient>
+  <linearGradient id="plastic-{data.id}" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#2d333c" />
+    <stop offset="1" stop-color="#15181e" />
+  </linearGradient>
+  <linearGradient id="ic-{data.id}" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3b424d" />
+    <stop offset="1" stop-color="#1b1f26" />
+  </linearGradient>
+  <linearGradient id="smd-{data.id}" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#d9ceb6" />
+    <stop offset="1" stop-color="#b9ac90" />
+  </linearGradient>
+  <linearGradient id="gold-{data.id}" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#f3d77a" />
+    <stop offset="1" stop-color="#c79a2e" />
+  </linearGradient>
+  <linearGradient id="bevel-{data.id}" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.22" />
+    <stop offset="0.12" stop-color="#ffffff" stop-opacity="0" />
+    <stop offset="0.88" stop-color="#000000" stop-opacity="0" />
+    <stop offset="1" stop-color="#000000" stop-opacity="0.25" />
   </linearGradient>
   <filter id="board-shadow" x="-10%" y="-10%" width="120%" height="125%">
     <feDropShadow dx="0" dy="1.6" stdDeviation="2.2" flood-color="#0b1220" flood-opacity="0.28" />
     <feDropShadow dx="0" dy="0.3" stdDeviation="0.4" flood-color="#0b1220" flood-opacity="0.35" />
   </filter>
   <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
-    <feGaussianBlur stdDeviation="0.9" />
+    <feGaussianBlur stdDeviation="1.4" />
   </filter>
 </defs>
 
@@ -85,8 +104,7 @@
     stroke-linejoin="round"
     filter="url(#board-shadow)"
   />
-  <!-- subtle inner highlight along the edge -->
-  <polygon points={outlinePts} fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="0.5" stroke-linejoin="round" transform="translate(0 0.25)" clip-path="none" style="mix-blend-mode: screen" />
+  <polygon points={outlinePts} fill="url(#bevel-{data.id})" stroke="#ffffff" stroke-opacity="0.14" stroke-width="0.3" stroke-linejoin="round" pointer-events="none" />
 
   <!-- mounting holes -->
   {#each holes as h}
@@ -94,20 +112,27 @@
     <circle cx={h.x} cy={h.y} r={h.r - 0.7} fill="var(--canvas)" stroke="#00000040" stroke-width="0.2" />
   {/each}
 
-  <!-- parts (everything except the on-board LEDs) -->
+  <!-- parts (everything except the on-board LEDs): shared radii, shared gradients -->
   {#each parts as c}
     {#each c.shapes as s}
       {#if s.t === 'rounded_rect'}
+        {@const w = s.x1 - s.x0}
+        {@const h = s.y1 - s.y0}
+        {@const small = s.color === 'capacitor_tan' || s.color === 'resistor_body'}
         <rect
           x={s.x0}
           y={s.y0}
-          width={s.x1 - s.x0}
-          height={s.y1 - s.y0}
-          rx={Math.min(Math.max(s.radius, 0.25), (s.x1 - s.x0) / 2, (s.y1 - s.y0) / 2)}
-          fill={s.color === 'metal' ? 'url(#metal)' : (PART_FILL[s.color ?? ''] ?? '#888')}
-          stroke="#00000030"
+          width={w}
+          height={h}
+          rx={Math.min(small ? R_SMD : R_BODY, w / 2, h / 2)}
+          fill={bodyFill(c.kind, s.color, data.id)}
+          stroke="#000000"
+          stroke-opacity="0.28"
           stroke-width="0.15"
         />
+        {#if s.color === 'chip_black' && c.kind !== 'header' && c.kind !== 'dc_jack' && Math.min(w, h) > 3}
+          <circle cx={s.x0 + 1.1} cy={s.y0 + 1.1} r="0.38" fill="#ffffff" opacity="0.35" />
+        {/if}
       {/if}
     {/each}
   {/each}
@@ -116,15 +141,15 @@
   {#each pads as p}
     {#if inHeader(p.x, p.y)}
       <rect x={p.x - 0.8} y={p.y - 0.8} width="1.6" height="1.6" rx="0.3" fill="#07090c" />
-      <rect x={p.x - 0.32} y={p.y - 0.32} width="0.64" height="0.64" rx="0.1" fill="#e2bf5b" />
+      <rect x={p.x - 0.34} y={p.y - 0.34} width="0.68" height="0.68" rx="0.12" fill="url(#gold-{data.id})" />
     {:else}
-      <circle cx={p.x} cy={p.y} r={p.r * 0.75} fill="#d9b44a" />
+      <circle cx={p.x} cy={p.y} r={p.r * 0.75} fill="url(#gold-{data.id})" />
       <circle cx={p.x} cy={p.y} r={p.r * 0.38} fill="#0a2a33" />
     {/if}
   {/each}
 
   <!-- silkscreen: one stroke weight for everything -->
-  <g stroke="#f4f7f8" stroke-opacity="0.78" stroke-width="0.26" stroke-linecap="round" stroke-linejoin="round" fill="none">
+  <g stroke={SILK.color} stroke-opacity={SILK.opacity} stroke-width={SILK.stroke} stroke-linecap="round" stroke-linejoin="round" fill="none">
     {#each silk as s}
       {#if s.t === 'line'}
         <line x1={s.x0} y1={s.y0} x2={s.x1} y2={s.y1} />
@@ -139,7 +164,7 @@
   {/each}
 
   <!-- section and identity labels; per-pin names live in the hover tooltip -->
-  <g class="silk" fill="#f4f7f8" fill-opacity="0.9">
+  <g class="silk" fill={SILK.color} fill-opacity={SILK.opacity}>
     {#each labels as l}
       {#if l.px >= 4.5}
         <text
@@ -164,7 +189,7 @@
 <style>
   .silk text {
     font-family: var(--font);
-    font-weight: 650;
+    font-weight: 600;
     letter-spacing: 0.02em;
     text-rendering: geometricPrecision;
     pointer-events: none;
