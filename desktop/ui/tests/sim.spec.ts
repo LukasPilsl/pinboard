@@ -95,6 +95,20 @@ test('running blink animates', async ({ page }) => {
   await page.screenshot({ path: 'shots/sim-running.png' });
 });
 
+test('status bar shows achieved speed and warns when CPU-limited', async ({ page }) => {
+  await open(page);
+  await loadBlink(page);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await setSpeed(page, 1000);
+  await expect(page.getByTestId('sim-time')).toContainText('at 10×');
+  await expect(page.getByTestId('sim-time')).toHaveAttribute('data-limited', 'false');
+  await page.evaluate(() => ((window as unknown as { __mockSim: { maxMcycles: number } }).__mockSim.maxMcycles = 16));
+  await expect(page.getByTestId('sim-time')).toContainText('at 1.0× (10× requested)');
+  await expect(page.getByTestId('sim-time')).toHaveAttribute('data-limited', 'true');
+  await expect(page.getByTestId('sim-time')).toHaveAttribute('title', 'limited by CPU');
+  await page.screenshot({ path: 'shots/sim-speed-limited.png', clip: { x: 0, y: 740, width: 1280, height: 60 } });
+});
+
 test('speed slider 0.01x / 1x / 10x', async ({ page }) => {
   await open(page);
   await loadBlink(page);

@@ -73,3 +73,15 @@ Wired into `Shell.svelte` with one `{#if mode === 'program'}` branch. `ProgramMo
 - Browser mode: `mockSim.ts` is a deterministic emulator stand-in (Blink: D13 toggles every 0.5 simulated s, serial_hello prints each second); `window.__mockSim.seek(s)` jumps to a moment. `tests/sim.spec.ts` writes `shots/sim-*.png`.
 - Note: firmware/blink toggles every 1 ms (Phase 1 sketch), so at 1x the LED reads as a half-bright average; use a low speed to see it blink.
 - Rust: `template_cmds.rs` test `blink_template_toggles_d13_and_led_brightness` runs the real backend without a window.
+
+## Real-window self-test (debug facility)
+
+`PINBOARD_SELFTEST=<report.json>` (inert when unset) makes `src-tauri/src/selftest.rs` evaluate `selftest.js` in the real webview ~2.5 s after start. It drives the UI by clicking elements/dispatching pointer events and reads the DOM: start screen, board, menu, Blink template, Run/speed/Stop/Reset, part + wire + Check, Save dialog + rename (files on disk), Program mode (Monaco, edit + Cmd+S, Verify, Upload, blink), close prompt + Cancel. Output next to the report path: `<report>` (steps, ok flag), `.console.log` (console error/warn, onerror, unhandled rejections forwarded by `main.ts` via `log_frontend`), `.dom.html`, `.<step>.png` (macOS `WKWebView.takeSnapshot`, no screen-recording permission needed). The self-test isolates itself: `PINBOARD_CONFIG_DIR` and `PINBOARD_SELFTEST_DIR` default to `<report>.cfg/`, the Arduino IDE bundled arduino-cli is used when `PINBOARD_ARDUINO_CLI` is unset, an unsupported Verify/Upload is reported as skipped, and a watchdog (`PINBOARD_SELFTEST_TIMEOUT_S`, default 300) ends a hung run. Env: `PINBOARD_SELFTEST_DIR` (scratch dir for the saved project), `PINBOARD_SELFTEST_PHASE=reopen` + `PINBOARD_SELFTEST_EXPECT` (JSON `{parts,wires,via}`) with a `.pinboard` CLI argument checks the open-file restore; `PINBOARD_ARDUINO_CLI` points at arduino-cli. Run the built UI with `cargo build -p pinboard-desktop --features tauri/custom-protocol` (a plain debug build loads the dev server URL). The app exits itself when the scenario finishes.
+
+## Status bar speed and known throughput limit
+
+The status bar shows the speed the engine really achieves (`mcycles_per_s / board clock MHz`, clock from `board.toml`), with the requested speed in brackets when they differ, e.g. `1.0x (10x requested)`. It turns amber with the tooltip "limited by CPU" when achieved < 0.9 x requested. Known limit: emulator throughput is roughly 17-37 Mcycles/s in release builds (1-2.3x real time on a 16 MHz board), so 10x (160 Mcycles/s) is unreachable. The hot loop needs optimization; a separate task will do it.
+
+## macOS window note
+
+Tauri's default `titleBarStyle: Visible` sets `NSWindowStyleMaskFullSizeContentView`, so the WKWebView is 32 px taller than the area below the titlebar and the page viewport came out 32 px short (blank band). `tauri.conf.json` sets `"titleBarStyle": "Transparent"` (full-size content off). Self-test step 1 asserts the webview viewport equals the window inner size. The window width can be smaller than 1280 on small screens (clamped to the screen).

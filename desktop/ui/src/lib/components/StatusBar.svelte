@@ -3,6 +3,9 @@
   let { board }: { board: string } = $props();
   const running = $derived(sim.running);
   const fmtSpeed = (s: number) => (s >= 1 ? s.toFixed(s >= 10 ? 0 : 1) : s.toFixed(2)) + '×';
+  const achieved = $derived(sim.achieved);
+  const limited = $derived(achieved !== null && achieved < 0.9 * sim.speed);
+  const mhz = $derived(+(sim.clockHz / 1e6).toFixed(2));
   const status = $derived(sim.error ?? (sim.loaded ? 'Ready' : 'No program loaded'));
 </script>
 
@@ -11,8 +14,10 @@
   <span>{board}</span>
   {#if sim.program}<span data-testid="program-name">{sim.program}</span>{/if}
   <span class="sp"></span>
-  <span data-testid="sim-time">t = {sim.simSeconds.toFixed(2)} s at {fmtSpeed(sim.speed)}</span>
-  <span>16 MHz</span>
+  <span data-testid="sim-time" class:warn={limited} title={limited ? 'limited by CPU' : undefined} data-limited={limited}>
+    t = {sim.simSeconds.toFixed(2)} s at {achieved === null ? fmtSpeed(sim.speed) : fmtSpeed(achieved)}{achieved !== null && Math.abs(achieved - sim.speed) / sim.speed > 0.05 ? ` (${fmtSpeed(sim.speed)} requested)` : ''}
+  </span>
+  <span>{mhz} MHz</span>
   <span class:err={!!sim.error}>{status}</span>
 </footer>
 
@@ -30,6 +35,9 @@
   }
   .err {
     color: var(--danger);
+  }
+  .warn {
+    color: var(--warn, #b7791f);
   }
   .sp {
     flex: 1;

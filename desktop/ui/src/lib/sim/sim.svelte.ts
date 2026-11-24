@@ -13,6 +13,8 @@ class SimStore {
   snap = $state<SimSnapshot | null>(null);
   /** Requested speed multiplier (the slider owns it). */
   speed = $state(1);
+  /** Board clock in Hz (from board data), set by the shell. */
+  clockHz = $state(16_000_000);
   /** Name of the loaded template or hex file. */
   program = $state<string | null>(null);
   /** Eased brightness 0..1 per LED part id. */
@@ -27,6 +29,11 @@ class SimStore {
   }
   get running() {
     return this.snap?.running ?? false;
+  }
+  /** Speed the engine really achieves (1.0 = real time), or null when stopped / not measured. */
+  get achieved(): number | null {
+    const m = this.snap?.mcycles_per_s ?? 0;
+    return this.running && m > 0 ? m / (this.clockHz / 1e6) : null;
   }
   get simSeconds() {
     return this.snap?.sim_seconds ?? 0;

@@ -396,7 +396,7 @@ mod tests {
         assert_eq!(o.program_mode_enabled, Some(true));
         assert!(b2.program_owns_board());
         assert_eq!(
-            b2.source_read("Blinky.ino").unwrap(),
+            b2.source_read("Renamed.ino").unwrap(), // the main sketch follows the rename
             "void setup(){}\nvoid loop(){}\n"
         );
         assert_eq!(b2.project_recent(), vec![r.path.clone()]);

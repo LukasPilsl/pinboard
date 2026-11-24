@@ -16,6 +16,19 @@ describe('ease', () => {
   });
 });
 
+describe('MockSim throughput', () => {
+  it('reports requested Mcycles/s, capped by maxMcycles', () => {
+    const s = new MockSim();
+    s.loadHex('/x/blink_classic_uno.hex');
+    s.running = true;
+    s.speed = 10;
+    expect(s.snapshot().mcycles_per_s).toBe(160);
+    s.maxMcycles = 16;
+    expect(s.snapshot().mcycles_per_s).toBe(16);
+    expect(s.snapshot().mcycles_per_s / 16).toBe(1); // achieved speed shown by the status bar
+  });
+});
+
 describe('MockSim', () => {
   it('toggles D13 with simulated time and speed', () => {
     const s = new MockSim();

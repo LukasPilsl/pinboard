@@ -11,6 +11,8 @@ export class MockSim {
   loaded = false;
   running = false;
   speed = 1;
+  /** Throughput ceiling in Mcycles/s (the real engine reaches ~16-37); Infinity = keeps up. */
+  maxMcycles = Infinity;
   simSeconds = 0;
   program = '';
   ledIds: string[] = [];
@@ -94,7 +96,7 @@ export class MockSim {
       serial,
       error: null,
       circuit_error: null,
-      mcycles_per_s: this.running ? 16 * this.speed : 0,
+      mcycles_per_s: this.running ? Math.min(16 * this.speed, this.maxMcycles) : 0,
     };
   }
   emit() {

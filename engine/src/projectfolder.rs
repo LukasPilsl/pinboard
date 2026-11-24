@@ -186,8 +186,11 @@ fn is_case_alias(a: &Path, b: &Path) -> bool {
     !fs::read_dir(pa).is_ok_and(|rd| rd.flatten().any(|e| e.file_name() == nb))
 }
 
+/// Main sketch of a new project (Arduino requires `<folder>/<folder>.ino`).
+const STARTER_SKETCH: &str = "void setup() {\n  // put your setup code here, to run once:\n\n}\n\nvoid loop() {\n  // put your main code here, to run repeatedly:\n\n}\n";
+
 impl ProjectFolder {
-    /// Creates `<parent>/<name>/` with `<name>.pinboard` and an empty `schematic.json`.
+    /// Creates `<parent>/<name>/` with `<name>.pinboard`, an empty `schematic.json` and a starter `<name>.ino`.
     pub fn create(
         parent: &Path,
         name: &str,
@@ -223,7 +226,10 @@ impl ProjectFolder {
             d.board = controller_board(controller).into();
             d
         };
-        let built = p.save_schematic(&sch).and_then(|_| p.write_meta());
+        let built = p
+            .save_schematic(&sch)
+            .and_then(|_| p.write_source(&format!("{}.ino", p.meta.name), STARTER_SKETCH))
+            .and_then(|_| p.write_meta());
         if let Err(e) = built {
             // Do not leave a half-made project folder behind.
             let _ = fs::remove_dir_all(p.dir());
@@ -393,6 +399,21 @@ impl ProjectFolder {
                     "{}: {e}",
                     self.dir.display()
                 )));
+            }
+        }
+        // The main sketch must follow the folder name (Arduino rule).
+        let old_ino = new_dir.join(format!("{}.ino", self.meta.name));
+        let new_ino = new_dir.join(format!("{new_name}.ino"));
+        if old_ino != new_ino
+            && old_ino.is_file()
+            && (!new_ino.exists() || is_case_alias(&old_ino, &new_ino))
+        {
+            if let Err(e) = fs::rename(&old_ino, &new_ino) {
+                eprintln!(
+                    "warning: could not rename sketch {} to {}: {e}",
+                    old_ino.display(),
+                    new_ino.display()
+                );
             }
         }
         self.file = new_dir.join(format!("{new_name}.{PROJECT_EXT}"));
@@ -596,6 +617,7 @@ mod tests {
         assert!(!t.join("A").exists());
         assert!(t.join("B/B.pinboard").is_file());
         assert_eq!(p.dir(), t.join("B"));
+        assert!(t.join("B/B.ino").is_file() && !t.join("B/A.ino").exists());
         assert_eq!(ProjectFolder::open(&t.join("B")).unwrap().name(), "B");
         ProjectFolder::create(&t, "C", "", "uno").unwrap();
         assert!(matches!(p.rename("C"), Err(ProjectFolderError::Exists(_))));
@@ -664,9 +686,12 @@ mod tests {
     fn pasted_sources_appear_and_build_is_ignored() {
         let t = tmp();
         let p = ProjectFolder::create(&t, "S", "", "uno").unwrap();
-        assert!(p.list_sources().is_empty());
-        assert!(p.sketch_dir().is_none());
+        // A new project starts with its main sketch.
+        assert_eq!(p.list_sources().len(), 1);
+        assert_eq!(p.sketch_file().unwrap(), p.dir().join("S.ino"));
         let d = p.dir();
+        fs::remove_file(d.join("S.ino")).unwrap();
+        assert!(p.sketch_dir().is_none());
         fs::write(d.join("S.ino"), "void setup(){}").unwrap();
         fs::write(d.join("util.c"), "").unwrap();
         fs::write(d.join("util.h"), "").unwrap();
@@ -718,6 +743,20 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
         f(&mut v);
         fs::write(path, v.to_string()).unwrap();
+    }
+
+    #[test]
+    fn case_only_rename_renames_sketch() {
+        let t = tmp();
+        let mut p = ProjectFolder::create(&t, "abc", "", "uno").unwrap();
+        p.write_source("abc.ino", "void setup(){}").unwrap();
+        p.rename("ABC").unwrap();
+        let names: Vec<String> = fs::read_dir(t.join("ABC"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(names.contains(&"ABC.ino".to_string()), "{names:?}");
+        assert!(!names.contains(&"abc.ino".to_string()), "{names:?}");
     }
 
     #[test]

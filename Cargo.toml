@@ -2,6 +2,13 @@
 resolver = "2"
 members = ["core", "engine", "app", "discovery", "tools/board-art", "desktop/src-tauri"]
 
+# The emulator runs in real time: an unoptimised core simulates only ~0.2x in debug builds
+# (found in the first real-window run), so keep the hot crates optimised in dev/test too.
+[profile.dev.package.pinboard-core]
+opt-level = 3
+[profile.dev.package.pinboard-engine]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = "fat"

@@ -42,6 +42,7 @@
   $effect(() => {
     getBoard(board.id).then((d) => {
       data = d;
+      sim.clockHz = d.board.clock_hz ?? 16_000_000;
       void store.init(d.id, d.art.width_mm, d.art.height_mm).then(() => {
         // A project opened from disk: load its circuit; a scratch project starts empty.
         if (session.info) {

@@ -7,6 +7,7 @@ use serde::Serialize;
 use tauri::Manager;
 
 mod project_cmds;
+mod selftest;
 mod sim_cmds;
 mod state;
 mod template_cmds;
@@ -76,11 +77,13 @@ fn ping() -> String {
 }
 
 pub fn run() {
+    selftest::isolate_env();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             app.manage(state::Backend::with_defaults()?);
             sim_cmds::start_snapshot_pump(app.handle().clone());
+            selftest::start(app.handle());
             if let Some(p) = project_cmds::project_arg(std::env::args()) {
                 project_cmds::open_external(app.handle(), &app.state::<state::Backend>(), &p);
             }
@@ -90,6 +93,15 @@ pub fn run() {
             list_boards,
             get_board,
             ping,
+            selftest::log_frontend,
+            selftest::selftest_report,
+            selftest::selftest_info,
+            selftest::selftest_shot,
+            selftest::selftest_close,
+            selftest::selftest_alive,
+            selftest::selftest_exit,
+            selftest::selftest_ls,
+            selftest::selftest_frames,
             project_cmds::project_create,
             project_cmds::project_open,
             project_cmds::project_save,

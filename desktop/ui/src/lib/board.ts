@@ -49,6 +49,7 @@ export interface PinDef {
 export interface BoardToml {
   name: string;
   mcu: string;
+  clock_hz?: number;
   layout: { width_mm: number; height_mm: number; headers: HeaderDef[] };
   pins: PinDef[];
 }
