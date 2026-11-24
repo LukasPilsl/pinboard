@@ -9,9 +9,9 @@ Layout:
   - `src/lib/components/*`: small components (StartScreen, BoardCard, Shell, TopBar, AppMenu, SpeedSlider, ModeSwitch, ComponentsPanel, Canvas, StatusBar, IconButton, ThemeToggle, Logo). Add new features as new files here.
   - Fonts: Inter bundled via `@fontsource-variable/inter` (OFL). Icons: `@lucide/svelte` (ISC). Playwright is Apache-2.0, Tauri MIT/Apache-2.0.
 
-Run (from `desktop/ui`, first `npm install`):
+Run (from `desktop/ui`, first `npm install`; Node >=20.19/22.12/24 recommended, npm warns EBADENGINE on 23.x but works):
 
-- `npm run tauri dev`: desktop app with hot reload (starts Vite on port 1420).
+- `npm run tauri dev`: desktop app with hot reload (starts Vite on port 1420). `npm run tauri build` makes the bundle. `scripts/tauri.mjs` runs the CLI from `desktop/src-tauri`; `desktop/package.json` is the Tauri app dir whose `dev`/`build` scripts forward to `ui/`. Aliases: `npm run tauri:dev`, `npm run tauri:build`.
 - `npm run build`: type check and production build into `dist/`.
 - `npm run shots`: builds, serves the UI in plain browser mode, and writes PNG screenshots (start, shell, menu; light and dark) to `desktop/ui/shots/` (gitignored). One-time: `npx playwright install chromium`. Use these screenshots as the visual feedback loop.
 
