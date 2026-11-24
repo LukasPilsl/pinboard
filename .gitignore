@@ -7,3 +7,4 @@ desktop/ui/node_modules
 desktop/ui/dist
 desktop/ui/shots
 desktop/src-tauri/gen
+desktop/src-tauri/binaries

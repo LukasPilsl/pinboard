@@ -1,6 +1,20 @@
 # Virtual serial port and IDE upload (Roadmap Phases 5 and 6)
 
-Status: implemented and unit/integration tested with a pty client; **not yet driven by the real Arduino IDE** (see "Unverified").
+Status: implemented and unit/integration tested with a pty client; discovery verified against the Arduino IDE's own arduino-cli; the IDE GUI itself is not driven (see "Unverified").
+
+## What you do (user steps)
+1. In Pinboard open a project: pick a board card on the start screen (an unsaved scratch project counts) or open a saved one. Program mode must be off (default).
+2. Click the status-bar chip "IDE port: not installed", then **Install Arduino IDE connection** (one time; copies a small helper into `<sketchbook>/hardware/pinboard/avr`, default `~/Documents/Arduino`; nothing is written before the click).
+3. Only after the first install: restart the Arduino IDE if it was open, because it loads sketchbook hardware (`hardware/`) at startup.
+4. Tools > Port > "Pinboard virtual serial port" > `/dev/ttysNNN` (shown as Arduino Uno / Mega 2560). The path changes when the board or project changes; reselect it.
+Chip states: not installed / pick a board (installed, no project open) / ready (exposed, shows the path) / hidden (Program mode on).
+
+## Why it did not show up (fixed)
+- The discovery binary was not built or bundled: the app looked for `pinboard-discovery` next to the executable, which `cargo build -p pinboard-desktop` and the dmg never produced, so install failed. Now `desktop/src-tauri/build.rs` builds it and stages it as a Tauri `externalBin` sidecar (also searched in `../Resources` and `binaries/`).
+- Scratch projects never exposed the port: the backend only knew saved projects. The UI now tells it (`serial_scratch_board`), so the start-screen card exposes the port.
+
+## Verified (scripts/ide-visibility-check.sh)
+With the IDE bundle's arduino-cli 1.2.0, scratch sketchbook/data/ports dirs: before install the port is not listed; after install `arduino-cli board list` lists the pty with protocol serial, vid 0x2341, pid 0x0043 and matches `arduino:avr:uno` (Mega: pid 0x0042, `arduino:avr:mega`). The IDE shows the board name only when the 'Arduino AVR Boards' core is installed; without it the port is still listed but unnamed. With Program mode on it is gone. The discovery protocol (HELLO/START/LIST/START_SYNC/QUIT) works against the real client.
 
 ## How it works
 - `desktop/src-tauri/src/serial_ports.rs` opens a pty pair (macOS/Linux, `libc`), keeps the master in a backend thread (plus a held slave fd so the master never sees a hangup) and writes `<ports dir>/pinboard-<pid>.json` for the `pinboard-discovery` tool (see `serial-ports-prototype.md`). The IDE lists the slave path as Uno (2341:0043) or Mega 2560 (2341:0042).
@@ -24,4 +38,5 @@ Stub: status `unsupported`, "needs com0com". Setup: install com0com, create a pa
 - Verified with real avrdude 6.3.0-arduino17 (Arduino IDE bundle): Uno `-carduino` and Mega `-cwiring`, with and without `-V`, including a synthetic 0x3F000-byte Mega image (above 128 KB) written and verified. Reproduce: `PINBOARD_REAL_AVRDUDE=<avrdude> PINBOARD_AVRDUDE_CONF=<avrdude.conf> PINBOARD_SERIAL_TRACE=1 cargo test -p pinboard-desktop real_avrdude -- --ignored --nocapture`. EEPROM is not emulated.
 - Linux (same code, never run), Windows (not implemented), pty hangup when the client disconnects mid-upload.
 - Install copies a binary that must match the OS; packaging that binary is Phase 7. The shipped Arduino USB IDs are to be revisited before public release.
+- Universal macOS builds (`universal-apple-darwin`) would need two sidecars, one per arch (`binaries/pinboard-discovery-<triple>`); build.rs stages only the target triple it builds for. Not handled.
 - Not reflected: RX/TX board LEDs for port traffic.

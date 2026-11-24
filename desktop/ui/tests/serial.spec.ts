@@ -15,16 +15,17 @@ async function open(page: Page, mock: Record<string, unknown>) {
 }
 
 test('not installed, then install', async ({ page }) => {
-  await open(page, { state: 'not_installed' });
+  await open(page, { state: 'not_installed', message: 'The Arduino IDE connection is not installed yet.' });
   await page.screenshot({ path: 'shots/serial-not-installed.png' });
   await page.getByTestId('serial-install').click();
   await page.getByTestId('serial-wrote').waitFor();
+  await expect(page.getByTestId('serial-message')).toContainText('Restart the Arduino IDE once');
   await expect(page.getByTestId('serial-port')).toHaveText('/dev/ttys004');
   await page.screenshot({ path: 'shots/serial-exposed.png' });
 });
 
 test('blocked by Program mode', async ({ page }) => {
-  await open(page, { state: 'blocked', installed: true });
-  await expect(page.getByTestId('serial-blocked')).toContainText('port not exposed');
-  await page.screenshot({ path: 'shots/serial-blocked.png' });
+  await open(page, { state: 'blocked', installed: true, message: 'Program mode is on for this project, so the port is hidden from the Arduino IDE.' });
+  await expect(page.getByTestId('serial-message')).toContainText('Program mode is on');
+  await page.screenshot({ path: 'shots/serial-message.png' });
 });

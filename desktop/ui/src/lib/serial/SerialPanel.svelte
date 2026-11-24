@@ -63,24 +63,25 @@
         {#if st.state === 'unsupported'}
           <p>Windows needs a com0com virtual port pair. Install com0com, then pick one port of the pair in the IDE. See docs/serial-ports.md.</p>
         {:else}
+          <p class="status" data-testid="serial-message" data-state={st.state}>{st.message}</p>
           {#if st.state === 'blocked'}
-            <p class="warn" data-testid="serial-blocked">Program mode is on: port not exposed. Pinboard compiles and uploads for this project itself.</p>
             <button data-testid="serial-leave-program" onclick={leaveProgramMode}>Turn Program mode off</button>
           {/if}
           {#if st.state === 'exposed' && st.port}
-            <p>Port to select in the IDE (Tools &gt; Port):</p>
+            <p>Virtual port (listed in the IDE under <b>Pinboard virtual serial port</b>, board {st.board === 'mega2560' ? 'Arduino Mega or Mega 2560' : 'Arduino Uno'}):</p>
             <code data-testid="serial-port">{st.port}</code>
+            {#if st.project === 'scratch'}<p class="hint">This is an unsaved project. The port is live now and uploads run in the simulator; save the project when you want to keep it.</p>{/if}
           {/if}
           {#if st.installed}
-            <p class="ok">IDE helper installed in {st.sketchbook}.</p>
-            <button disabled={busy} onclick={() => act(serialUninstall)}>Uninstall helper</button>
+            <p class="ok" data-testid="serial-installed">Arduino IDE connection installed in {st.sketchbook}/hardware/pinboard.</p>
+            <p data-testid="serial-next">The IDE lists <b>{st.port ?? '/dev/ttysNNN'}</b> as Arduino {st.board === 'mega2560' ? 'Mega 2560' : 'Uno'}. The port is only there while a project is open and Program mode is off.</p>
+            <button disabled={busy} onclick={() => act(serialUninstall)}>Uninstall</button>
           {:else}
-            <p>One-time step: Pinboard copies a small helper (<code>hardware/pinboard</code>) into your Arduino sketchbook <code>{st.sketchbook}</code> so the IDE can list the port. No admin rights. Nothing is written until you click.</p>
-            <button class="primary" data-testid="serial-install" disabled={busy} onclick={() => act(serialInstall)}>Install helper</button>
+            <p>One-time step: Pinboard copies a small helper into <code>{st.sketchbook}/hardware/pinboard</code>, which the Arduino IDE reads at startup to find the virtual port. No admin rights needed, and nothing is written until you click.</p>
+            <button class="primary" data-testid="serial-install" disabled={busy} onclick={() => act(serialInstall)}>Install Arduino IDE connection</button>
           {/if}
           {#if wrote.length}
             <ul class="wrote" data-testid="serial-wrote">{#each wrote as w}<li>{w}</li>{/each}</ul>
-            <p class="hint">Restart the Arduino IDE once so it finds the helper.</p>
           {/if}
         {/if}
         {#if err}<p class="bad" data-testid="serial-error">{err}</p>{/if}
@@ -105,6 +106,7 @@
   .warn { color: var(--warn); }
   .ok { color: var(--success); }
   .bad { color: var(--danger); }
+  .status { color: var(--text); font-weight: 500; }
   .hint { font-size: 11.5px; }
   .wrote { margin: 8px 0; padding-left: 16px; color: var(--text-2); font-size: 11.5px; overflow-wrap: anywhere; }
 </style>

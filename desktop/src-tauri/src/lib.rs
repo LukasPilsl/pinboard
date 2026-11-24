@@ -138,6 +138,7 @@ pub fn run() {
             toolchain_cmds::toolchain_status,
             toolchain_cmds::program_build,
             serial_ports::serial_port_status,
+            serial_ports::serial_scratch_board,
             serial_ports::serial_port_install,
             serial_ports::serial_port_uninstall,
         ])

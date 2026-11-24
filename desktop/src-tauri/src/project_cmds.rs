@@ -75,6 +75,7 @@ impl Backend {
         let i = info(&f);
         g.schematic = Some(sch);
         g.folder = Some(f);
+        g.scratch_board = None;
         drop(g);
         self.serial_sync();
         Ok(i)

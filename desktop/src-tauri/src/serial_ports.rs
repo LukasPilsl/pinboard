@@ -17,6 +17,27 @@ use std::sync::Mutex;
 use tauri::State;
 
 /// Where everything is read and written. Tests point all of it at temp dirs.
+/// The sidecar shipped with the app: next to the executable (Tauri puts `externalBin` there,
+/// also in `tauri dev`), in the macOS `Resources` dir, or the staged copy from the build script.
+fn find_bundled_discovery() -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "pinboard-discovery.exe"
+    } else {
+        "pinboard-discovery"
+    };
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let mut c = vec![dir.join(name), dir.join("../Resources").join(name)];
+    // Build-machine path: only for dev/test runs, never baked into a release app.
+    #[cfg(debug_assertions)]
+    c.push(PathBuf::from(format!(
+        "{}/binaries/pinboard-discovery-{}",
+        env!("CARGO_MANIFEST_DIR"),
+        env!("PINBOARD_TARGET")
+    )));
+    c.into_iter().find(|p| p.is_file())
+}
+
 #[derive(Debug, Clone)]
 pub struct SerialConfig {
     /// Arduino sketchbook (contains `hardware/`). `PINBOARD_SKETCHBOOK` overrides.
@@ -43,11 +64,7 @@ impl SerialConfig {
         );
         let discovery_bin = env("PINBOARD_DISCOVERY_BIN")
             .map(PathBuf::from)
-            .or_else(|| {
-                let exe = std::env::current_exe().ok()?;
-                let p = exe.parent()?.join("pinboard-discovery");
-                p.is_file().then_some(p)
-            });
+            .or_else(find_bundled_discovery);
         SerialConfig {
             sketchbook,
             ports_dir,
@@ -65,6 +82,8 @@ pub struct SerialStatus {
     pub port: Option<String>,
     pub sketchbook: Option<String>,
     pub board: Option<String>,
+    /// `none` (start screen), `scratch` (unsaved project) or `saved`.
+    pub project: String,
     pub message: String,
 }
 
@@ -346,12 +365,17 @@ impl Backend {
                 .as_ref()
                 .and_then(|f| f.meta.program_mode_enabled)
                 .unwrap_or(false);
-            let board = g.folder.as_ref().map(|f| f.meta.controller.clone());
+            // A saved project wins; otherwise the unsaved scratch project counts as open.
+            let board = g
+                .folder
+                .as_ref()
+                .map(|f| f.meta.controller.clone())
+                .or_else(|| g.scratch_board.clone());
             let toml = board
                 .as_ref()
                 .map(|b| pinboard_engine::state::board_toml(&self.data_dir, b));
             (
-                g.folder.is_some() && !owns,
+                board.is_some() && !owns,
                 board,
                 toml,
                 g.controller.emu.sender(),
@@ -393,11 +417,30 @@ impl Backend {
         }
     }
 
+    pub fn set_scratch_board(&self, board: Option<String>) {
+        {
+            let mut g = self.lock();
+            g.folder = None;
+            g.scratch_board = board;
+        }
+        self.serial_sync();
+    }
+
     pub fn serial_port_status(&self) -> SerialStatus {
         let s = self.serial.lock().unwrap_or_else(|e| e.into_inner());
         let installed = platform_dir(&s.cfg)
             .map(|d| d.join("platform.txt").is_file() && d.join("bin/pinboard-discovery").is_file())
             .unwrap_or(false);
+        let project = {
+            let g = self.lock();
+            if g.folder.is_some() {
+                "saved"
+            } else if g.scratch_board.is_some() {
+                "scratch"
+            } else {
+                "none"
+            }
+        };
         let mk = |state: &str, message: &str| SerialStatus {
             state: state.into(),
             installed,
@@ -408,6 +451,7 @@ impl Backend {
                 .as_ref()
                 .map(|p| p.to_string_lossy().into_owned()),
             board: self.serial_board.lock().ok().and_then(|b| b.clone()),
+            project: project.into(),
             message: message.into(),
         };
         if cfg!(not(unix)) {
@@ -417,22 +461,28 @@ impl Backend {
             );
         }
         if s.blocked {
-            return mk("blocked", "Program mode is on: the port is not exposed.");
+            return mk("blocked", "Program mode is on for this project, so Pinboard keeps the board to itself and the port is hidden from the Arduino IDE. Turn Program mode off to expose it.");
         }
         if s.host.is_some() {
             return mk(
                 "exposed",
                 if installed {
-                    "Select this port in the Arduino IDE."
+                    "Restart the Arduino IDE once if it was already open, then pick Tools > Port > Pinboard virtual serial port"
                 } else {
-                    "Port is live, but the Arduino IDE cannot list it until you install the helper."
+                    "The port is live, but the Arduino IDE cannot list it until you install the Arduino IDE connection."
                 },
             );
         }
         if installed {
-            mk("installed", "Open a project to expose the port.")
+            mk(
+                "installed",
+                "The port appears as soon as a project is open: pick a board on the start screen (an unsaved project counts) or open a saved one.",
+            )
         } else {
-            mk("not_installed", "The IDE helper is not installed.")
+            mk(
+                "not_installed",
+                "The Arduino IDE connection is not installed yet.",
+            )
         }
     }
 
@@ -472,6 +522,14 @@ impl Backend {
     }
 }
 
+/// The start-screen board card opened an unsaved project (`Some(board)`), or the user went
+/// back to the start screen (`None`). Either way no saved project is current any more
+/// (the UI's `info` is null), so the backend folder is dropped; `adopt` re-sets it on open.
+#[tauri::command]
+pub fn serial_scratch_board(b: State<Backend>, board: Option<String>) {
+    b.set_scratch_board(board);
+}
+
 #[tauri::command]
 pub fn serial_port_status(b: State<Backend>) -> SerialStatus {
     b.serial_port_status()
@@ -500,6 +558,24 @@ mod tests {
             sketchbook: Some(d.join("sketchbook")),
             ports_dir: Some(d.join("ports")),
             discovery_bin: None,
+        }
+    }
+
+    /// The staged sidecar (build.rs) must be executable: the app bundle copies it as-is and
+    /// Tauri copies it over target/<profile>/pinboard-discovery.
+    #[test]
+    fn bundled_discovery_is_executable() {
+        let p = find_bundled_discovery().expect("bundled discovery binary staged by build.rs");
+        assert!(p.is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&p).unwrap().permissions().mode();
+            assert!(
+                mode & 0o111 != 0,
+                "not executable: {} ({mode:o})",
+                p.display()
+            );
         }
     }
 
@@ -762,5 +838,126 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
+    }
+
+    /// Scratch projects (start-screen card, never saved) expose the port too.
+    #[test]
+    fn scratch_project_exposes_port_and_home_removes_it() {
+        let d = tempfile::tempdir().unwrap();
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let b = Backend::new(root, d.path().join("recent.json")).unwrap();
+        let c = cfg(d.path());
+        b.set_serial_config(c.clone());
+        assert_eq!(b.serial_port_status().project, "none");
+        b.set_scratch_board(Some("uno".into()));
+        let s = b.serial_port_status();
+        assert_eq!(
+            (s.state.as_str(), s.project.as_str()),
+            ("exposed", "scratch")
+        );
+        assert!(s.port.is_some());
+        assert_eq!(
+            pstate::read_ports(c.ports_dir.as_ref().unwrap(), &|_| true).len(),
+            1
+        );
+        b.set_scratch_board(None);
+        assert_eq!(b.serial_port_status().state, "not_installed");
+        assert!(pstate::read_ports(c.ports_dir.as_ref().unwrap(), &|_| true).is_empty());
+    }
+
+    /// Real chain with the Arduino IDE's own arduino-cli, all in scratch dirs. Run with
+    /// `scripts/ide-visibility-check.sh`; needs PINBOARD_ARDUINO_CLI.
+    #[test]
+    #[ignore]
+    fn arduino_cli_lists_the_virtual_port_after_install() {
+        for (board, pid, fqbn) in [
+            ("uno", "0x0043", "arduino:avr:uno"),
+            ("mega2560", "0x0042", "arduino:avr:mega"),
+        ] {
+            check_arduino_cli_lists_port(board, pid, fqbn);
+        }
+    }
+
+    fn check_arduino_cli_lists_port(board: &str, pid: &str, fqbn: &str) {
+        use std::process::Command as P;
+        let cli = std::env::var("PINBOARD_ARDUINO_CLI").expect("PINBOARD_ARDUINO_CLI");
+        let d = tempfile::tempdir().unwrap();
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let b = Backend::new(root, d.path().join("recent.json")).unwrap();
+        let mut c = cfg(d.path());
+        c.discovery_bin = find_bundled_discovery();
+        assert!(
+            c.discovery_bin.is_some(),
+            "bundled discovery binary not found"
+        );
+        b.set_serial_config(c.clone());
+        let yaml = d.path().join("arduino-cli.yaml");
+        let (sk, data) = (c.sketchbook.clone().unwrap(), d.path().join("data"));
+        std::fs::write(
+            &yaml,
+            format!(
+                "directories:\n  user: {}\n  data: {}\n  downloads: {}\n",
+                sk.display(),
+                data.display(),
+                d.path().join("dl").display()
+            ),
+        )
+        .unwrap();
+        let list = || -> String {
+            let mut p = P::new(&cli);
+            p.args([
+                "--config-file",
+                yaml.to_str().unwrap(),
+                "board",
+                "list",
+                "--format",
+                "json",
+            ]);
+            p.env("PINBOARD_PORTS_DIR", c.ports_dir.as_ref().unwrap());
+            String::from_utf8_lossy(&p.output().unwrap().stdout).into_owned()
+        };
+        b.set_scratch_board(Some(board.into()));
+        let port = b
+            .serial_port_status()
+            .port
+            .expect("port exposed for scratch project");
+        assert!(!list().contains(&port), "listed before install");
+        b.serial_port_install().unwrap();
+        // `board list` matching is occasionally empty on the first call: retry a few times.
+        // VID/PID/protocol are hard assertions; the matched FQBN is soft (needs the board core).
+        let mut ours = serde_json::Value::Null;
+        let mut out = serde_json::Value::Null;
+        for attempt in 0..5 {
+            out = serde_json::from_str(&list()).unwrap();
+            let found = out["detected_ports"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["port"]["address"] == port.as_str())
+                .cloned();
+            if let Some(f) = found {
+                let matched = f["matching_boards"][0]["fqbn"] == fqbn;
+                ours = f;
+                if matched {
+                    break;
+                }
+            }
+            if attempt < 4 {
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        }
+        assert!(ours.is_object(), "port {port} not listed: {out}");
+        assert_eq!(ours["port"]["properties"]["vid"], "0x2341");
+        assert_eq!(ours["port"]["properties"]["pid"], pid);
+        assert_eq!(ours["port"]["protocol"], "serial");
+        if ours["matching_boards"][0]["fqbn"] != fqbn {
+            eprintln!("WARN: {port} matched no {fqbn} after retries: {ours}");
+        }
+        // Program mode on (saved project): hidden again.
+        b.project_create(d.path().to_str().unwrap(), "P", "", board)
+            .unwrap();
+        b.set_program_mode_enabled(Some(true)).unwrap();
+        assert!(!list().contains("pinboard-"), "listed in Program mode");
+        eprintln!("OK: arduino-cli lists {port} as {board} (2341:{pid}), fqbn {fqbn}");
     }
 }

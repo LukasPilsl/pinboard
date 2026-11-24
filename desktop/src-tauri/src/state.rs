@@ -29,6 +29,9 @@ pub(crate) struct Inner {
     pub startup_error: Option<String>,
     /// Feed of USART0 output to the virtual serial port thread (when exposed).
     pub port_tx: Option<std::sync::mpsc::Sender<Vec<u8>>>,
+    /// Board of the unsaved scratch project (start-screen card); `None` when none or a saved
+    /// project is open. Lets the virtual port be exposed before the first save.
+    pub scratch_board: Option<String>,
 }
 
 pub struct Backend {
@@ -63,6 +66,7 @@ impl Backend {
                 rx_until: None,
                 startup_error: None,
                 port_tx: None,
+                scratch_board: None,
             }),
         })
     }

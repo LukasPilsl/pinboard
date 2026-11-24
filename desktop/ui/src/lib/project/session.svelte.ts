@@ -1,5 +1,6 @@
 // The open project (or unsaved scratch project), its dirty state and every project action.
 // UI pieces (menu, start screen, dialogs, Shell) talk to this singleton; the backend calls live in api.ts.
+import { serialScratchBoard } from '../serial/serialApi';
 import {
   listBoards,
   projectCreate,
@@ -72,9 +73,11 @@ class Session {
     this.initial = null;
     this.board = b;
     this.key++;
+    void serialScratchBoard(b.id).catch(() => {});
   }
   /** Back to the start screen. */
   home() {
+    void serialScratchBoard(null).catch(() => {});
     this.board = null;
     this.info = null;
     this.dialog = null;
