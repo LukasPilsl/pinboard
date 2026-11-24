@@ -115,6 +115,8 @@ struct Part {
     kind: Kind,
     nets: Vec<usize>,
     pressed: bool,
+    /// Potentiometer wiper, 0..=1.
+    position: f64,
 }
 
 struct McuPin {
@@ -227,6 +229,7 @@ impl Circuit {
                 kind,
                 nets: pnets,
                 pressed: false,
+                position: 0.5,
             });
         }
         let mut rails = Vec::new();
@@ -306,6 +309,25 @@ impl Circuit {
         Ok(())
     }
 
+    /// Set a potentiometer wiper (0 = at pin a, 1 = at pin b, clamped); the next `update` re-solves.
+    pub fn set_position(&mut self, id: &str, position: f64) -> Result<(), CircuitError> {
+        let p = self
+            .parts
+            .iter_mut()
+            .find(|p| p.id == id && matches!(p.kind, Kind::Pot { .. }))
+            .ok_or_else(|| CircuitError::UnknownInstance(id.into()))?;
+        let position = if position.is_finite() {
+            position.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        if p.position != position {
+            p.position = position;
+            self.dirty = true;
+        }
+        Ok(())
+    }
+
     /// Voltage of a node (e.g. a board pin) in a state.
     pub fn voltage(&self, state: &CircuitState, node: &Node) -> Option<f64> {
         let net = self.netlist.net_of(node)?;
@@ -340,14 +362,21 @@ impl Circuit {
         enum Tag {
             Part(usize),
             Pin(usize),
+            Skip,
         }
         let mut elements: Vec<Element> = Vec::new();
         let mut tags: Vec<Tag> = Vec::new();
         for (i, p) in self.parts.iter().enumerate() {
             let ns: Vec<usize> = p.nets.iter().map(|&n| node(self.class[n])).collect();
-            if let Some(e) = p.kind.element(&ns, p.pressed, o) {
+            for (k, e) in p
+                .kind
+                .elements(&ns, p.pressed, p.position, o)
+                .into_iter()
+                .enumerate()
+            {
                 elements.push(e);
-                tags.push(Tag::Part(i));
+                // A potentiometer reports the a-wiper segment only.
+                tags.push(if k == 0 { Tag::Part(i) } else { Tag::Skip });
             }
         }
         for (i, p) in self.pins.iter().enumerate() {
@@ -412,6 +441,7 @@ impl Circuit {
                         st.led_brightness.insert(p.id.clone(), b.clamp(0.0, 1.0));
                     }
                 }
+                Tag::Skip => {}
                 Tag::Pin(i) => {
                     let name = self.pins[i].name.clone();
                     if ma.abs() > o.overcurrent_ma {

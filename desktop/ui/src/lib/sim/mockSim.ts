@@ -42,10 +42,13 @@ export class MockSim {
     const comps = (project as { components?: { id: string; component: string }[] })?.components ?? [];
     this.ledIds = comps.filter((c) => c.component === 'led').map((c) => c.id);
   }
-  setButton(id: string, pressed: boolean) {
-    if (pressed) this.pressed.add(id);
+  /** Pushbutton: pressed at >= 0.5. Potentiometer: wiper position 0..1. */
+  setInput(id: string, value: number) {
+    this.inputs[id] = value;
+    if (value >= 0.5) this.pressed.add(id);
     else this.pressed.delete(id);
   }
+  inputs: Record<string, number> = {};
   isPressed(id: string) {
     return this.pressed.has(id);
   }
@@ -75,8 +78,13 @@ export class MockSim {
   }
   snapshot(): SimSnapshot {
     const high = this.d13();
-    const pins = Array.from({ length: PIN_COUNT }, () => ({ level: false, driven: null as boolean | null }));
+    const pins: { level: boolean; driven: boolean | null; pwm_duty?: number | null }[] = Array.from({ length: PIN_COUNT }, () => ({ level: false, driven: null }));
+    const pwm = (i: number, duty: number) => (pins[i] = { level: true, driven: true, pwm_duty: duty } as (typeof pins)[number]);
     if (this.loaded && this.program === 'blink_classic') pins[13] = { level: high, driven: high };
+    if (this.loaded && this.program === 'millis_pwm') {
+      pwm(9, 64 / 255);
+      pwm(5, 128 / 255);
+    }
     const serial = this.serialPending.length ? [{ usart: 0, bytes: this.serialPending }] : [];
     if (serial.length) this.txTicks = 2;
     this.serialPending = [];
@@ -91,7 +99,7 @@ export class MockSim {
       sim_seconds: this.simSeconds,
       speed: this.speed,
       pins,
-      leds: this.ledIds.map((id) => ({ id, brightness: high ? 1 : 0 })),
+      leds: this.ledIds.map((id) => ({ id, brightness: this.program === 'millis_pwm' ? 0.25 * 0.6 : high ? 1 : 0 })),
       board_leds: { l: high, tx, rx, on: this.loaded },
       serial,
       error: null,

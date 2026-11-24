@@ -60,6 +60,10 @@ pub enum Behavior {
         #[serde(default = "default_bounce_ms")]
         bounce_ms: f64,
     },
+    /// Variable resistor with a wiper: pins `a`, `wiper`, `b`; track `resistance_ohm` end to end.
+    Potentiometer {
+        resistance_ohm: f64,
+    },
     /// 0 ohm connection between its two pins.
     Jumper {},
     /// Reserved for a future scripting option; rejected by validation.
@@ -230,6 +234,19 @@ impl Component {
                     e.push("bounce_ms must be >= 0".into());
                 } else if *bounce_ms > MAX_BOUNCE_MS {
                     e.push(format!("bounce_ms must be at most {MAX_BOUNCE_MS}"));
+                }
+            }
+            Behavior::Potentiometer { resistance_ohm } => {
+                count(3, "potentiometer", &mut e);
+                if n == 3 && names != ["a", "wiper", "b"] {
+                    e.push("potentiometer pins must be named a, wiper, b".into());
+                }
+                if !pos(*resistance_ohm) {
+                    e.push("resistance_ohm must be positive".into());
+                } else if *resistance_ohm > MAX_RESISTANCE_OHM {
+                    e.push(format!(
+                        "resistance_ohm must be at most {MAX_RESISTANCE_OHM:e}"
+                    ));
                 }
             }
             Behavior::Jumper {} => count(2, "jumper", &mut e),

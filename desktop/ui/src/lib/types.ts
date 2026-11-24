@@ -15,6 +15,8 @@ export interface ProjectInfo {
 export interface PinState {
   level: boolean;
   driven: boolean | null;
+  /** Duty 0..1 while the MCU drives the pin with PWM. */
+  pwm_duty?: number | null;
 }
 
 export interface LedState {

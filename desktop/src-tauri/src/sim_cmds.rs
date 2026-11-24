@@ -23,6 +23,8 @@ pub struct PinDto {
     pub level: bool,
     /// `Some` when the MCU drives the pin, `None` when it is an input.
     pub driven: Option<bool>,
+    /// Duty cycle 0..=1 while the MCU drives the pin with a repeating waveform (PWM).
+    pub pwm_duty: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -102,7 +104,9 @@ impl Backend {
         Ok(())
     }
 
-    /// External input on a circuit part: a pushbutton is pressed when `value >= 0.5`.
+    /// External input on a circuit part: a pushbutton is pressed when `value >= 0.5`; a
+    /// potentiometer wiper moves to `value` (0..=1, clamped). The part kind is not known here,
+    /// so both commands are sent and the one that does not match the part is ignored.
     pub fn sim_set_input(&self, part_id: &str, value: f64) -> Result<(), String> {
         if !value.is_finite() {
             return Err("input value must be finite".into());
@@ -110,6 +114,10 @@ impl Backend {
         self.lock().controller.emu.send(Command::SetButton {
             component_id: part_id.to_string(),
             pressed: value >= 0.5,
+        });
+        self.lock().controller.emu.send(Command::SetPosition {
+            component_id: part_id.to_string(),
+            position: value.clamp(0.0, 1.0),
         });
         Ok(())
     }
@@ -174,9 +182,11 @@ impl Backend {
         let pins: Vec<PinDto> = s
             .pins
             .iter()
-            .map(|p| PinDto {
+            .enumerate()
+            .map(|(i, p)| PinDto {
                 level: p.level,
                 driven: p.driven,
+                pwm_duty: s.pwm_duty.get(i).copied().flatten(),
             })
             .collect();
         let board_leds = BoardLeds {

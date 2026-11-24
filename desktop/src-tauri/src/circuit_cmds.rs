@@ -191,9 +191,10 @@ pub fn breadboard_layout(preset: String) -> Result<Layout, String> {
 
 // ---------------------------------------------------------------- component library
 
-const COMPONENT_TOMLS: [&str; 4] = [
+const COMPONENT_TOMLS: [&str; 5] = [
     include_str!("../../../components/jumper/component.toml"),
     include_str!("../../../components/led/component.toml"),
+    include_str!("../../../components/potentiometer/component.toml"),
     include_str!("../../../components/pushbutton/component.toml"),
     include_str!("../../../components/resistor/component.toml"),
 ];
@@ -557,7 +558,10 @@ mod tests {
     fn library_lists_components_and_matches_folder() {
         let infos = component_library();
         let names: Vec<_> = infos.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["jumper", "led", "pushbutton", "resistor"]);
+        assert_eq!(
+            names,
+            ["jumper", "led", "potentiometer", "pushbutton", "resistor"]
+        );
         let led = infos.iter().find(|c| c.name == "led").unwrap();
         assert_eq!(led.pins.len(), 2);
         assert_eq!(led.behavior["type"], "led");

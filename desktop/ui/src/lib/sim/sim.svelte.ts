@@ -20,6 +20,8 @@ class SimStore {
   /** Eased brightness 0..1 per LED part id. */
   brightness = $state<Record<string, number>>({});
   pressed = $state<Record<string, boolean>>({});
+  /** Potentiometer wiper positions 0..1 by part id (default 0.5). */
+  knobs = $state<Record<string, number>>({});
   private targets: Record<string, number> = {};
   private started = false;
   private last = 0;
@@ -84,6 +86,13 @@ class SimStore {
   setSpeed(v: number, store: CircuitStore) {
     this.speed = v;
     simSetSpeed(v).catch((e) => store.toast(`Could not set speed: ${e}`, 'error', 9000));
+  }
+  knob = (partId: string) => this.knobs[partId] ?? 0.5;
+  /** Move a potentiometer wiper (0..1). */
+  setKnob(partId: string, v: number) {
+    const x = Math.min(1, Math.max(0, v));
+    this.knobs = { ...this.knobs, [partId]: x };
+    void simSetInput(partId, x);
   }
   /** Momentary pushbutton: press on pointer down, release on pointer up. */
   press(partId: string, down: boolean) {

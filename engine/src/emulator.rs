@@ -21,6 +21,10 @@ pub const CLOCK_HZ: f64 = 16e6;
 const SLICE: Duration = Duration::from_millis(2);
 /// Cycles per `run_cycles` call, so one call never holds the thread for long.
 const CHUNK: u64 = 20_000;
+/// CPU cycles (about 10 ms at 16 MHz) over which PWM duty is measured before publishing.
+const DUTY_WINDOW: u64 = 160_000;
+/// Output changes in a duty window for a pin to count as PWM (2 full periods).
+const PWM_MIN_EDGES: u32 = 4;
 /// Largest wall-clock gap credited to the emulator in one pass (no catch-up burst).
 const MAX_DT: Duration = Duration::from_millis(10);
 /// Backlog kept after a slice, in seconds of emulated time at the current speed.
@@ -77,6 +81,11 @@ pub enum Command {
         component_id: String,
         pressed: bool,
     },
+    /// Move the wiper of a potentiometer instance of the circuit (0..=1).
+    SetPosition {
+        component_id: String,
+        position: f64,
+    },
     /// External digital stimulus on an Arduino pin (`None` releases it).
     SetPin {
         pin: u8,
@@ -129,6 +138,9 @@ pub struct Snapshot {
     pub pins: Vec<PinState>,
     /// Level changes per pin since load/reset.
     pub toggles: Vec<u64>,
+    /// Duty cycle (0..=1) per pin of a pin the MCU drives with a repeating waveform (PWM),
+    /// measured from output edges over windows of about 10 ms; `None` for static levels.
+    pub pwm_duty: Vec<Option<f32>>,
     /// LEDs of the circuit, sorted by id; brightness is averaged over the last slice.
     pub leds: Vec<LedState>,
     /// Pins over the overcurrent limit (empty without a circuit).
@@ -240,6 +252,9 @@ struct Worker {
     extra: Vec<Component>,
     live: Option<Live>,
     buttons: HashMap<String, bool>,
+    positions: HashMap<String, f64>,
+    /// Duty measurement: (cycles in window, per pin (high cycles, edges)) not yet published.
+    duty_acc: (u64, Vec<(u64, u32)>),
     snap: Snapshot,
     speed: f32,
     owed: f64,
@@ -257,6 +272,8 @@ impl Worker {
             extra: Vec::new(),
             live: None,
             buttons: HashMap::new(),
+            positions: HashMap::new(),
+            duty_acc: (0, Vec::new()),
             snap: Snapshot::default(),
             speed: 1.0,
             owed: 0.0,
@@ -415,6 +432,8 @@ impl Worker {
                     s.mcu.reset();
                     let n = self.snap.toggles.len();
                     self.snap.toggles = vec![0; n];
+                    self.snap.pwm_duty = vec![None; n];
+                    self.duty_acc = (0, Vec::new());
                     self.snap.error = None;
                     self.owed = 0.0;
                     self.rate_c = 0;
@@ -430,6 +449,21 @@ impl Worker {
                 if !self.rebuild_circuit() {
                     self.spec = prev;
                     self.extra = prev_extra;
+                }
+                self.refresh();
+            }
+            Command::SetPosition {
+                component_id,
+                position,
+            } => {
+                if let Some(l) = &mut self.live {
+                    let _ = l.circuit.set_position(&component_id, position);
+                }
+                self.positions.insert(component_id, position);
+                if let (Some(l), Some(s)) = (&mut self.live, &self.session) {
+                    if let Some(e) = l.after_chunk(&s.mcu, 0) {
+                        self.snap.circuit_error = Some(e);
+                    }
                 }
                 self.refresh();
             }
@@ -579,6 +613,9 @@ impl Worker {
                 for (id, p) in &self.buttons {
                     let _ = c.set_pressed(id, *p);
                 }
+                for (id, p) in &self.positions {
+                    let _ = c.set_position(id, *p);
+                }
                 let mut l = Live {
                     circuit: c,
                     acc: HashMap::new(),
@@ -595,6 +632,31 @@ impl Worker {
         }
     }
 
+    /// Fold a duty window into the running one and publish once it spans `DUTY_WINDOW` cycles.
+    /// A pin counts as PWM when it changed at least `PWM_MIN_EDGES` times in that span.
+    fn accumulate_duty(
+        acc: &mut (u64, Vec<(u64, u32)>),
+        out: &mut Vec<Option<f32>>,
+        (total, pins): (u64, Vec<(u64, u32)>),
+    ) {
+        if acc.1.len() != pins.len() || out.len() != pins.len() {
+            *acc = (0, vec![(0, 0); pins.len()]);
+            *out = vec![None; pins.len()];
+        }
+        acc.0 += total;
+        for (a, p) in acc.1.iter_mut().zip(&pins) {
+            a.0 += p.0;
+            a.1 += p.1;
+        }
+        if acc.0 >= DUTY_WINDOW {
+            for (i, a) in acc.1.iter().enumerate() {
+                out[i] = (a.1 >= PWM_MIN_EDGES)
+                    .then(|| (a.0 as f64 / acc.0 as f64).clamp(0.0, 1.0) as f32);
+            }
+            *acc = (0, vec![(0, 0); acc.1.len()]);
+        }
+    }
+
     /// Copy emulator state into the snapshot.
     fn refresh(&mut self) {
         let Some(s) = self.session.as_mut() else {
@@ -602,16 +664,18 @@ impl Worker {
         };
         self.snap.cycles = s.mcu.cpu.cycles;
         self.snap.sim_seconds = s.mcu.cpu.cycles as f64 / CLOCK_HZ;
-        let (pins, events) = s.mcu.with_pins(|p| {
+        let (pins, events, duty) = s.mcu.with_pins(|p| {
             let ev = p.drain_events();
+            let duty = p.take_duty();
             let v: Vec<PinState> = (0..p.len() as u8)
                 .map(|i| PinState {
                     driven: p.pin(i).filter(|x| x.output).map(|_| p.read_pin(i)),
                     level: p.read_pin(i),
                 })
                 .collect();
-            (v, ev)
+            (v, ev, duty)
         });
+        Self::accumulate_duty(&mut self.duty_acc, &mut self.snap.pwm_duty, duty);
         if self.snap.toggles.len() != pins.len() {
             self.snap.toggles = vec![0; pins.len()];
         }

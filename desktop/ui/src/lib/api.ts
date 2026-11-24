@@ -157,7 +157,7 @@ export const simApplySchematic = (schematic: unknown) =>
   sim<void>('sim_apply_schematic', { schematic }, () => mockSim.applySchematic(schematic));
 /** External input of a placed part: pushbutton 1 = pressed, 0 = released. */
 export const simSetInput = (partId: string, value: number) =>
-  sim<void>('sim_set_input', { partId, value }, () => mockSim.setButton(partId, value >= 0.5));
+  sim<void>('sim_set_input', { partId, value }, () => mockSim.setInput(partId, value));
 
 /** Starter circuit in the circuit store's model (see src-tauri/src/template_cmds.rs). */
 export interface TemplateCircuit {
@@ -182,12 +182,25 @@ const MOCK_BLINK: TemplateCircuit = {
     { a: { kind: 'board', pin: 'GND' }, b: { kind: 'hole', bb: 0, hole: 'a15' } },
   ],
 };
+const MOCK_POT: TemplateCircuit = {
+  preset: 'full',
+  parts: [{ id: 'pot1', component: 'potentiometer', hole: 'b10', rot: 0, props: {} }],
+  wires: [
+    { a: { kind: 'board', pin: 'GND' }, b: { kind: 'hole', bb: 0, hole: 'a10' } },
+    { a: { kind: 'board', pin: 'A0' }, b: { kind: 'hole', bb: 0, hole: 'a11' } },
+    { a: { kind: 'board', pin: '5V' }, b: { kind: 'hole', bb: 0, hole: 'a12' } },
+  ],
+};
+const MOCK_PWM: TemplateCircuit = {
+  ...MOCK_BLINK,
+  wires: [{ a: { kind: 'board', pin: 'D9' }, b: { kind: 'hole', bb: 0, hole: 'a10' } }, MOCK_BLINK.wires[1]],
+};
 export const templateLoad = (id: string, board: string) =>
   sim<TemplateInfo>('template_load', { id, board }, () => ({
     id,
     name: TEMPLATES.find((t) => t.id === id)?.name ?? id,
     hex_path: `/mock/firmware/out/${id}_${board}.hex`,
-    circuit: id === 'blink_classic' ? MOCK_BLINK : null,
+    circuit: id === 'blink_classic' ? MOCK_BLINK : id === 'adc_read' ? MOCK_POT : id === 'millis_pwm' ? MOCK_PWM : null,
   }));
 export const dialogPickHex = () => call<string | null>('dialog_pick_hex', null);
 

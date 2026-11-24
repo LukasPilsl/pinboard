@@ -47,6 +47,15 @@ fn hole(c: char, r: u32) -> Node {
 /// (anode) / b11, resistor c11..c15, wire a15 to GND. Adds to `project` only if the result
 /// builds into a circuit; otherwise leaves it unchanged and returns the reason.
 pub fn place_blink_demo(project: &mut Project, lib: &ComponentLibrary) -> Result<(), String> {
+    place_led_demo(project, lib, "D13")
+}
+
+/// The Blink circuit on any board pin (`pin` is a board pin name such as `D9`).
+pub fn place_led_demo(
+    project: &mut Project,
+    lib: &ComponentLibrary,
+    pin: &str,
+) -> Result<(), String> {
     let mut p = project.clone();
     let mut led = PlacedPart::new("led1", "led", Hole::strip('b', 10), Rotation::R0);
     led.color = Some(LedColor::Red);
@@ -54,10 +63,29 @@ pub fn place_blink_demo(project: &mut Project, lib: &ComponentLibrary) -> Result
     r.resistance_ohm = Some(220.0);
     p.add_part(led);
     p.add_part(r);
-    p.add_wire(Node::BoardPin("D13".into()), hole('a', 10))
+    p.add_wire(Node::BoardPin(pin.into()), hole('a', 10))
         .map_err(|e| e.to_string())?;
     p.add_wire(Node::BoardPin("GND".into()), hole('a', 15))
         .map_err(|e| e.to_string())?;
+    p.to_circuit_spec(lib).map_err(|e| e.to_string())?;
+    *project = p;
+    Ok(())
+}
+
+/// Potentiometer on A0: pins b10 (a), b11 (wiper), b12 (b); a to GND, wiper to A0, b to 5V, so
+/// the wiper position 0..1 reads as 0..5 V. Same validation as `place_blink_demo`.
+pub fn place_pot_demo(project: &mut Project, lib: &ComponentLibrary) -> Result<(), String> {
+    let mut p = project.clone();
+    p.add_part(PlacedPart::new(
+        "pot1",
+        "potentiometer",
+        Hole::strip('b', 10),
+        Rotation::R0,
+    ));
+    for (pin, col) in [("GND", 10), ("A0", 11), ("5V", 12)] {
+        p.add_wire(Node::BoardPin(pin.into()), hole('a', col))
+            .map_err(|e| e.to_string())?;
+    }
     p.to_circuit_spec(lib).map_err(|e| e.to_string())?;
     *project = p;
     Ok(())

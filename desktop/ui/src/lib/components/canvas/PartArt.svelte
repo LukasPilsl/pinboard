@@ -14,11 +14,13 @@
     /** Eased LED brightness 0..1 from the simulation; overrides `lit` when given. */
     brightness?: number;
     pressed?: boolean;
+    /** Potentiometer wiper position 0..1. */
+    knob?: number;
     state?: 'ok' | 'warn' | 'bad' | null; // ghost tint
     id?: string;
     hotPin?: string | null;
   }
-  let { def, origin, turns, props = {}, lit: litIn = false, brightness, pressed = false, state = null, id, hotPin = null }: Props = $props();
+  let { def, origin, turns, props = {}, lit: litIn = false, brightness, pressed = false, knob = 0.5, state = null, id, hotPin = null }: Props = $props();
   const level = $derived(brightness ?? (litIn ? 1 : 0));
   const lit = $derived(level > 0.05);
 
@@ -90,6 +92,14 @@
     <circle cx={mid.x} cy={mid.y} r={pressed ? 1.8 : 2.05} fill="#3a404c" stroke="#00000055" stroke-width="0.15" />
     <circle cx={mid.x - 0.2} cy={mid.y - 0.25} r={pressed ? 1.15 : 1.35} fill={pressed ? '#e8a23a' : '#566073'} />
     <circle cx={mid.x - 0.6} cy={mid.y - 0.7} r="0.5" fill="#ffffff" opacity="0.35" />
+  {:else if kind === 'potentiometer'}
+    {@const ang = -135 + 270 * knob}
+    <rect x={mid.x - 4.5} y={mid.y - 0.9} width="9" height="8.2" rx="0.8" fill="#2f6fb5" stroke="#00000066" stroke-width="0.15" />
+    <circle cx={mid.x} cy={mid.y + 3.2} r="3.3" fill="#d9dde4" stroke="#00000066" stroke-width="0.18" />
+    <circle cx={mid.x} cy={mid.y + 3.2} r="2.5" fill="#b4bac6" />
+    <g transform={`rotate(${ang} ${mid.x} ${mid.y + 3.2})`} data-testid="pot-knob" data-knob={knob.toFixed(2)}>
+      <line x1={mid.x} y1={mid.y + 3.2} x2={mid.x} y2={mid.y + 0.9} stroke="#1c1d22" stroke-width="0.6" stroke-linecap="round" />
+    </g>
   {:else}
     <rect x={mid.x - def.footprint.width_mm / 2} y={mid.y - def.footprint.height_mm / 2} width={def.footprint.width_mm} height={def.footprint.height_mm} rx="0.6" fill="#8d93a3" opacity="0.8" />
   {/if}

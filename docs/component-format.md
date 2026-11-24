@@ -25,6 +25,7 @@ Loader: `ComponentLibrary::scan(dir)` (all-or-nothing) or `scan_lenient(dir)`
 | `resistor` | 2 | `resistance_ohm` > 0, at most 1e12 |
 | `led` | `anode`, `cathode` | `color` (red, green, yellow, blue, white), `forward_voltage_v` 0.5..=5.0 (default by color), `max_current_ma` (20, at most 10000), `series_resistance_ohm` (1, at most 1e6) |
 | `pushbutton` | `a1`, `a2`, `b1`, `b2` | `normally_open` (true), `bounce_ms` 0..=1000 (0) |
+| `potentiometer` | `a`, `wiper`, `b` | `resistance_ohm` > 0, at most 1e12. Wiper position 0..1 (default 0.5): a-wiper is position x R, wiper-b is (1-position) x R |
 | `jumper` | 2 | none (0 ohm) |
 | `custom` | any | reserved for scripting, rejected: "not supported yet" |
 

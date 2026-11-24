@@ -340,6 +340,15 @@
       return;
     }
     const hit = e.button === 0 ? pick(wx, wy) : null;
+    if (hit?.kind === 'part' && store.partById(hit.id)?.component === 'potentiometer') {
+      const g = store.geom(store.partById(hit.id)!);
+      // The knob sits at the body centre: grabbing it turns it, anywhere else moves the part.
+      if (g && Math.hypot(wx - g.centre[0], wy - g.centre[1]) <= 3.6) {
+        store.selection = hit;
+        potDrag = { id: hit.id, from: p, v: sim.knob(hit.id) };
+        return;
+      }
+    }
     if (hit?.kind === 'part' && sim.running && store.partById(hit.id)?.component === 'pushbutton') {
       // While the simulation runs a pushbutton is momentary: held while the pointer is down.
       store.selection = hit;
@@ -380,6 +389,10 @@
       wireHover = wireTarget(wx, wy);
       if (drawing && !drawing.dragged && Math.hypot(p[0] - downAt[0], p[1] - downAt[1]) > 4) drawing = { ...drawing, dragged: true };
     } else wireHover = null;
+    if (prev && potDrag) {
+      sim.setKnob(potDrag.id, potDrag.v + (p[0] - potDrag.from[0] - (p[1] - potDrag.from[1])) / 150);
+      return;
+    }
     if (prev && drag) {
       if (drag.kind === 'pan') view = panBy(view, p[0] - prev[0], p[1] - prev[1]);
       else if (Math.hypot(p[0] - downAt[0], p[1] - downAt[1]) > 3) moveDrag(drag, wx, wy);
@@ -415,8 +428,10 @@
   }
 
   let held: string | null = null;
+  let potDrag: { id: string; from: [number, number]; v: number } | null = $state(null);
   function onup(e: PointerEvent) {
     pointers.delete(e.pointerId);
+    potDrag = null;
     if (held) {
       sim.press(held, false);
       held = null;
@@ -532,6 +547,8 @@
     if (!p || !def || !pin) return null;
     return { title: `${p.id}: ${ROLE[pin.name] ?? `pin ${pin.name}`}`, detail: `${def.display_name} in hole ${pin.hole}` };
   });
+  const selPot = $derived(store.selection?.kind === 'part' && store.partById(store.selection.id as string)?.component === 'potentiometer' ? (store.selection.id as string) : null);
+  const potText = (id: string) => `${(sim.knob(id) * 5).toFixed(2)} V (${Math.round(sim.knob(id) * 100)}%)`;
   const hoverLevel = $derived(hover && data ? sim.pinLevel(hover.name, data.id) : null);
   const hoverPinOf = (id: string) => (hoverPin?.part === id ? hoverPin.pin : null);
   const ghostDef = $derived(ghost?.kind === 'part' && ghost.component ? store.defs[ghost.component] : null);
@@ -596,7 +613,7 @@
           {@const g = store.geom(p)}
           {@const def = store.defs[p.component]}
           {#if g && def}
-            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props} lit={!!store.lit[p.id]} brightness={sim.brightness[p.id]} pressed={!!sim.pressed[p.id]} hotPin={hoverPinOf(p.id)} />
+            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props} lit={!!store.lit[p.id]} brightness={sim.brightness[p.id]} pressed={!!sim.pressed[p.id]} knob={sim.knob(p.id)} hotPin={hoverPinOf(p.id)} />
           {/if}
         {/each}
 
@@ -664,6 +681,16 @@
       <b>{partTip.title}</b>
       <span>{partTip.detail}</span>
     </div>
+  {/if}
+  {#if selPot}
+    <div class="potbar" data-testid="pot-bar">
+      <span>{selPot}</span>
+      <input type="range" min="0" max="1" step="0.01" value={sim.knob(selPot)} oninput={(e) => sim.setKnob(selPot, +e.currentTarget.value)} aria-label="Potentiometer position" data-testid="pot-slider" />
+      <b data-testid="pot-value">{potText(selPot)}</b>
+    </div>
+  {/if}
+  {#if potDrag}
+    <div class="tip" style:left="{mouse[0] + 14}px" style:top="{mouse[1] + 16}px" data-testid="pot-tip"><b>{potDrag.id}</b><span>{potText(potDrag.id)}</span></div>
   {/if}
   {#if ghost && ghost.note && ghost.state !== 'ok'}
     <div class="tip {ghost.state}" style:left="{place(ghostTipSize, [16, 18]).left}px" style:top="{place(ghostTipSize, [16, 18]).top}px" bind:clientWidth={ghostTipSize.w} bind:clientHeight={ghostTipSize.h} data-testid="ghost-note">
@@ -793,6 +820,26 @@
   .tip span {
     color: var(--text-2);
     font-size: 11.5px;
+  }
+  .potbar {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-md);
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .potbar b {
+    color: var(--accent);
+    min-width: 84px;
   }
   .tip .lvl {
     color: var(--accent);

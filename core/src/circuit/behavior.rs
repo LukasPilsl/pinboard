@@ -23,6 +23,13 @@ pub enum Kind {
         b2: usize,
         normally_open: bool,
     },
+    /// Pin indices of a, wiper, b; `ohm` end to end. Wiper position 0 = at a, 1 = at b.
+    Pot {
+        a: usize,
+        w: usize,
+        b: usize,
+        ohm: f64,
+    },
     /// Pins 0 and 1, merged before solving.
     Jumper,
 }
@@ -33,6 +40,9 @@ fn pin_index(c: &Component, name: &str) -> Result<usize, String> {
         .position(|p| p.name == name)
         .ok_or_else(|| format!("component {} has no pin {name}", c.name()))
 }
+
+/// Smallest track segment of a potentiometer (wiper contact resistance).
+const POT_MIN_OHM: f64 = 0.01;
 
 /// Resolve a component's behavior; errors are human-readable.
 pub fn kind_of(c: &Component) -> Result<Kind, String> {
@@ -63,6 +73,12 @@ pub fn kind_of(c: &Component) -> Result<Kind, String> {
             b2: pin_index(c, "b2")?,
             normally_open: *normally_open,
         }),
+        Behavior::Potentiometer { resistance_ohm } => Ok(Kind::Pot {
+            a: pin_index(c, "a")?,
+            w: pin_index(c, "wiper")?,
+            b: pin_index(c, "b")?,
+            ohm: *resistance_ohm,
+        }),
         Behavior::Jumper {} => {
             if c.pins.len() < 2 {
                 return Err(format!("{} needs 2 pins", c.name()));
@@ -81,6 +97,37 @@ impl Kind {
             Kind::Button { a1, a2, b1, b2, .. } => vec![(*a1, *a2), (*b1, *b2)],
             _ => Vec::new(),
         }
+    }
+
+    /// Solver elements for this component, given dense node indices per pin. `position` is the
+    /// 0..=1 wiper position of a potentiometer.
+    pub fn elements(
+        &self,
+        node: &[usize],
+        pressed: bool,
+        position: f64,
+        o: &SolverOptions,
+    ) -> Vec<Element> {
+        if let Kind::Pot { a, w, b, ohm } = self {
+            let p = if position.is_finite() {
+                position.clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            return vec![
+                Element::Resistor {
+                    a: node[*a],
+                    b: node[*w],
+                    ohm: (p * ohm).max(POT_MIN_OHM),
+                },
+                Element::Resistor {
+                    a: node[*w],
+                    b: node[*b],
+                    ohm: ((1.0 - p) * ohm).max(POT_MIN_OHM),
+                },
+            ];
+        }
+        self.element(node, pressed, o).into_iter().collect()
     }
 
     /// Solver element for this component, given dense node indices per pin.
@@ -120,7 +167,7 @@ impl Kind {
                     },
                 })
             }
-            Kind::Jumper => None,
+            Kind::Jumper | Kind::Pot { .. } => None,
         }
     }
 }

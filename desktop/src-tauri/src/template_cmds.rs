@@ -39,6 +39,37 @@ fn blink_circuit() -> Value {
     })
 }
 
+/// 10k pot on A0: a to GND, wiper to A0, b to 5V, so the knob position 0..1 reads 0..5 V
+/// (same as `engine::quickstart::place_pot_demo`).
+fn pot_circuit() -> Value {
+    json!({
+        "preset": "full",
+        "parts": [
+            {"id": "pot1", "component": "potentiometer", "hole": "b10", "rot": 0, "props": {}},
+        ],
+        "wires": [
+            {"a": {"kind": "board", "pin": "GND"}, "b": {"kind": "hole", "bb": 0, "hole": "a10"}},
+            {"a": {"kind": "board", "pin": "A0"}, "b": {"kind": "hole", "bb": 0, "hole": "a11"}},
+            {"a": {"kind": "board", "pin": "5V"}, "b": {"kind": "hole", "bb": 0, "hole": "a12"}},
+        ],
+    })
+}
+
+/// The `millis_pwm` sketch analogWrites D9 (Uno, 25 %) and D5 (Mega, 50 %); LED + 220 ohm to GND.
+fn pwm_pin(board: &str) -> &'static str {
+    if board == "mega2560" {
+        "D5"
+    } else {
+        "D9"
+    }
+}
+
+fn pwm_circuit(board: &str) -> Value {
+    let mut c = blink_circuit();
+    c["wires"][0]["a"]["pin"] = json!(pwm_pin(board));
+    c
+}
+
 impl Backend {
     pub fn template_load(&self, id: &str, board: &str) -> Result<TemplateInfo, String> {
         let (tid, name) = TEMPLATES
@@ -60,7 +91,12 @@ impl Backend {
             id: id.into(),
             name: (*name).into(),
             hex_path: hex.to_string_lossy().into_owned(),
-            circuit: (id == "blink_classic").then(blink_circuit),
+            circuit: match id {
+                "blink_classic" => Some(blink_circuit()),
+                "adc_read" => Some(pot_circuit()),
+                "millis_pwm" => Some(pwm_circuit(board)),
+                _ => None,
+            },
         })
     }
 }
@@ -90,6 +126,17 @@ mod tests {
                 assert!(i.hex_path.ends_with(&format!("{id}_{board}.hex")));
             }
         }
+        for board in BOARDS {
+            let has = |id| b.template_load(id, board).unwrap().circuit.is_some();
+            assert!(has("blink_classic") && has("adc_read") && has("millis_pwm"));
+            assert!(!has("serial_hello"));
+        }
+        let pwm = b
+            .template_load("millis_pwm", "mega2560")
+            .unwrap()
+            .circuit
+            .unwrap();
+        assert_eq!(pwm["wires"][0]["a"]["pin"], "D5");
         assert!(b.template_load("nope", "uno").is_err());
         assert!(b.template_load("blink_classic", "../uno").is_err());
     }
@@ -205,5 +252,125 @@ mod tests {
             lit && dark,
             "LED did not blink visibly at 1x (lit {lit}, dark {dark}, sim {sim_s:.2} s)"
         );
+    }
+
+    /// Collect `ms` of serial output text (usart 0) as lines, polling snapshots until `done`.
+    fn poll_until(
+        b: &Backend,
+        timeout: Duration,
+        mut f: impl FnMut(&crate::sim_cmds::SimSnapshot) -> bool,
+    ) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < timeout {
+            std::thread::sleep(Duration::from_millis(10));
+            if let Some(s) = b.poll_snapshot(Instant::now()) {
+                assert!(s.circuit_error.is_none(), "{:?}", s.circuit_error);
+                if f(&s) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn backend_with(
+        id: &str,
+        board_name: &str,
+        place: impl Fn(
+            &mut pinboard_engine::project::Project,
+            &pinboard_core::circuit::component_loader::ComponentLibrary,
+        ) -> Result<(), String>,
+    ) -> (Backend, tempfile::TempDir) {
+        use pinboard_core::board::Board;
+        use pinboard_engine::project::Project;
+        use pinboard_engine::state::board_toml;
+        let t = tempfile::tempdir().unwrap();
+        let b = Backend::new(
+            pinboard_engine::state::data_dir(),
+            t.path().join("recent.json"),
+        )
+        .unwrap();
+        let info = b.template_load(id, board_name).unwrap();
+        assert!(info.circuit.is_some());
+        b.sim_load_hex(&info.hex_path, Some(board_name)).unwrap();
+        let board = Board::load(board_toml(&b.data_dir, board_name)).unwrap();
+        let mut p = Project::default_for(board_name, &board);
+        place(&mut p, &b.lib).unwrap();
+        b.sim_apply_schematic(serde_json::to_value(&p).unwrap())
+            .unwrap();
+        (b, t)
+    }
+
+    /// Real backend, no window: adc_read template circuit; moving the pot through
+    /// `sim_set_input` changes the value the sketch prints (0.25 -> ~256, 0.75 -> ~767).
+    #[test]
+    fn adc_read_follows_pot_input() {
+        let (b, _t) = backend_with(
+            "adc_read",
+            "uno",
+            pinboard_engine::quickstart::place_pot_demo,
+        );
+        b.sim_set_input("pot1", 0.25).unwrap();
+        b.sim_set_speed(1.0).unwrap();
+        b.sim_run();
+        let mut text = String::new();
+        let last = |t: &str| -> Option<i32> {
+            let mut it = t.lines().rev();
+            it.next(); // possibly incomplete
+            it.next().and_then(|l| l.trim().parse().ok())
+        };
+        let mut seen_low = false;
+        let mut seen_high = false;
+        let mut moved = false;
+        let ok = poll_until(&b, Duration::from_secs(90), |s| {
+            for c in s.serial.iter().filter(|c| c.usart == 0) {
+                text.push_str(&String::from_utf8_lossy(&c.bytes));
+            }
+            match (moved, last(&text)) {
+                (false, Some(v)) if text.lines().count() >= 4 => {
+                    seen_low = (v - 256).abs() <= 4;
+                    if seen_low {
+                        b.sim_set_input("pot1", 0.75).unwrap();
+                        moved = true;
+                        text.clear();
+                    }
+                    false
+                }
+                (true, Some(v)) if text.lines().count() >= 4 => {
+                    seen_high = (v - 767).abs() <= 4;
+                    seen_high
+                }
+                _ => false,
+            }
+        });
+        b.lock().controller.emu.send(Command::Stop);
+        assert!(
+            ok && seen_low && seen_high,
+            "low {seen_low} high {seen_high}: {text:?}"
+        );
+    }
+
+    /// Real backend, no window: millis_pwm template circuit; D9 duty is measured near 64/255
+    /// (25 %), D5 near 128/255 (50 %), and the LED on D9 shows a partial brightness.
+    #[test]
+    fn millis_pwm_reports_duty_and_dims_led() {
+        let (b, _t) = backend_with("millis_pwm", "uno", |p, lib| {
+            pinboard_engine::quickstart::place_led_demo(p, lib, "D9")
+        });
+        b.sim_set_speed(1.0).unwrap();
+        b.sim_run();
+        let (mut d9, mut d5, mut led) = (None, None, None);
+        let ok = poll_until(&b, Duration::from_secs(90), |s| {
+            d9 = s.pins.get(9).and_then(|p| p.pwm_duty);
+            d5 = s.pins.get(5).and_then(|p| p.pwm_duty);
+            led = s.leds.iter().find(|l| l.id == "led1").map(|l| l.brightness);
+            d9.is_some() && d5.is_some() && s.sim_seconds > 0.2
+        });
+        b.lock().controller.emu.send(Command::Stop);
+        assert!(ok, "no duty: D9 {d9:?} D5 {d5:?}");
+        assert!((d9.unwrap() - 64.0 / 255.0).abs() < 0.03, "D9 {d9:?}");
+        assert!((d5.unwrap() - 128.0 / 255.0).abs() < 0.03, "D5 {d5:?}");
+        let l = led.unwrap();
+        assert!(l > 0.05 && l < 0.4, "LED brightness {l}");
     }
 }

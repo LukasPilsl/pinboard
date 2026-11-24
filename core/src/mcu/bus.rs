@@ -33,11 +33,28 @@ pub struct PinEvent {
     pub driven: Option<bool>,
 }
 
+/// Per-pin timing of the driven level, for duty measurement (see `PinBus::take_duty`).
+#[derive(Debug, Clone, Copy, Default)]
+struct PinTiming {
+    /// Cycles the pin was driven high in the current window, up to `since`.
+    high: u64,
+    /// Cycle stamp of the last driven-state change (or window start).
+    since: u64,
+    /// Driven state as of `since`.
+    state: Option<bool>,
+    /// Driven-state changes in the current window.
+    edges: u32,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct PinBus {
     pins: Vec<Pin>,
     events: Vec<PinEvent>,
     version: u64,
+    /// CPU cycles handed to the peripherals so far (advanced by the MCU).
+    now: u64,
+    window_start: u64,
+    timing: Vec<PinTiming>,
 }
 
 impl PinBus {
@@ -46,7 +63,49 @@ impl PinBus {
             pins: vec![Pin::default(); count],
             events: Vec::new(),
             version: 0,
+            now: 0,
+            window_start: 0,
+            timing: vec![PinTiming::default(); count],
         }
+    }
+    /// MCU side: `cycles` more CPU cycles elapsed (called before the peripherals tick, so an
+    /// edge they produce is stamped at the end of the lump).
+    pub fn advance(&mut self, cycles: u64) {
+        self.now += cycles;
+    }
+    fn note_change(&mut self, pin: u8, after: Option<bool>) {
+        let now = self.now;
+        if let Some(t) = self.timing.get_mut(pin as usize) {
+            if t.state == Some(true) {
+                t.high += now - t.since;
+            }
+            t.since = now;
+            t.state = after;
+            t.edges += 1;
+        }
+    }
+    /// Close the measurement window: returns its length in cycles and per pin the cycles driven
+    /// high and the number of driven-state changes, then starts a new window. Pins currently
+    /// driven keep their level across windows. Used to derive PWM duty.
+    pub fn take_duty(&mut self) -> (u64, Vec<(u64, u32)>) {
+        let now = self.now;
+        let total = now - self.window_start;
+        self.window_start = now;
+        let out = self
+            .timing
+            .iter_mut()
+            .map(|t| {
+                if t.state == Some(true) {
+                    t.high += now - t.since;
+                }
+                t.since = now;
+                let r = (t.high, t.edges);
+                t.high = 0;
+                t.edges = 0;
+                r
+            })
+            .collect();
+        (total, out)
     }
     /// Counter bumped on every mutation of pin state; lets peripherals skip idle work.
     pub fn version(&self) -> u64 {
@@ -81,6 +140,7 @@ impl PinBus {
         let after = Self::driven(p);
         if before != after {
             self.events.push(PinEvent { pin, driven: after });
+            self.note_change(pin, after);
         }
     }
     /// Peripheral side: an alternate function takes over the pin's output with `Some(level)`,
@@ -97,6 +157,7 @@ impl PinBus {
         let after = Self::driven(p);
         if before != after {
             self.events.push(PinEvent { pin, driven: after });
+            self.note_change(pin, after);
         }
     }
     /// Outside world: apply a digital level (`None` = floating).
@@ -140,6 +201,11 @@ impl PinBus {
             };
         }
         self.events.clear();
+        self.window_start = self.now;
+        self.timing = vec![PinTiming::default(); self.pins.len()];
+        for t in &mut self.timing {
+            t.since = self.now;
+        }
     }
 }
 
@@ -215,6 +281,7 @@ impl Shared {
         while self.pending > 0 {
             let n = self.pending.min(MAX_LUMP);
             self.pending -= n;
+            self.pins.advance(n);
             let mut ctx = Ctx {
                 irq: &mut self.irq,
                 pins: &mut self.pins,

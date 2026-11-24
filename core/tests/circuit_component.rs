@@ -26,8 +26,8 @@ fn err(s: &str) -> String {
 #[test]
 fn shipped_components_load() {
     let lib = ComponentLibrary::scan(dir()).unwrap();
-    assert_eq!(lib.len(), 4);
-    for n in ["led", "pushbutton", "resistor", "jumper"] {
+    assert_eq!(lib.len(), 5);
+    for n in ["led", "pushbutton", "resistor", "jumper", "potentiometer"] {
         assert!(lib.get(n).is_some(), "{n}");
     }
     assert!(matches!(

@@ -106,6 +106,7 @@ impl Mcu {
         let cycles = self.cpu.step()?;
         let mut s = self.shared.borrow_mut();
         let s = &mut *s;
+        s.pins.advance(u64::from(cycles));
         let mut ctx = Ctx {
             irq: &mut s.irq,
             pins: &mut s.pins,

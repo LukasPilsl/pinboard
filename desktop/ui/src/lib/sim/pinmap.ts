@@ -9,7 +9,8 @@ export function pinIndex(name: string, board: string): number | null {
 }
 
 /** Tooltip text for a pin state, e.g. "HIGH (output)". */
-export function describeLevel(p: { level: boolean; driven: boolean | null } | undefined): string | null {
+export function describeLevel(p: { level: boolean; driven: boolean | null; pwm_duty?: number | null } | undefined): string | null {
   if (!p) return null;
+  if (p.pwm_duty != null && p.driven !== null) return `PWM ${Math.round(p.pwm_duty * 100)}% (output)`;
   return `${p.level ? 'HIGH' : 'LOW'} (${p.driven === null ? 'input' : 'output'})`;
 }

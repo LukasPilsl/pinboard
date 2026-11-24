@@ -1,0 +1,29 @@
+[component]
+name = "potentiometer"
+display_name = "Potentiometer"
+category = "input"
+description = "10 kOhm linear potentiometer. Pins a and b are the track ends, wiper is the slider output. Drag the knob in the app to move the wiper."
+version = "1.0"
+
+[[pins]]
+name = "a"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "wiper"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "b"
+x_mm = 5.08
+y_mm = 0.0
+
+[footprint]
+width_mm = 9.0
+height_mm = 9.0
+
+[behavior]
+type = "potentiometer"
+resistance_ohm = 10000.0

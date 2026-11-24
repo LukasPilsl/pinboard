@@ -17,7 +17,7 @@
     category: string;
     icon: typeof Lightbulb;
   }
-  const ICON: Record<string, typeof Lightbulb> = { led: Lightbulb, resistor: Zap, pushbutton: CircleDot };
+  const ICON: Record<string, typeof Lightbulb> = { led: Lightbulb, resistor: Zap, pushbutton: CircleDot, potentiometer: CircleDot };
   const CATEGORY: Record<string, string> = { wiring: 'Wiring', passive: 'Passive', input: 'Input', output: 'Output', breadboard: 'Breadboards' };
 
   // Real parts from component_library(); the jumper is not listed (wires become a tool).

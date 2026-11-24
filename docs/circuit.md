@@ -12,6 +12,7 @@ component's pin order. `build_with` takes `SolverOptions`.
 - Resistor: `resistance_ohm`. Jumper: 0 ohm, nets merged before solving (current reported as 0).
 - Pushbutton: a1-a2 and b1-b2 are merged; side a to b is `button_closed_ohm` (0.01) when pressed
   (inverted if `normally_open = false`), else `button_open_ohm` (1e12). `set_pressed(id, bool)`.
+- Potentiometer: two resistors a-wiper and wiper-b (each at least 0.01 ohm); `set_position(id, 0..1)`. With a to GND and b to 5 V the wiper reads position x 5 V, which the circuit pushes to an analog pin.
 - LED: piecewise-linear diode. Off below Vf (leakage 1e-12 S), on above it with `series_resistance_ohm`.
   Iterates on the on/off states; more than `max_iterations` (50) gives `SolveError::NoConvergence`.
   Brightness = clamp(I / `max_current_ma`, 0, 1).
