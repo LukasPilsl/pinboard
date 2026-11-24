@@ -175,3 +175,8 @@ Stack: Tauri 2 + Vite + Svelte 5 + TypeScript, SVG canvas, Monaco editor, uPlot;
 
 - Whether to add a scripting option for custom component behavior after the built-in behaviors exist.
 - Which Mega peripherals to prioritize if Phase 2 runs long.
+
+### Phase 8 status (2026-11-24)
+Merged: T1-T12 (engine crate, scaffold, project folder, board canvas, backend commands, breadboard/parts, wires, Program mode, live simulation + classic Blink, project flows, real-window pass + self-test mode, emulator throughput ~6x with batched peripheral ticks + timer equivalence tests), UI polish batch, unified board art, README/CONTRIBUTING/docs, `npm run tauri dev` launch fix, potentiometer + PWM duty, egui `app/` crate removed (baud helpers, plotter logic, E12 units, part inspector and contrast tests ported).
+In review/pending: virtual serial port + STK500 bootloader (feat/virtual-serial-port), release engineering (chore/release-engineering: icons, bundle config, CI/release workflows, About dialog).
+Known open items: Windows/Linux builds unverified; real Arduino IDE end-to-end unverified; mouse/keyboard testing by the shareholder pending; Windows com0com app side; signing needs shareholder accounts (paid: ask first); title bar follows in-app theme not OS; 10x speed not reachable (achieved speed shown honestly); CLAUDE.md still says "Desktop app is egui" (shareholder's file, not edited); pot knob position not persisted; ADC truncation (255 at 0.25); stray untracked root package-lock.json from a worker run.
