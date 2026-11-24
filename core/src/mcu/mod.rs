@@ -91,6 +91,9 @@ impl Mcu {
             owner,
             irq: IrqController::new(),
             pins: PinBus::new(PIN_COUNT),
+            pending: 0,
+            deadline: 0,
+            accessed: false,
         }));
         cpu.set_io_bus(Box::new(McuBus(shared.clone())));
         Ok(Mcu { cpu, shared })
@@ -114,11 +117,37 @@ impl Mcu {
     }
 
     /// Step until at least `cycles` more cycles have elapsed.
+    ///
+    /// Exactly equivalent to calling [`Mcu::step`] in a loop, but faster: peripheral ticks are
+    /// deferred and handed over in one lump while no peripheral can produce an effect (see
+    /// `Peripheral::cycles_until_event`). Pending cycles are flushed before any peripheral
+    /// register access, before an interrupt is acknowledged, when an event is due, and on
+    /// return, so peripherals observe the same state, at the same instruction boundaries, as
+    /// with per-instruction ticking.
     pub fn run_cycles(&mut self, cycles: u64) -> Result<(), CpuError> {
         let target = self.cpu.cycles + cycles;
-        while self.cpu.cycles < target {
-            self.step()?;
+        {
+            let mut s = self.shared.borrow_mut();
+            s.flush();
+            s.refresh_deadline();
         }
+        while self.cpu.cycles < target {
+            let c = match self.cpu.step() {
+                Ok(c) => c,
+                Err(e) => {
+                    self.shared.borrow_mut().flush();
+                    return Err(e);
+                }
+            };
+            let mut s = self.shared.borrow_mut();
+            s.pending += u64::from(c);
+            if s.accessed || s.pending >= s.deadline {
+                s.accessed = false;
+                s.flush();
+                s.refresh_deadline();
+            }
+        }
+        self.shared.borrow_mut().flush();
         Ok(())
     }
 
@@ -126,6 +155,9 @@ impl Mcu {
     pub fn reset(&mut self) {
         self.cpu.reset();
         let mut s = self.shared.borrow_mut();
+        s.pending = 0;
+        s.deadline = 0;
+        s.accessed = false;
         for p in &mut s.peripherals {
             p.reset();
         }

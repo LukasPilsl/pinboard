@@ -17,7 +17,8 @@
 //! both chips.
 //! Note: the SPI pins (MOSI/MISO/SCK/SS) are not driven and SS master-mode behavior is not modelled; devices attach through the handle.
 
-use super::bus::{Ctx, Peripheral};
+use super::bus::{Ctx, Peripheral, PinBus};
+use super::irq::IrqController;
 use super::regmap_atmega328p::{SPCR, SPDR, SPSR};
 use std::cell::RefCell;
 use std::ops::RangeInclusive;
@@ -296,6 +297,20 @@ impl Peripheral for Spi {
                 value
             }
             _ => value,
+        }
+    }
+
+    fn cycles_until_event(&self, irq: &IrqController, _pins: &PinBus) -> u64 {
+        // Same idle condition as the fast path in `tick`.
+        if !self.dirty
+            && !self.start_pending
+            && self.remaining == 0
+            && irq.version() == self.last_irq
+            && self.bus.0.try_borrow().is_ok_and(|s| s.slave_in.is_empty())
+        {
+            u64::MAX
+        } else {
+            0
         }
     }
 

@@ -30,7 +30,8 @@
 //! - Pathological phase-correct settings (TCNT or OCRA moved above TOP) follow a simplified
 //!   rule: the counter turns around at once.
 
-use super::bus::{Ctx, Peripheral};
+use super::bus::{Ctx, Peripheral, PinBus};
+use super::irq::IrqController;
 use super::{regmap_atmega2560 as m2560, regmap_atmega328p as m328};
 use std::ops::RangeInclusive;
 
@@ -513,6 +514,17 @@ impl Peripheral for Timer8 {
         if ticks > 0 {
             self.advance(ticks, ctx);
         }
+    }
+
+    fn cycles_until_event(&self, _irq: &IrqController, _pins: &PinBus) -> u64 {
+        let d = self.divisor() as u64;
+        if d == 0 {
+            return u64::MAX;
+        }
+        // The first `skippable()` timer clocks only move TCNT; the next one has an effect.
+        // Timer clock number k completes once psc + cycles >= (psc / d + k) * d.
+        let psc = self.psc as u64;
+        (psc / d + self.skippable() + 1) * d - psc
     }
 
     fn on_irq_ack(&mut self, vector: u8, _ctx: &mut Ctx) {

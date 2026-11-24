@@ -219,7 +219,13 @@ impl Live {
             .map(|e| format!("circuit: {e}"));
         if let Some(st) = self.circuit.state() {
             for (id, b) in &st.led_brightness {
-                *self.acc.entry(id.clone()).or_default() += b * cycles as f64;
+                // Look up first: cloning the id for `entry` allocated on every chunk.
+                match self.acc.get_mut(id) {
+                    Some(a) => *a += b * cycles as f64,
+                    None => {
+                        self.acc.insert(id.clone(), b * cycles as f64);
+                    }
+                }
             }
         }
         self.acc_cycles += cycles;
@@ -280,7 +286,11 @@ impl Worker {
             }
             if self.snap.running {
                 self.slice();
-                std::thread::sleep(Duration::from_millis(1));
+                // Still behind (or at max speed): keep running. Sleeping here would idle the
+                // thread for a third of every 2 ms slice.
+                if self.speed < MAX_SPEED && self.owed < 1.0 {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
             }
         }
     }

@@ -12,6 +12,7 @@
 //!   produce pin-change edges through PORTx writes.
 
 use super::bus::{Ctx, Peripheral, PinBus};
+use super::irq::IrqController;
 use super::PIN_COUNT;
 use super::{regmap_atmega2560 as m2560, regmap_atmega328p as m328};
 use crate::board::Board;
@@ -428,6 +429,15 @@ impl Peripheral for Gpio {
                 let v = if set { cur | m } else { cur & !m };
                 self.write(addr, v, stored, ctx)
             }
+        }
+    }
+
+    fn cycles_until_event(&self, irq: &IrqController, pins: &PinBus) -> u64 {
+        // Same condition as the idle fast path in `tick`: time itself changes nothing.
+        if !self.dirty && pins.version() == self.last_pins && irq.version() == self.last_irq {
+            u64::MAX
+        } else {
+            0
         }
     }
 

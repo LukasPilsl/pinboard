@@ -31,7 +31,8 @@
 //!   (WGM 8, 10, 12, 14), and ICRn is only writable in those modes. A stopped timer does not
 //!   capture. ICPn is only wired to a pin where the board has one (Uno D8, Mega D49 and D48).
 
-use super::bus::{Ctx, Peripheral};
+use super::bus::{Ctx, Peripheral, PinBus};
+use super::irq::IrqController;
 use super::regmap_atmega2560 as m2560;
 use super::regmap_atmega328p as m328;
 use std::ops::RangeInclusive;
@@ -719,6 +720,26 @@ impl Peripheral for Timer16 {
             _ => self.advance(ticks, ctx),
         }
         self.update_irq(ctx);
+    }
+
+    fn cycles_until_event(&self, _irq: &IrqController, pins: &PinBus) -> u64 {
+        let d = self.divisor();
+        if d == 0 {
+            return u64::MAX;
+        }
+        // Input capture sampling runs once per `tick` that advances the timer; it is only
+        // independent of the tick granularity when the filter has settled on the pin level.
+        if let Some(pin) = self.cfg.icp_pin {
+            if !Self::icr_top(self.wgm()) {
+                let s = pins.read_pin(pin);
+                match &self.icp {
+                    Some(st) if st.filtered == s && st.cand == s && st.count == 4 => {}
+                    _ => return 0,
+                }
+            }
+        }
+        // `plain_ticks` timer clocks only move TCNT; the next one has an effect.
+        (self.plain_ticks(u64::MAX) + 1) * d - self.acc
     }
 
     fn on_irq_ack(&mut self, vector: u8, _ctx: &mut Ctx) {

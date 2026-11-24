@@ -10,7 +10,8 @@
 //! TXCIE) are re-evaluated after every tick, write and acknowledge. Only TXC is cleared by the
 //! acknowledge. Synchronous and SPI modes are not modelled (treated as asynchronous).
 
-use super::bus::{Ctx, Peripheral};
+use super::bus::{Ctx, Peripheral, PinBus};
+use super::irq::IrqController;
 use super::{regmap_atmega2560 as m2560, regmap_atmega328p as m328};
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -297,6 +298,22 @@ impl Peripheral for Usart {
         }
         self.sync_irq(ctx);
         ret
+    }
+
+    fn cycles_until_event(&self, irq: &IrqController, _pins: &PinBus) -> u64 {
+        // Same idle condition as the fast path in `tick`.
+        if !self.dirty
+            && irq.version() == self.last_irq
+            && self.rx_rem.is_none()
+            && (self.ucsrb & RXEN == 0 || self.host.0.borrow().rx.is_empty())
+        {
+            match self.tx_rem {
+                None if self.udr_tx.is_none() => return u64::MAX,
+                Some(rem) => return rem,
+                _ => {}
+            }
+        }
+        0
     }
 
     fn tick(&mut self, cycles: u32, ctx: &mut Ctx) {

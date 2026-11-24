@@ -12,7 +12,8 @@
 //! Not modelled: differential and gain inputs (2560 MUX codes 0x08..=0x1D read as 0 V), auto
 //! trigger sources other than free running, DIDRx, PRADC and the noise canceller.
 
-use super::bus::{Ctx, Peripheral};
+use super::bus::{Ctx, Peripheral, PinBus};
+use super::irq::IrqController;
 use super::regmap_atmega2560 as r2560;
 use super::regmap_atmega328p as r328;
 use std::ops::RangeInclusive;
@@ -250,6 +251,17 @@ impl Adc {
         }
     }
 
+    /// Enabled with no conversion running or requested: ticking only advances the prescaler
+    /// phase, which is always below the prescale value after a tick.
+    fn is_idle(&self) -> bool {
+        self.enabled
+            && self.adcsra & ADEN != 0
+            && !self.converting
+            && !self.start_pending
+            && !self.start_request
+            && self.phase < self.prescale()
+    }
+
     /// Advance the ADC by one CPU cycle.
     fn cycle(&mut self, ctx: &mut Ctx) {
         if !self.enabled {
@@ -412,10 +424,25 @@ impl Peripheral for Adc {
             self.phase = 0;
             return;
         }
+        if self.is_idle() {
+            // Only the prescaler phase moves; wrap it arithmetically (see `cycle`).
+            let p = self.prescale();
+            self.phase = (self.phase + cycles) % p;
+            return;
+        }
         for _ in 0..cycles {
             self.cycle(ctx);
         }
         self.apply_writes();
+    }
+
+    fn cycles_until_event(&self, _irq: &IrqController, _pins: &PinBus) -> u64 {
+        // Disabled (tick only zeroes the phase) or enabled but idle (see `is_idle`).
+        if (!self.enabled && self.adcsra & ADEN == 0) || self.is_idle() {
+            u64::MAX
+        } else {
+            0
+        }
     }
 
     fn on_irq_ack(&mut self, vector: u8, ctx: &mut Ctx) {

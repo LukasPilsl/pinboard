@@ -173,6 +173,18 @@ pub trait Peripheral {
     /// Advance by `cycles` CPU cycles (the exact cost of the instruction or interrupt entry
     /// just executed; may be > 1, so handle it arithmetically, not by assuming 1).
     fn tick(&mut self, cycles: u32, ctx: &mut Ctx);
+    /// Lower bound, in CPU cycles, on how far this peripheral can be advanced in one lump
+    /// without producing an observable effect (interrupt raise/clear, pin change, new flag
+    /// or output edge). The contract: while less than this many cycles have accumulated since
+    /// the last `tick`, calling `tick` once with the sum must leave the peripheral in exactly
+    /// the state the per-instruction ticks would, and must not touch `irq` or `pins`.
+    /// `u64::MAX` means idle. The default `0` means "tick me after every instruction", which
+    /// is always correct. Called right after a tick, with the interrupt and pin state as of
+    /// then; register accesses and interrupt entries always flush pending cycles first, so
+    /// implementations need not consider them.
+    fn cycles_until_event(&self, _irq: &IrqController, _pins: &PinBus) -> u64 {
+        0
+    }
     /// The CPU took `vector` (its pending bit is already cleared). Clear the hardware flag here.
     fn on_irq_ack(&mut self, _vector: u8, _ctx: &mut Ctx) {}
     /// Return to power-on state.
@@ -185,6 +197,44 @@ pub(crate) struct Shared {
     pub owner: Vec<Option<u16>>,
     pub irq: IrqController,
     pub pins: PinBus,
+    /// Cycles executed by the CPU but not yet handed to the peripherals (`Mcu::run_cycles`
+    /// batches ticks between events; see `Peripheral::cycles_until_event`).
+    pub pending: u64,
+    /// Flush when `pending` reaches this many cycles.
+    pub deadline: u64,
+    /// Set when the CPU touched a peripheral register or took an interrupt.
+    pub accessed: bool,
+}
+
+/// Longest lump handed to a single `tick` (`tick` takes a `u32`).
+const MAX_LUMP: u64 = 1 << 30;
+
+impl Shared {
+    /// Tick every peripheral with the pending cycles (a no-op when there are none).
+    pub fn flush(&mut self) {
+        while self.pending > 0 {
+            let n = self.pending.min(MAX_LUMP);
+            self.pending -= n;
+            let mut ctx = Ctx {
+                irq: &mut self.irq,
+                pins: &mut self.pins,
+            };
+            for p in &mut self.peripherals {
+                p.tick(n as u32, &mut ctx);
+            }
+        }
+    }
+    /// Recompute `deadline` from the peripherals. Only valid with nothing pending.
+    pub fn refresh_deadline(&mut self) {
+        let mut d = MAX_LUMP;
+        for p in &self.peripherals {
+            d = d.min(p.cycles_until_event(&self.irq, &self.pins));
+            if d == 0 {
+                break;
+            }
+        }
+        self.deadline = d;
+    }
 }
 
 /// `IoBus` that routes CPU accesses to the owning peripheral.
@@ -196,6 +246,8 @@ impl IoBus for McuBus {
         let s = &mut *s;
         match s.owner.get(addr as usize).copied().flatten() {
             Some(i) => {
+                s.flush();
+                s.accessed = true;
                 let mut ctx = Ctx {
                     irq: &mut s.irq,
                     pins: &mut s.pins,
@@ -210,6 +262,8 @@ impl IoBus for McuBus {
         let s = &mut *s;
         match s.owner.get(addr as usize).copied().flatten() {
             Some(i) => {
+                s.flush();
+                s.accessed = true;
                 let mut ctx = Ctx {
                     irq: &mut s.irq,
                     pins: &mut s.pins,
@@ -224,6 +278,8 @@ impl IoBus for McuBus {
         let s = &mut *s;
         match s.owner.get(addr as usize).copied().flatten() {
             Some(i) => {
+                s.flush();
+                s.accessed = true;
                 let mut ctx = Ctx {
                     irq: &mut s.irq,
                     pins: &mut s.pins,
@@ -243,6 +299,9 @@ impl IoBus for McuBus {
     fn pending_interrupt(&mut self) -> Option<u8> {
         let mut s = self.0.borrow_mut();
         let s = &mut *s;
+        s.irq.pending_interrupt()?;
+        s.flush();
+        s.accessed = true;
         let v = s.irq.acknowledge()?;
         let mut ctx = Ctx {
             irq: &mut s.irq,

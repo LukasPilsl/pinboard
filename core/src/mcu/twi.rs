@@ -16,7 +16,8 @@
 //! TWIE are both set.
 //! Note: SDA/SCL are not driven on the PinBus; devices attach through the handle.
 
-use super::bus::{Ctx, Peripheral};
+use super::bus::{Ctx, Peripheral, PinBus};
+use super::irq::IrqController;
 use super::regmap_atmega328p::{TWAMR, TWAR, TWBR, TWCR, TWDR, TWSR};
 use std::cell::RefCell;
 use std::ops::RangeInclusive;
@@ -360,6 +361,16 @@ impl Peripheral for Twi {
             _ => {}
         }
         value
+    }
+
+    fn cycles_until_event(&self, irq: &IrqController, _pins: &PinBus) -> u64 {
+        // Same idle condition as the fast path in `tick`.
+        if !self.dirty && !self.start_pending && self.op.is_none() && irq.version() == self.last_irq
+        {
+            u64::MAX
+        } else {
+            0
+        }
     }
 
     fn tick(&mut self, cycles: u32, ctx: &mut Ctx) {
