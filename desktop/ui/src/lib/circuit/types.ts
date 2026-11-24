@@ -78,10 +78,34 @@ export interface CheckResult {
   ok: boolean;
   diagnostics: Diagnostic[];
 }
+/** What a wire end is plugged into. Ending on another wire's end plugs into the pin/hole it sits on. */
+export type WireEnd =
+  | { kind: 'board'; pin: string; /** Unique physical pin (`header#index`); several pins can share a name (GND). */ slot?: string }
+  | { kind: 'hole'; bb: number; hole: string }
+  | { kind: 'part'; part: string; pin: string };
+/** Core `Node` JSON (serde externally tagged), see core/src/circuit/netlist.rs. */
+export type CoreNode =
+  | { BoardPin: string }
+  | { Hole: { breadboard: number; hole: unknown } }
+  | { Pin: { component: string; pin: string } };
+export type WireColorName = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'white' | 'black';
+export interface Wire {
+  id: string;
+  a: WireEnd;
+  b: WireEnd;
+  color: WireColorName;
+  /** True once the user picked the colour (otherwise it follows the net hint). */
+  colorSet?: boolean;
+  /** Waypoints (world mm) between the ends. Empty = automatic Z route. */
+  via: [number, number][];
+  /** User-dragged middle segment of the automatic route. */
+  mid: { axis: 'x' | 'y'; v: number } | null;
+}
 export interface CircuitSpec {
   board: string;
   breadboards: { id: number; preset: string; x: number; y: number; rotation: number }[];
   parts: { id: string; component: string; bb: number; hole: string; rotation: number }[];
+  wires: { a: CoreNode; b: CoreNode }[];
 }
 export interface PlacementReq {
   preset: string;

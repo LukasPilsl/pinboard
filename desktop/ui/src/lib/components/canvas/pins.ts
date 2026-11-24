@@ -2,6 +2,8 @@
 import type { BoardData, PinDef } from '../../board';
 
 export interface Pin {
+  /** Unique per physical pin: `header#index` (names repeat, e.g. GND). */
+  id: string;
   name: string;
   x: number;
   y: number;
@@ -70,7 +72,7 @@ export function boardPins(data: BoardData): Pin[] {
       const d = defs.get(name);
       const alias = d ? undefined : aliasOf(name, board.pins);
       const detail = alias ? `= ${alias.name} / ${describePin(alias.name, alias)}` : describePin(name, d);
-      out.push({ name, x, y: H - y, header: h.name, title: name, detail });
+      out.push({ id: `${h.name}#${i}`, name, x, y: H - y, header: h.name, title: name, detail });
     });
   }
   return out;

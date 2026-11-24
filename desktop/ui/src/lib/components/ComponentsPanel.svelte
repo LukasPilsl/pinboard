@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Search, Lightbulb, Zap, CircleDot, Grid3x3, Component as PartIcon, ChevronRight, FileCode } from '@lucide/svelte';
+  import { Search, Cable, Lightbulb, Zap, CircleDot, Grid3x3, Component as PartIcon, ChevronRight, FileCode } from '@lucide/svelte';
   import { TEMPLATES } from '../api';
-  import type { CircuitStore } from '../circuit/store.svelte';
+  import type { Armed, CircuitStore } from '../circuit/store.svelte';
 
   let { store }: { store: CircuitStore } = $props();
 
@@ -10,7 +10,7 @@
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 
   interface Item {
-    kind: 'part' | 'bb';
+    kind: 'part' | 'bb' | 'wire';
     id: string;
     name: string;
     hint: string;
@@ -18,10 +18,11 @@
     icon: typeof Lightbulb;
   }
   const ICON: Record<string, typeof Lightbulb> = { led: Lightbulb, resistor: Zap, pushbutton: CircleDot };
-  const CATEGORY: Record<string, string> = { passive: 'Passive', input: 'Input', output: 'Output', breadboard: 'Breadboards' };
+  const CATEGORY: Record<string, string> = { wiring: 'Wiring', passive: 'Passive', input: 'Input', output: 'Output', breadboard: 'Breadboards' };
 
   // Real parts from component_library(); the jumper is not listed (wires become a tool).
   const items = $derived<Item[]>([
+    { kind: 'wire', id: 'wire', name: 'Wire', hint: 'Dupont jumper: click two pins, or drag', category: 'wiring', icon: Cable },
     ...Object.values(store.defs)
       .filter((d) => d.name !== 'jumper')
       .map((d) => ({
@@ -48,7 +49,7 @@
     }),
   );
   const groups = $derived.by(() => {
-    const order = ['passive', 'input', 'output', 'breadboard'];
+    const order = ['wiring', 'passive', 'input', 'output', 'breadboard'];
     const cats = [...new Set(shown.map((i) => i.category))].sort((a, b) => {
       const ia = order.indexOf(a);
       const ib = order.indexOf(b);
@@ -67,8 +68,9 @@
   }
   function move(e: PointerEvent) {
     if (!press || press.moved || Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
+    if (press.item.kind === 'wire') return; // the wire tool is click-to-arm only
     press.moved = true;
-    store.armed = { kind: press.item.kind, id: press.item.id };
+    store.armed = armOf(press.item);
     store.armedRot = 0;
     store.panelDrag = true;
   }
@@ -86,11 +88,12 @@
       }
       return;
     }
-    const same = store.armed?.kind === item.kind && store.armed.id === item.id;
-    store.armed = same ? null : { kind: item.kind, id: item.id };
+    const same = isArmed(item);
+    store.armed = same ? null : armOf(item);
     store.armedRot = 0;
   }
-  const isArmed = (i: Item) => store.armed?.kind === i.kind && store.armed.id === i.id;
+  const armOf = (i: Item): Armed => (i.kind === 'wire' ? { kind: 'wire' } : { kind: i.kind, id: i.id });
+  const isArmed = (i: Item) => (i.kind === 'wire' ? store.armed?.kind === 'wire' : store.armed?.kind === i.kind && (store.armed as { id: string }).id === i.id);
 
   // Templates flyout: opens to the right on hover, positioned with fixed coords so the scrolling panel does not clip it.
   let tplOpen = $state(false);
@@ -150,7 +153,7 @@
               onkeydown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  store.armed = isArmed(p) ? null : { kind: p.kind, id: p.id };
+                  store.armed = isArmed(p) ? null : armOf(p);
                   store.armedRot = 0;
                 }
               }}

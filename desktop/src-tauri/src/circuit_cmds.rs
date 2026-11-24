@@ -12,6 +12,7 @@ use pinboard_core::circuit::breadboard::{
 use pinboard_core::circuit::component::{Component, ComponentPin, Footprint};
 use pinboard_core::circuit::component_loader::ComponentLibrary;
 use pinboard_core::circuit::grid::GridPos;
+use pinboard_core::circuit::Wire;
 use pinboard_core::circuit::{Circuit, CircuitSpec, PlacedComponent};
 use pinboard_engine::placement::{self, Occupancy};
 use pinboard_engine::project::Rotation;
@@ -382,6 +383,9 @@ pub struct CircuitIn {
     pub breadboards: Vec<BbIn>,
     #[serde(default)]
     pub parts: Vec<PartIn>,
+    /// Wires as core `Wire` JSON (`{"a": {"BoardPin": "D13"}, "b": {"Hole": {...}}}`).
+    #[serde(default)]
+    pub wires: Vec<Wire>,
 }
 
 #[derive(Serialize)]
@@ -447,7 +451,7 @@ pub fn circuit_check_impl(spec: &CircuitIn) -> Result<CheckResult, String> {
     }
     let circuit = CircuitSpec {
         breadboards: specs,
-        wires: vec![],
+        wires: spec.wires.clone(),
         components,
     };
     if let Err(e) = Circuit::build(&board, &lib, &circuit) {
@@ -494,6 +498,7 @@ mod tests {
                 rotation: 0,
             }],
             parts,
+            wires: vec![],
         }
     }
 
@@ -609,7 +614,29 @@ mod tests {
             board: "x".into(),
             breadboards: vec![],
             parts: vec![],
+            wires: vec![],
         };
         assert!(circuit_check_impl(&bad).is_err());
+    }
+
+    #[test]
+    fn circuit_check_accepts_wires_from_any_header_pin() {
+        let mut s = spec(vec![part("led1", "led", "b3", 0)]);
+        let wire = |pin: &str, row: u32| -> Wire {
+            serde_json::from_value(serde_json::json!({
+                "a": {"BoardPin": pin},
+                "b": {"Hole": {"breadboard": 0, "hole": {"Strip": {"col": "a", "row": row}}}}
+            }))
+            .unwrap()
+        };
+        s.wires = vec![wire("D13", 3), wire("GND", 12), wire("5V", 20)];
+        let r = circuit_check_impl(&s).unwrap();
+        assert!(r.ok, "{:?}", r.diagnostics);
+        // GND and 5V on one strip is a short.
+        s.wires = vec![wire("GND", 12), wire("5V", 12)];
+        assert!(!circuit_check_impl(&s).unwrap().ok);
+        // An unknown header pin is reported as an error, not silently dropped.
+        s.wires = vec![wire("D99", 3)];
+        assert!(!circuit_check_impl(&s).unwrap().ok);
     }
 }

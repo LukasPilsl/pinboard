@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getBoard, type BoardInfo } from '../api';
+  import { getBoard, simApplySchematic, type BoardInfo } from '../api';
   import type { BoardData } from '../board';
   import { CircuitStore } from '../circuit/store.svelte';
   import TopBar from './TopBar.svelte';
@@ -14,6 +14,20 @@
   const store = new CircuitStore();
   // Exposed for the screenshot scenarios (lights an LED without a simulation).
   (window as unknown as { __pinboard: CircuitStore }).__pinboard = store;
+
+  // Push the circuit to the simulation whenever it changes (debounced; no disk write).
+  $effect(() => {
+    if (!store.ready) return;
+    const project = store.project();
+    const t = setTimeout(() => {
+      store.synced = { n: store.synced.n + 1, project };
+      simApplySchematic(project).then(
+        () => (store.simError = null),
+        (e) => (store.simError = String(e)),
+      );
+    }, 250);
+    return () => clearTimeout(t);
+  });
 
   $effect(() => {
     getBoard(board.id).then((d) => {

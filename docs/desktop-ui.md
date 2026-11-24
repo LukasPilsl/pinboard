@@ -36,3 +36,12 @@ Rust: `cargo build -p pinboard-desktop`, `cargo clippy -p pinboard-desktop -- -D
 - Part art (`PartArt.svelte`) is drawn from component.toml pins/footprint: LED (colour, `store.lit[id]`), resistor (bands from ohms), pushbutton. Templates (`Templates >` flyout) are a stub list in `api.ts` (`TEMPLATES`, from `firmware/`).
 - Tooltips: analog pins read `A0` / `PC0 / ADC0`; the Uno `SDA`/`SCL` headers read `= A4 / PC4 / ...` (alias of the I2C pin). The ICSP and JP headers are not listed in board.toml and have no hit target or tooltip.
 - Tests: `npm test` (geometry, snapping, tooltips); `npm run shots` writes `shots/parts-*.png` (panel, templates, ghost, placed, rotated, short circuit, two breadboards).
+
+## Wires (Dupont jumpers)
+
+- Model: `Wire { id, a, b, color, via[], mid }` in `desktop/ui/src/lib/circuit/types.ts`. Ends (`WireEnd`) are a board header pin (`pin` name for the netlist plus a unique `slot` `header#index`, since names such as GND repeat), a breadboard hole (`bb`, `hole`) or a part pin. Ending on another wire's end plugs into the pin/hole that end sits on (same net, survives deleting the other wire).
+- Routing (`wires.ts`, unit-tested incl. a no-diagonal property test): only horizontal/vertical segments. No waypoints: straight if aligned, else a Z whose middle segment is dragged with the bend handle (`mid`). With waypoints (double-click a segment adds one, double-click a waypoint removes it) the path is orthogonalised between them.
+- Snapping: nearest of board pin / hole / part pin within max(1.8 mm, 14 px); the target is ringed and named in a tooltip. Click-click or drag creates; clicking empty canvas while drawing adds a waypoint; Esc/right-click cancels; Del deletes; undo/redo via the store; wires follow moved breadboards/parts and are removed with them.
+- Colour: defaults by net hint (5V/3V3/VIN and `+` rails red, GND and `-` rails black, else a palette); a swatch picker sits on the selected wire. Colour names match the engine's `WIRE_COLORS` order.
+- Backend: `circuit_check` takes `wires` as core `Wire` JSON (`{"BoardPin":..}`, `{"Hole":..}`, `{"Pin":..}`). `store.project()` builds the engine `Project` JSON; Shell pushes it with `sim_apply_schematic` 250 ms after any change.
+- Tests: `tests/wires.spec.ts` drags a wire from every header pin of Uno and Mega to a breadboard hole with real pointer events and asserts each in the store.

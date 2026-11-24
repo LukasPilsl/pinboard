@@ -16,13 +16,16 @@ import {
   type PartGeom,
   type Rect,
 } from './geometry';
-import type { BB, CheckResult, ComponentDef, Diagnostic, Part, PresetInfo } from './types';
+import type { BB, CheckResult, ComponentDef, Diagnostic, Part, PresetInfo, Wire, WireColorName, WireEnd } from './types';
+import { defaultColor, endNode, routeWire, sameEnd, toProject, type Pt } from './wires';
+import type { Pin } from '../components/canvas/pins';
 
-export type Armed = { kind: 'part'; id: string } | { kind: 'bb'; id: string } | null;
-export type Selection = { kind: 'part' | 'bb'; id: string | number } | null;
+export type Armed = { kind: 'part'; id: string } | { kind: 'bb'; id: string } | { kind: 'wire' } | null;
+export type Selection = { kind: 'part' | 'bb' | 'wire'; id: string | number } | null;
 interface Snap {
   bbs: BB[];
   parts: Part[];
+  wires: Wire[];
 }
 export interface Toast {
   id: number;
@@ -35,6 +38,9 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 export class CircuitStore {
   bbs = $state<BB[]>([]);
   parts = $state<Part[]>([]);
+  wires = $state<Wire[]>([]);
+  /** Header pins of the open board in world mm (set by the canvas). */
+  boardPins = $state<Pin[]>([]);
   selection = $state<Selection>(null);
   armed = $state<Armed>(null);
   armedRot = $state(0);
@@ -47,6 +53,9 @@ export class CircuitStore {
   /** Last Check result; holes to highlight come from its diagnostics. */
   result = $state<CheckResult | null>(null);
   ready = $state(false);
+  /** Last circuit pushed to the simulation (debounced) and its build error, if any. */
+  synced = $state<{ n: number; project: unknown }>({ n: 0, project: null });
+  simError = $state<string | null>(null);
   /** Lit state per part id (set by the simulation later). */
   lit = $state<Record<string, boolean>>({});
 
@@ -93,7 +102,7 @@ export class CircuitStore {
 
   // ---- history ----
   private snap(): Snap {
-    return { bbs: clone(this.bbs), parts: clone(this.parts) };
+    return { bbs: clone(this.bbs), parts: clone(this.parts), wires: clone(this.wires) };
   }
   /** Call before every mutation (once per user action). */
   checkpoint() {
@@ -118,10 +127,12 @@ export class CircuitStore {
   private restore(s: Snap) {
     this.bbs = s.bbs;
     this.parts = s.parts;
+    this.wires = s.wires;
     this.result = null;
     if (this.selection && !this.exists(this.selection)) this.selection = null;
   }
   private exists(s: NonNullable<Selection>) {
+    if (s.kind === 'wire') return this.wires.some((w) => w.id === s.id);
     return s.kind === 'bb' ? this.bbs.some((b) => b.id === s.id) : this.parts.some((p) => p.id === s.id);
   }
 
@@ -147,6 +158,26 @@ export class CircuitStore {
     const h = l && holeById(l, hole);
     return b && l && h ? holeWorld(b, l, h) : null;
   }
+  /** World mm of a board header pin, or null. */
+  boardPinMm(name: string, slot?: string): [number, number] | null {
+    const p = this.boardPins.find((x) => (slot ? x.id === slot : x.name === name));
+    return p ? [p.x, p.y] : null;
+  }
+  /** World mm of a wire end, or null when its target is gone. */
+  endMm(e: WireEnd): Pt | null {
+    if (e.kind === 'board') return this.boardPinMm(e.pin, e.slot);
+    if (e.kind === 'hole') return this.holeMm(e.bb, e.hole);
+    const p = this.partById(e.part);
+    const pin = p && this.geom(p)?.pins.find((x) => x.name === e.pin);
+    return pin ? [pin.x, pin.y] : null;
+  }
+  /** Routed polyline of a wire (all segments horizontal or vertical), or null when an end is missing. */
+  wirePath(w: Wire): Pt[] | null {
+    const a = this.endMm(w.a);
+    const b = this.endMm(w.b);
+    return a && b ? routeWire(a, b, w) : null;
+  }
+  wireById = (id: string) => this.wires.find((w) => w.id === id);
   bbById = (id: number) => this.bbs.find((b) => b.id === id);
   partById = (id: string) => this.parts.find((p) => p.id === id);
 
@@ -275,27 +306,83 @@ export class CircuitStore {
     return true;
   }
 
+  // ---- wires ----
+  private wireNo = 0;
+  /** Connect two ends. Returns the wire or null (same end twice, duplicate). */
+  addWire(a: WireEnd, b: WireEnd, via: Pt[] = []): Wire | null {
+    if (sameEnd(a, b)) {
+      this.toast('A wire needs two different ends.', 'warn');
+      return null;
+    }
+    if (this.wires.some((w) => (sameEnd(w.a, a) && sameEnd(w.b, b)) || (sameEnd(w.a, b) && sameEnd(w.b, a)))) {
+      this.toast('These two points are already wired.', 'warn');
+      return null;
+    }
+    let id: string;
+    do id = `w${++this.wireNo}`;
+    while (this.wires.some((w) => w.id === id));
+    const wire: Wire = { id, a, b, color: defaultColor(a, b, this.wires.length), via, mid: null };
+    this.checkpoint();
+    this.wires = [...this.wires, wire];
+    this.selection = { kind: 'wire', id };
+    return wire;
+  }
+  private patchWire(id: string, f: (w: Wire) => Wire, ctx?: { done: boolean }) {
+    this.cp(ctx);
+    this.wires = this.wires.map((w) => (w.id === id ? f(w) : w));
+  }
+  /** Re-plug end `which` of wire `id` (no checkpoint when `ctx` is given). */
+  moveWireEnd(id: string, which: 'a' | 'b', to: WireEnd, ctx?: { done: boolean }): boolean {
+    const w = this.wireById(id);
+    if (!w) return false;
+    const other = which === 'a' ? w.b : w.a;
+    if (sameEnd(other, to)) return false;
+    if (sameEnd(w[which], to)) return true;
+    this.patchWire(id, (x) => ({ ...x, [which]: to, color: x.colorSet ? x.color : defaultColor(which === 'a' ? to : x.a, which === 'b' ? to : x.b, 0), mid: null }), ctx);
+    return true;
+  }
+  /** Drag the middle segment of an automatic route. */
+  setWireMid(id: string, axis: 'x' | 'y', v: number, ctx?: { done: boolean }) {
+    this.patchWire(id, (w) => ({ ...w, mid: { axis, v } }), ctx);
+  }
+  setWireVia(id: string, via: Pt[], ctx?: { done: boolean }) {
+    this.patchWire(id, (w) => ({ ...w, via, mid: null }), ctx);
+  }
+  setWireColor(id: string, color: WireColorName) {
+    this.checkpoint();
+    this.wires = this.wires.map((w) => (w.id === id ? { ...w, color, colorSet: true } : w));
+  }
+  /** Wires plugged into things that no longer exist go with them. */
+  private dropDanglingWires() {
+    const n = this.wires.length;
+    this.wires = this.wires.filter((w) => this.endMm(w.a) && this.endMm(w.b));
+    return n - this.wires.length;
+  }
+
   // ---- selection actions ----
   rotateSelected() {
     const s = this.selection;
     if (!s) return;
     if (s.kind === 'part') this.rotatePart(s.id as string);
-    else this.rotateBB(s.id as number);
+    else if (s.kind === 'bb') this.rotateBB(s.id as number);
   }
   deleteSelected() {
     const s = this.selection;
     if (!s) return;
     this.checkpoint();
-    if (s.kind === 'part') this.parts = this.parts.filter((p) => p.id !== s.id);
+    if (s.kind === 'wire') this.wires = this.wires.filter((w) => w.id !== s.id);
+    else if (s.kind === 'part') this.parts = this.parts.filter((p) => p.id !== s.id);
     else {
       this.parts = this.parts.filter((p) => p.bb !== s.id);
       this.bbs = this.bbs.filter((b) => b.id !== s.id);
     }
+    const gone = this.dropDanglingWires();
+    if (gone) this.toast(`${gone} attached wire${gone > 1 ? 's' : ''} removed too.`, 'info');
     this.selection = null;
   }
   async duplicateSelected() {
     const s = this.selection;
-    if (!s) return;
+    if (!s || s.kind === 'wire') return;
     if (s.kind === 'bb') {
       const b = this.bbById(s.id as number);
       if (!b) return;
@@ -327,12 +414,18 @@ export class CircuitStore {
     this.toast('No free spot to duplicate into.', 'warn');
   }
 
+  /** Engine `Project` JSON for sim_apply_schematic / schematic_save. */
+  project() {
+    return toProject({ board: this.board, bbs: this.bbs, parts: this.parts, wires: this.wires });
+  }
+
   // ---- check ----
   async check(): Promise<CheckResult> {
     const r = await circuitCheck({
       board: this.board,
       breadboards: this.bbs.map((b) => ({ id: b.id, preset: b.preset, x: b.x, y: b.y, rotation: b.rot })),
       parts: this.parts.map((p) => ({ id: p.id, component: p.component, bb: p.bb, hole: p.hole, rotation: p.rot })),
+      wires: this.wires.map((w) => ({ a: endNode(w.a), b: endNode(w.b) })),
     });
     this.result = r;
     const errs = r.diagnostics.filter((d: Diagnostic) => d.severity === 'error');
