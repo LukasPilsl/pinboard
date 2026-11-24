@@ -47,6 +47,7 @@ export async function getBoard(id: string): Promise<BoardData> {
 }
 // ---- Project and simulation backend (see docs/desktop-backend.md) ----
 import type { ProjectInfo, SimSnapshot } from './types';
+import { joinPath, parentOf, validateName } from './project/validate';
 import { SPEED_MAX, SPEED_MIN } from './types';
 
 async function invokeArgs<T>(cmd: string, args: Record<string, unknown>, mock: T): Promise<T> {
@@ -55,36 +56,82 @@ async function invokeArgs<T>(cmd: string, args: Record<string, unknown>, mock: T
   return invoke<T>(cmd, args);
 }
 
-const mockProject: ProjectInfo = {
-  path: '/mock/Blinky/Blinky.pinboard',
-  dir: '/mock/Blinky',
-  name: 'Blinky',
-  description: '',
-  controller: 'uno',
-  speed: 1,
-  program_mode_enabled: null,
-  program_owns_board: false,
+// Browser mode: an in-memory fake file system (reset on reload) so every project flow works without Tauri.
+interface FakeProject {
+  info: ProjectInfo;
+  schematic: unknown;
+}
+const fake = {
+  projects: new Map<string, FakeProject>(),
+  recent: [] as string[],
+  current: null as FakeProject | null,
+};
+/** Test hooks (Playwright): make a project folder vanish, or answer the native dialogs. */
+(globalThis as any).__pbFs = {
+  remove: (path: string) => fake.projects.delete(path),
+  pickFolder: '/Users/demo/Pinboard',
+  pickProject: null as string | null,
+};
+const fakeFail = (m: string) => Promise.reject(m);
+const fakeAdopt = (p: FakeProject) => {
+  fake.current = p;
+  fake.recent = [p.info.path, ...fake.recent.filter((x) => x !== p.info.path)];
+  return p.info;
 };
 
-export const projectCreate = (parent: string, name: string, description: string, controller: string) =>
-  invokeArgs<ProjectInfo>('project_create', { parent, name, description, controller }, { ...mockProject, name, description, controller });
-export const projectOpen = (path: string) => invokeArgs<ProjectInfo>('project_open', { path }, mockProject);
-export const projectSave = () => call<ProjectInfo>('project_save', mockProject);
-export const projectRename = (newName: string) => invokeArgs<ProjectInfo>('project_rename', { newName }, { ...mockProject, name: newName });
-export const projectRecent = () => call<string[]>('project_recent', []);
-export const projectCurrent = () => call<ProjectInfo | null>('project_current', null);
+export const projectCreate = (parent: string, name: string, description: string, controller: string): Promise<ProjectInfo> => {
+  if (inTauri()) return invokeArgs('project_create', { parent, name, description, controller }, null as never);
+  const bad = validateName(name);
+  if (bad) return fakeFail(bad);
+  const dir = joinPath(parent, name);
+  const path = joinPath(dir, `${name}.pinboard`);
+  if ([...fake.projects.keys()].some((k) => k.startsWith(`${dir}/`))) return fakeFail(`the folder ${dir} already exists`);
+  const info: ProjectInfo = { path, dir, name, description, controller, speed: 1, program_mode_enabled: null, program_owns_board: false };
+  const p = { info, schematic: {} };
+  fake.projects.set(path, p);
+  return Promise.resolve(fakeAdopt(p));
+};
+export const projectOpen = (path: string): Promise<ProjectInfo> => {
+  if (inTauri()) return invokeArgs('project_open', { path }, null as never);
+  const p = fake.projects.get(path) ?? [...fake.projects.values()].find((x) => x.info.dir === path);
+  return p ? Promise.resolve(fakeAdopt(p)) : fakeFail(`no project found at ${path}`);
+};
+export const projectSave = (): Promise<ProjectInfo> =>
+  inTauri() ? call('project_save', null as never) : fake.current ? Promise.resolve(fake.current.info) : fakeFail('no project open');
+export const projectRename = (newName: string): Promise<ProjectInfo> => {
+  if (inTauri()) return invokeArgs('project_rename', { newName }, null as never);
+  const cur = fake.current;
+  const bad = validateName(newName);
+  if (!cur) return fakeFail('no project open');
+  if (bad) return fakeFail(bad);
+  fake.projects.delete(cur.info.path);
+  const dir = joinPath(parentOf(cur.info.dir), newName);
+  cur.info = { ...cur.info, name: newName, dir, path: joinPath(dir, `${newName}.pinboard`) };
+  fake.projects.set(cur.info.path, cur);
+  fake.recent = fake.recent.filter((x) => fake.projects.has(x));
+  return Promise.resolve(fakeAdopt(cur));
+};
+export const projectRecent = () => call<string[]>('project_recent', null as never).then((r) => r ?? fake.recent.filter((p) => fake.projects.has(p)));
+export const projectCurrent = (): Promise<ProjectInfo | null> => (inTauri() ? call<ProjectInfo | null>('project_current', null) : Promise.resolve(fake.current?.info ?? null));
 /** Failure of an OS-handed open that happened before the UI listened; cleared once read. */
 export const takeStartupError = () => call<string | null>('take_startup_error', null);
 export const projectListSources = () => call<string[]>('project_list_sources', ['Blinky.ino']);
 export const sourceRead = (path: string) => invokeArgs<string>('source_read', { path }, 'void setup() {}\nvoid loop() {}\n');
 export const sourceWrite = (path: string, text: string) => invokeArgs<void>('source_write', { path, text }, undefined);
-export const schematicLoad = () => call<unknown>('schematic_load', {});
-export const schematicSave = (schematic: unknown) => invokeArgs<void>('schematic_save', { schematic }, undefined);
-export const setProgramModeEnabled = (enabled: boolean | null) =>
-  invokeArgs<ProjectInfo>('set_program_mode_enabled', { enabled }, { ...mockProject, program_mode_enabled: enabled, program_owns_board: enabled ?? false });
+export const schematicLoad = (): Promise<unknown> => (inTauri() ? call<unknown>('schematic_load', {}) : Promise.resolve(fake.current?.schematic ?? {}));
+export const schematicSave = (schematic: unknown): Promise<void> => {
+  if (fake.current && !inTauri()) fake.current.schematic = JSON.parse(JSON.stringify(schematic));
+  return invokeArgs<void>('schematic_save', { schematic }, undefined);
+};
+export const setProgramModeEnabled = (enabled: boolean | null): Promise<ProjectInfo> => {
+  if (inTauri()) return invokeArgs('set_program_mode_enabled', { enabled }, null as never);
+  if (!fake.current) return fakeFail('no project open');
+  fake.current.info = { ...fake.current.info, program_mode_enabled: enabled, program_owns_board: enabled ?? false };
+  return Promise.resolve(fake.current.info);
+};
 export const programOwnsBoard = () => call<boolean>('program_owns_board', false);
-export const dialogPickFolder = () => call<string | null>('dialog_pick_folder', null);
-export const dialogPickProject = () => call<string | null>('dialog_pick_project', null);
+export const dialogPickFolder = () => call<string | null>('dialog_pick_folder', null).then((r) => (inTauri() ? r : (globalThis as any).__pbFs.pickFolder));
+export const dialogPickProject = () => call<string | null>('dialog_pick_project', null).then((r) => (inTauri() ? r : (globalThis as any).__pbFs.pickProject));
 
 export const simLoadHex = (path: string, board?: string) => invokeArgs<void>('sim_load_hex', { path, board: board ?? null }, undefined);
 export const simRun = () => call<void>('sim_run', undefined);

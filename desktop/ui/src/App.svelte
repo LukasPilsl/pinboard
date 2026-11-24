@@ -4,49 +4,79 @@
   import StartScreen from './lib/components/StartScreen.svelte';
   import Shell from './lib/components/Shell.svelte';
   import {
+    dialogPickProject,
+    inTauri,
     onProjectOpened,
     onProjectOpenFailed,
     projectCurrent,
     takeStartupError,
-    type BoardInfo,
   } from './lib/api';
-  import type { ProjectInfo } from './lib/types';
+  import { registerCloseGuard } from './lib/project/closeGuard';
+  import { hasUnsavedWork } from './lib/program/unsaved';
+  import { session } from './lib/project/session.svelte';
+  import ProjectDialogs from './lib/project/ProjectDialogs.svelte';
 
-  let board = $state<BoardInfo | null>(null);
-  let project = $state<ProjectInfo | null>(null);
   let openError = $state<string | null>(null);
   applyTheme();
+
+  const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+  function onkeydown(e: KeyboardEvent) {
+    if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || session.dialog) return;
+    const k = e.key.toLowerCase();
+    if (k === 'n') session.newProject();
+    else if (k === 'o') session.openDialog(dialogPickProject);
+    else if (k === 's') void session.save();
+    else return;
+    e.preventDefault();
+  }
+
+  // Window title: "<Name> — Pinboard", with a dot while there are unsaved changes.
+  $effect(() => {
+    const t = session.title;
+    document.title = t;
+    if (inTauri()) import('@tauri-apps/api/window').then((w) => w.getCurrentWindow().setTitle(t)).catch(() => {});
+  });
 
   onMount(() => {
     // Listeners first, then the cold-start recovery: an event emitted before the listener
     // registered is picked up by project_current / take_startup_error instead.
     const unlisten = [
       onProjectOpened((p) => {
-        project = p;
         openError = null;
+        if (session.info?.path !== p.path) session.openRecent(p.path);
       }),
       onProjectOpenFailed((e) => (openError = e)),
     ];
     projectCurrent().then((p) => {
-      if (p) project = p;
+      if (p && !session.board) void session.openProject(p.path);
     });
     takeStartupError().then((e) => {
       if (e) openError = e;
     });
+    if (inTauri()) {
+      import('@tauri-apps/api/window').then((w) => {
+        unlisten.push(registerCloseGuard(w.getCurrentWindow(), session, hasUnsavedWork));
+      });
+    }
     return () => {
       unlisten.forEach((u) => u.then((f) => f()));
     };
   });
 </script>
 
-{#if board}
-  <Shell {board} onhome={() => (board = null)} />
+<svelte:window {onkeydown} />
+
+{#if session.board}
+  {#key session.key}
+    <Shell board={session.board} />
+  {/key}
 {:else}
-  {#if openError}
-    <p class="open-error" role="alert">Could not open project: {openError}</p>
-  {/if}
-  <StartScreen onpick={(b) => (board = b)} />
+  <StartScreen onpick={(b) => session.startScratch(b)} />
 {/if}
+{#if openError || session.error}
+  <p class="open-error" role="alert" data-testid="open-error">{openError ?? session.error}</p>
+{/if}
+<ProjectDialogs />
 
 <style>
   .open-error {

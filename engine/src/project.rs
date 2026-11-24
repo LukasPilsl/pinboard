@@ -288,6 +288,9 @@ pub struct Project {
     #[serde(default)]
     pub wire_colors: Vec<WireColor>,
     pub hex_path: String,
+    /// Editor-only extras (wire routing and ids). Opaque to the engine; round-tripped as is.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub ui: serde_json::Value,
     #[serde(skip)]
     rev: Rev,
 }
@@ -305,6 +308,7 @@ struct ProjectFile {
     wires: Vec<Wire>,
     wire_colors: Vec<WireColor>,
     hex_path: String,
+    ui: serde_json::Value,
 }
 
 impl Default for ProjectFile {
@@ -320,6 +324,7 @@ impl Default for ProjectFile {
             wires: Vec::new(),
             wire_colors: Vec::new(),
             hex_path: String::new(),
+            ui: serde_json::Value::Null,
         }
     }
 }
@@ -338,6 +343,7 @@ impl From<ProjectFile> for Project {
             wires: f.wires,
             wire_colors: f.wire_colors,
             hex_path: f.hex_path,
+            ui: f.ui,
             rev: Rev::default(),
         }
     }
@@ -355,6 +361,7 @@ impl Default for Project {
             wires: Vec::new(),
             wire_colors: Vec::new(),
             hex_path: String::new(),
+            ui: serde_json::Value::Null,
             rev: Rev::default(),
         }
     }
@@ -916,6 +923,19 @@ impl Project {
 mod tests {
     use super::*;
     use pinboard_core::circuit::netlist::Node;
+
+    #[test]
+    fn ui_extras_roundtrip_and_old_files_load() {
+        let p = Project {
+            ui: serde_json::json!({"wires":[{"id":"w7","via":[[1.5,2.0]]}]}),
+            ..Project::default()
+        };
+        let back: Project = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back.ui, p.ui);
+        let old: Project = serde_json::from_str(r#"{"board":"uno"}"#).unwrap();
+        assert!(old.ui.is_null());
+        assert!(!serde_json::to_string(&old).unwrap().contains("\"ui\""));
+    }
 
     fn load(n: &str) -> Board {
         Board::load(format!(

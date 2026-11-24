@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { getBoard, simApplySchematic, type BoardInfo } from '../api';
+  import { untrack } from 'svelte';
+  import { getBoard, inTauri, simApplySchematic, type BoardInfo } from '../api';
   import type { BoardData } from '../board';
   import { CircuitStore } from '../circuit/store.svelte';
   import TopBar from './TopBar.svelte';
@@ -9,8 +10,10 @@
   import StatusBar from './StatusBar.svelte';
   import ProgramMode from '../program/ProgramMode.svelte';
   import { hasUnsavedWork } from '../program/unsaved';
+  import { session } from '../project/session.svelte';
+  import { fromProject } from '../project/fromProject';
 
-  let { board, onhome }: { board: BoardInfo; onhome: () => void } = $props();
+  let { board }: { board: BoardInfo } = $props();
   let mode = $state<'build' | 'program'>('build');
   let data = $state<BoardData | null>(null);
   const store = new CircuitStore();
@@ -34,17 +37,41 @@
   $effect(() => {
     getBoard(board.id).then((d) => {
       data = d;
-      void store.init(d.id, d.art.width_mm, d.art.height_mm);
+      void store.init(d.id, d.art.width_mm, d.art.height_mm).then(() => {
+        // A project opened from disk: load its circuit; a scratch project starts empty.
+        if (session.info) {
+          const l = fromProject(session.initial);
+          store.bbs = l.bbs;
+          store.parts = l.parts;
+          store.wires = l.wires;
+        }
+        session.attach(JSON.stringify(store.project()), () => store.project());
+        loaded = true;
+      });
     });
+  });
+  let loaded = $state(false);
+  // Dirty tracking: compare the circuit against the last saved one.
+  $effect(() => {
+    if (!loaded) return;
+    const json = JSON.stringify(store.project());
+    untrack(() => session.edited(json));
+  });
+  // Program mode works on the project folder, so an unsaved scratch project is saved first.
+  $effect(() => {
+    if (mode === 'program' && session.scratch && inTauri()) {
+      mode = 'build';
+      void session.save();
+    }
   });
 </script>
 
 <!-- Close guard: source edits not yet written to disk (Program mode mounted, or a failed leave-save). -->
-<svelte:window onbeforeunload={(e) => { if (hasUnsavedWork()) { e.preventDefault(); e.returnValue = ''; } }} />
+<svelte:window onbeforeunload={(e) => { if (session.dirty || hasUnsavedWork()) { e.preventDefault(); e.returnValue = ''; } }} />
 
 <div class="shell" data-testid="shell">
   <TopBar
-    {onhome}
+    onhome={session.backToStart}
     bind:mode
     canUndo={store.canUndo}
     canRedo={store.canRedo}

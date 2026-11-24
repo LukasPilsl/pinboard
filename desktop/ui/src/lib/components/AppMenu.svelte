@@ -1,11 +1,16 @@
 <script lang="ts">
   import { ChevronDown, ChevronRight, FilePlus, FolderOpen, Save, LayoutTemplate, BookOpen, Cpu, Home } from '@lucide/svelte';
+  import { Pencil, Copy, Clock } from '@lucide/svelte';
   import Logo from './Logo.svelte';
+  import { dialogPickProject } from '../api';
+  import { session } from '../project/session.svelte';
+  import { ago } from '../project/recents';
 
-  let { onhome }: { onhome: () => void } = $props();
+  let { onhome: _onhome }: { onhome?: () => void } = $props();
   let open = $state(false);
   let root: HTMLElement;
 
+  const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   const templates = ['Blink LED', 'Button + LED', 'Potentiometer dimmer', 'Serial hello'];
 
   function onwindow(e: MouseEvent) {
@@ -30,9 +35,23 @@
 
   {#if open}
     <div class="menu" role="menu">
-      <button role="menuitem" onclick={() => pick()}><FilePlus size={16} />New project</button>
-      <button role="menuitem" onclick={() => pick()}><FolderOpen size={16} />Open</button>
-      <button role="menuitem" onclick={() => pick()}><Save size={16} />Save</button>
+      <button role="menuitem" data-testid="menu-new" onclick={() => pick(session.newProject)}><FilePlus size={16} />New project…<kbd>{MOD}N</kbd></button>
+      <button role="menuitem" data-testid="menu-open" onclick={() => pick(() => session.openDialog(dialogPickProject))}><FolderOpen size={16} />Open project…<kbd>{MOD}O</kbd></button>
+      <div class="sub">
+        <button role="menuitem" aria-haspopup="menu" data-testid="menu-recent" onclick={() => void session.refreshRecents()} onmouseenter={() => void session.refreshRecents()}><Clock size={16} />Open recent<ChevronRight size={14} class="chev" /></button>
+        <div class="flyout wide" role="menu" data-testid="recent-flyout">
+          {#each session.recents.slice(0, 8) as r (r.path)}
+            <button role="menuitem" disabled={r.missing} class:missing={r.missing} onclick={() => pick(() => session.openRecent(r.path))}>
+              <span class="rn">{r.name}</span><span class="rm">{r.missing ? 'not found' : ago(r.openedAt)}</span>
+            </button>
+          {:else}
+            <div class="none">No recent projects</div>
+          {/each}
+        </div>
+      </div>
+      <button role="menuitem" data-testid="menu-save" onclick={() => pick(() => void session.save())}><Save size={16} />Save<kbd>{MOD}S</kbd></button>
+      <button role="menuitem" data-testid="menu-saveas" onclick={() => pick(session.saveAs)}><Copy size={16} />Save as…</button>
+      <button role="menuitem" data-testid="menu-rename" disabled={!session.info} onclick={() => pick(session.rename)}><Pencil size={16} />Rename project…</button>
       <div class="sep"></div>
       <div class="sub">
         <button role="menuitem" aria-haspopup="menu"><LayoutTemplate size={16} />Templates<ChevronRight size={14} class="chev" /></button>
@@ -45,7 +64,7 @@
       <button role="menuitem" onclick={() => pick()}><BookOpen size={16} />Examples</button>
       <button role="menuitem" onclick={() => pick()}><Cpu size={16} />Load hex…</button>
       <div class="sep"></div>
-      <button role="menuitem" onclick={() => pick(onhome)}><Home size={16} />Back to start screen</button>
+      <button role="menuitem" data-testid="menu-home" onclick={() => pick(session.backToStart)}><Home size={16} />Back to start screen</button>
     </div>
   {/if}
 </div>
@@ -72,7 +91,7 @@
     position: absolute;
     top: calc(100% + 8px);
     left: 0;
-    width: 232px;
+    width: 256px;
     padding: 6px;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -98,6 +117,36 @@
   .menu :global(svg) {
     color: var(--text-2);
     flex: none;
+  }
+  kbd {
+    margin-left: auto;
+    font: inherit;
+    font-size: 11.5px;
+    color: var(--text-3);
+  }
+  .menu button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .menu button:disabled:hover {
+    background: none;
+  }
+  .flyout.wide {
+    width: 260px;
+  }
+  .flyout .rn {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .flyout .rm {
+    color: var(--text-3);
+    font-size: 11.5px;
+  }
+  .flyout .none {
+    padding: 8px 10px;
+    color: var(--text-3);
   }
   .sep {
     height: 1px;

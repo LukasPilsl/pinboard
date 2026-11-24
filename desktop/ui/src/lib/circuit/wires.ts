@@ -173,5 +173,7 @@ export function toProject(s: ProjectInput) {
     wires: s.wires.map((w) => ({ a: endNode(w.a), b: endNode(w.b) })),
     wire_colors: s.wires.map((w) => ({ a: endNode(w.a), b: endNode(w.b), color: engineColorIndex(w.color) })),
     hex_path: '',
+    // Editor-only state the engine round-trips untouched: ids, UI-form ends (with board pin slot), routing, colour.
+    ui: { wires: s.wires.map((w) => ({ id: w.id, a: w.a, b: w.b, via: w.via, mid: w.mid, color: w.color })) },
   };
 }

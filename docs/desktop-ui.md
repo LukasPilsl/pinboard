@@ -53,3 +53,12 @@ Wired into `Shell.svelte` with one `{#if mode === 'program'}` branch. `ProgramMo
 - Editor: Monaco (`monaco-editor`, MIT) bundled locally with the Vite editor worker (`monaco.ts`, no CDN), loaded lazily. Plotter: uPlot (MIT). Serial parsing (`serial.ts`) mirrors the egui plotter (`label:value`, comma/space/tab, non-finite = gap).
 - Build: `buildStore.svelte.ts` saves all files, calls `program_build(upload)` and folds `compile-event`s into Output/Problems (click -> editor line). Missing arduino-cli/core shows the setup help with Re-check.
 - Browser mode: in-memory 3-file project, mock build refusal; `window.__pinboardMock = {program_mode_enabled}` presets the state, `window.__pbSerial(text)` / `__pbConnect(bool)` feed serial for screenshots (`tests/program.spec.ts` -> `shots/program-*.png`).
+
+## Project flows (`desktop/ui/src/lib/project/`)
+
+- Start screen: a board card starts an unsaved scratch project ("Untitled", Build mode, no folder). Recents combine `project_recent` (paths that exist) with UI metadata in localStorage (`pinboard.recents`: controller, last opened); paths the backend dropped show greyed with "Folder not found" and a remove button. "Open project" uses `dialog_pick_project`.
+- `session.svelte.ts` is the singleton for the open project: `info` (null = scratch), dirty state (`docState.ts`: compares the circuit JSON with the last saved one), dialogs and every action (open, recent, save, save as, rename, leave guard).
+- Menu and shortcuts: New project (= back to the start screen to pick a controller), Open, Open recent, Save, Save as (copies sources), Rename, Back to start. Cmd/Ctrl+N/O/S. Save on a scratch project opens the Save dialog (name rules from `validate.ts`, location via `dialog_pick_folder`, preview `<Location>/<Name>/<Name>.pinboard`); it calls `project_create` then `schematic_save`. Leaving with unsaved changes asks Save / Don't save / Cancel.
+- Autosave: none; the schematic is written on Save only. Title: `<Name> — Pinboard`, prefixed with a dot when dirty. Program mode in the desktop app needs a saved project (a scratch project is sent to the Save dialog first).
+- Opening loads `schematic_load` via `fromProject.ts` (inverse of `toProject`; wire waypoints and board pin slots are not stored by the engine format and are re-derived).
+- Browser mode: `api.ts` has an in-memory fake file system; Playwright hooks `window.__pbFs` (`remove(path)`, `pickFolder`, `pickProject`). Scenarios: `tests/project.spec.ts`.
