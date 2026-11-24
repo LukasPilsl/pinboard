@@ -1,5 +1,6 @@
 <script lang="ts">
   // One breadboard, drawn in cell units (1 cell = 2.54 mm) inside a group that applies origin and rotation.
+  // Styling only: hole coordinates and ids come straight from the layout.
   import { PITCH } from '../../circuit/geometry';
   import type { BB, Layout } from '../../circuit/types';
 
@@ -29,28 +30,39 @@
   const pad = $derived(hasRails ? 0.5 : 1.0);
   const body = $derived({ x: 0.3, y: minY - pad, w: w - 0.6, h: maxY - minY + 2 * pad });
 
-  /** All holes as one path of small rounded squares (830 elements would be slow as DOM nodes). */
+  /** Holes as dark rounded squares: one path each for rim, pit and contact glint (830 DOM nodes would be slow).
+   * Round joins on a same-coloured stroke give the rounded corners. */
   const S = 0.34;
-  const holePath = $derived(layout.holes.map((x) => `M${x.x - S / 2} ${x.y - S / 2}h${S}v${S}h${-S}z`).join(''));
+  const sq = (x: number, y: number, s: number, dy = 0) => `M${x - s / 2} ${y - s / 2 + dy}h${s}v${s}h${-s}z`;
+  const pitPath = $derived(layout.holes.map((x) => sq(x.x, x.y, S)).join(''));
+  const rimPath = $derived(layout.holes.map((x) => sq(x.x, x.y, S + 0.12, 0.02)).join(''));
+  const glintPath = $derived(layout.holes.map((x) => `M${x.x - 0.11} ${x.y + 0.06}h0.22v0.1h-0.22z`).join(''));
 
-  // Power rail stripes, one per rail segment.
+  // Power rail lines (red plus, blue minus), one per rail segment, broken into groups of five holes like real boards.
   const rails = $derived.by(() => {
-    const seg = new Map<string, { x0: number; x1: number; y: number; plus: boolean; top: boolean }>();
+    const seg = new Map<string, { xs: number[]; y: number; plus: boolean; top: boolean }>();
     for (const x of layout.holes) {
       if (!x.net.startsWith('r')) continue;
       const cur = seg.get(x.net);
-      if (cur) {
-        cur.x0 = Math.min(cur.x0, x.x);
-        cur.x1 = Math.max(cur.x1, x.x);
-      } else seg.set(x.net, { x0: x.x, x1: x.x, y: x.y, plus: x.id[1] === '+', top: x.id[0] === 'T' });
+      if (cur) cur.xs.push(x.x);
+      else seg.set(x.net, { xs: [x.x], y: x.y, plus: x.id[1] === '+', top: x.id[0] === 'T' });
     }
-    return [...seg.values()].map((s) => ({
-      ...s,
-      ly: s.plus ? (s.top ? s.y - 0.4 : s.y + 0.4) : s.top ? s.y + 0.4 : s.y - 0.4,
-    }));
+    const out: { x0: number; x1: number; ly: number; plus: boolean }[] = [];
+    for (const s of seg.values()) {
+      const xs = [...s.xs].sort((a, b) => a - b);
+      const ly = s.plus ? (s.top ? s.y - 0.55 : s.y + 0.55) : s.top ? s.y + 0.55 : s.y - 0.55;
+      let start = 0;
+      for (let i = 1; i <= xs.length; i++) {
+        if (i === xs.length || xs[i] - xs[i - 1] > 1.5) {
+          for (let c = start; c < i; c += 5) out.push({ x0: xs[c] - 0.35, x1: xs[Math.min(c + 4, i - 1)] + 0.35, ly, plus: s.plus });
+          start = i;
+        }
+      }
+    }
+    return out;
   });
 
-  // Column numbers in the centre channel every five rows; letters on the left edge.
+  // Column numbers every five rows, small, above the top strip and below the bottom strip; letters at the left edge.
   const nums = $derived.by(() => {
     const out: number[] = [];
     for (let r = 1; r <= layout.rows; r++) if (r === 1 || r % 5 === 0) out.push(r);
@@ -62,6 +74,15 @@
   const tint = $derived(ghost === 'bad' ? '#e5484d' : ghost === 'ok' ? '#5b5bf0' : null);
 </script>
 
+<defs>
+  <linearGradient id="bb-bevel" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.55" />
+    <stop offset="0.08" stop-color="#ffffff" stop-opacity="0" />
+    <stop offset="0.9" stop-color="#6b6450" stop-opacity="0" />
+    <stop offset="1" stop-color="#6b6450" stop-opacity="0.18" />
+  </linearGradient>
+</defs>
+
 <g
   class="bb"
   data-testid={ghost ? 'breadboard-ghost' : 'breadboard'}
@@ -71,32 +92,40 @@
   opacity={ghost ? 0.72 : 1}
   transform={`translate(${bb.x * PITCH} ${bb.y * PITCH}) scale(${PITCH}) ${matrix}`}
 >
-  <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.6" class="body" filter={ghost ? undefined : 'url(#bb-shadow)'} />
-  <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.6" class="edge" />
+  <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" class="body" filter={ghost ? undefined : 'url(#bb-shadow)'} />
+  <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" fill="url(#bb-bevel)" />
+  <rect x={body.x + 0.06} y={body.y + 0.06} width={body.w - 0.12} height={body.h - 0.12} rx="0.64" class="rim" />
+  <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" class="edge" />
   {#if tint}
-    <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.6" fill={tint} opacity="0.18" stroke={tint} stroke-width="0.12" />
+    <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" fill={tint} opacity="0.18" stroke={tint} stroke-width="0.12" />
   {/if}
-  {#if hasRails || layout.rows}
-    <!-- centre channel -->
-    <rect x={body.x + 0.15} y="8.05" width={body.w - 0.3} height="1.9" rx="0.3" class="channel" />
+  {#if layout.rows}
+    <!-- recessed centre trench between rows e and f -->
+    <rect x={body.x + 0.08} y="7.85" width={body.w - 0.16} height="1.3" rx="0.12" class="trench-lip" />
+    <rect x={body.x + 0.14} y="7.95" width={body.w - 0.28} height="1.1" rx="0.08" class="trench" />
+    <rect x={body.x + 0.14} y="7.95" width={body.w - 0.28} height="0.16" class="trench-shade" />
+    <rect x={body.x + 0.14} y="8.9" width={body.w - 0.28} height="0.1" class="trench-light" />
   {/if}
   {#each rails as r}
-    <line x1={r.x0 - 0.3} x2={r.x1 + 0.3} y1={r.ly} y2={r.ly} stroke={r.plus ? '#e5484d' : '#3e63dd'} stroke-width="0.11" stroke-linecap="round" opacity="0.85" />
+    <line x1={r.x0} x2={r.x1} y1={r.ly} y2={r.ly} stroke={r.plus ? '#d9363e' : '#2f5fd0'} stroke-width="0.09" stroke-linecap="round" opacity="0.9" />
   {/each}
-  <path d={holePath} class="holes" />
+  <path d={rimPath} class="rim-holes" />
+  <path d={pitPath} class="holes" />
+  <path d={glintPath} class="glint" />
   {#if showText}
     <g class="txt">
       {#each nums as n}
-        <text x={n} y="9.12" text-anchor="middle" font-size="0.62">{n}</text>
+        <text x={n} y={hasRails ? 2.2 : 2.35} text-anchor="middle" font-size="0.4">{n}</text>
+        <text x={n} y={hasRails ? 15.05 : 14.75} text-anchor="middle" font-size="0.4">{n}</text>
       {/each}
       {#each stripRows as y, i}
-        <text x="0.62" y={y + 0.15} text-anchor="middle" font-size="0.42">{letters[i]}</text>
+        <text x="0.62" y={y + 0.13} text-anchor="middle" font-size="0.36">{letters[i]}</text>
       {/each}
       {#if hasRails}
-        <text x="0.62" y="0.15" text-anchor="middle" font-size="0.5" fill="#e5484d">+</text>
-        <text x="0.62" y="1.15" text-anchor="middle" font-size="0.5" fill="#3e63dd">-</text>
-        <text x="0.62" y="16.15" text-anchor="middle" font-size="0.5" fill="#3e63dd">-</text>
-        <text x="0.62" y="17.15" text-anchor="middle" font-size="0.5" fill="#e5484d">+</text>
+        <text x="0.62" y="0.14" text-anchor="middle" font-size="0.5" fill="#d9363e">+</text>
+        <text x="0.62" y="1.14" text-anchor="middle" font-size="0.5" fill="#2f5fd0">-</text>
+        <text x="0.62" y="16.14" text-anchor="middle" font-size="0.5" fill="#2f5fd0">-</text>
+        <text x="0.62" y="17.14" text-anchor="middle" font-size="0.5" fill="#d9363e">+</text>
       {/if}
     </g>
   {/if}
@@ -107,25 +136,55 @@
 
 <style>
   .body {
-    fill: #ebe8df;
+    fill: #efece3;
+  }
+  .rim {
+    fill: none;
+    stroke: #ffffff;
+    stroke-opacity: 0.55;
+    stroke-width: 0.06;
   }
   .edge {
     fill: none;
-    stroke: #c9c4b6;
-    stroke-width: 0.1;
+    stroke: #bfb9a7;
+    stroke-width: 0.08;
   }
-  .channel {
-    fill: #d9d5c8;
-    stroke: #c3beaf;
-    stroke-width: 0.06;
+  .trench-lip {
+    fill: #fbf9f3;
+    stroke: #cfc9b8;
+    stroke-width: 0.04;
+  }
+  .trench {
+    fill: #d2cdbe;
+  }
+  .trench-shade {
+    fill: #a9a392;
+    opacity: 0.55;
+  }
+  .trench-light {
+    fill: #ffffff;
+    opacity: 0.35;
+  }
+  .rim-holes {
+    fill: #ddd8c9;
+    stroke: #ddd8c9;
+    stroke-width: 0.08;
+    stroke-linejoin: round;
   }
   .holes {
-    fill: #3a3f4b;
+    fill: #272b33;
+    stroke: #272b33;
+    stroke-width: 0.1;
+    stroke-linejoin: round;
+  }
+  .glint {
+    fill: #b9c0cc;
+    opacity: 0.85;
   }
   .txt text {
     font-family: var(--font);
-    font-weight: 600;
-    fill: #8b877b;
+    font-weight: 500;
+    fill: #a49f92;
     pointer-events: none;
     user-select: none;
   }

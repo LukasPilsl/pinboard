@@ -1,7 +1,7 @@
 <script lang="ts">
   // Renders art.json as flat vector shapes in world mm. Everything here is plain SVG, so it stays crisp at any zoom.
   import type { BoardData, Shape } from '../../board';
-  import { PALETTES, PART_FILL, R_BODY, R_SMD, SILK, arcPath, bodyFill, keepLabel, labelSize, labelText, resolveLabel, type Box } from './artStyle';
+  import { PALETTES, PART_FILL, R_BODY, R_SMD, SILK, arcPath, bodyFill, keepLabel, visiblePads, labelSize, labelText, resolveLabel, type Box } from './artStyle';
   import type { Pin } from './pins';
   import Led from './Led.svelte';
 
@@ -26,10 +26,10 @@
   const ledParts = $derived(art.components.filter((c) => c.kind === 'led'));
   const silk = $derived(art.layers.filter((l) => l.kind === 'silkscreen').flatMap((l) => l.shapes));
   const pads = $derived(
-    art.layers
-      .filter((l) => l.kind === 'copper')
-      .flatMap((l) => l.shapes)
-      .filter((s) => s.t === 'circle' && s.color === 'pad_gold'),
+    visiblePads(
+      art.layers.filter((l) => l.kind === 'copper').flatMap((l) => l.shapes),
+      art.components,
+    ) as Shape[],
   );
   const inHeader = (x: number, y: number) =>
     headers.some((h) => x >= h.bbox[0] - 0.2 && x <= h.bbox[2] + 0.2 && y >= h.bbox[1] - 0.2 && y <= h.bbox[3] + 0.2);

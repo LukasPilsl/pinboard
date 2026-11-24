@@ -140,3 +140,18 @@ export function arcPath(x: number, y: number, r: number, startDeg: number, sweep
   if (Math.abs(sweepDeg) >= 359.9) return `M ${x - r} ${y} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0`;
   return `M ${pt(a0)} A ${r} ${r} 0 ${Math.abs(sweepDeg) > 180 ? 1 : 0} ${sweepDeg > 0 ? 0 : 1} ${pt(a1)}`;
 }
+
+/** Gold pads to draw: header pads (they become sockets) and other pads, minus the DC jack's solder pads, which
+ * read as three stray gold circles under the black jack body. Mounting holes are not copper pads, so they stay. */
+export function visiblePads<S extends { t: string; x?: number; y?: number; color?: string }>(
+  shapes: S[],
+  components: { kind: string; bbox: number[] }[],
+): S[] {
+  const jacks = components.filter((c) => c.kind === 'dc_jack');
+  return shapes.filter(
+    (s) =>
+      s.t === 'circle' &&
+      s.color === 'pad_gold' &&
+      !jacks.some((j) => s.x! >= j.bbox[0] && s.x! <= j.bbox[2] && s.y! >= j.bbox[1] && s.y! <= j.bbox[3]),
+  );
+}

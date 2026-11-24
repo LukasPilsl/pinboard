@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { HOLE_CLEAR, LABEL_CLEAR, gapHole, keepLabel, labelBox, labelSize, labelText, resolveLabel, type Box, type HoleC } from './artStyle';
+import { HOLE_CLEAR, LABEL_CLEAR, gapHole, keepLabel, visiblePads, labelBox, labelSize, labelText, resolveLabel, type Box, type HoleC } from './artStyle';
 
 const hole: HoleC = { x: 20, y: 20, r: 2.3 };
 describe('resolveLabel', () => {
@@ -23,6 +23,28 @@ describe('resolveLabel', () => {
     const gap = Math.hypot(Math.max(other.x0 - b.x1, b.x0 - other.x1, 0), Math.max(other.y0 - b.y1, b.y0 - other.y1, 0));
     expect(gap).toBeGreaterThanOrEqual(LABEL_CLEAR);
   });
+});
+
+describe('visiblePads: DC jack pads are hidden', () => {
+  for (const id of ['mega2560', 'uno']) {
+    it(`${id}: only the nine jack pads go, nothing else`, () => {
+      const art = JSON.parse(readFileSync(new URL(`../../../../../../boards/${id}/art.json`, import.meta.url), 'utf8'));
+      const all = art.layers.filter((l: any) => l.kind === 'copper').flatMap((l: any) => l.shapes);
+      const copper = all.filter((s: any) => s.t === 'circle' && s.color === 'pad_gold');
+      const shown = visiblePads(all, art.components);
+      const jack = art.components.find((c: any) => c.kind === 'dc_jack');
+      const hidden = copper.filter((p: any) => !shown.includes(p));
+      expect(hidden.length).toBe(9);
+      for (const p of hidden) {
+        expect(p.x).toBeGreaterThanOrEqual(jack.bbox[0]);
+        expect(p.x).toBeLessThanOrEqual(jack.bbox[2]);
+        expect(p.y).toBeGreaterThanOrEqual(jack.bbox[1]);
+      }
+      // Header pads are unaffected (mounting holes are board_fill, not copper).
+      expect(shown.length).toBe(copper.length - 9);
+      expect(shown.some((p: any) => p.r === 0.711 || p.r === 0.838)).toBe(true);
+    });
+  }
 });
 
 describe('real boards', () => {
