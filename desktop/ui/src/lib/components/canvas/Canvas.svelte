@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { e12Values, fmtOhm, LED_COLORS } from '../../units';
   // Pan/zoom SVG canvas. World units are mm; the SVG viewBox is derived from the view, so all vector
   // art and text re-rasterise sharply at every zoom (no CSS scaling).
   // Editing: breadboards and parts come from the CircuitStore. Wires will attach through the exported
@@ -168,6 +169,16 @@
         : null;
     return { a: selPath[0], b: selPath[selPath.length - 1], bend, via: selWire.via };
   });
+  const LED_HEX: Record<string, string> = { red: '#e5484d', green: '#2fb46a', yellow: '#f2c230', blue: '#3d7bf0', white: '#f4f4ee' };
+  const inspPart = $derived(store.selection?.kind === 'part' ? store.parts.find((p) => p.id === store.selection!.id) : undefined);
+  const inspKind = $derived(inspPart ? (store.defs[inspPart.component]?.behavior.type as string) : '');
+  const inspAt = $derived.by(() => {
+    const g = inspPart ? store.geom(inspPart) : null;
+    return g ? { x: view.x + g.origin[0] * view.k, y: view.y + g.origin[1] * view.k } : null;
+  });
+  const selOhms = $derived(inspPart ? (inspPart.props.resistance_ohm ?? (store.defs[inspPart.component]?.behavior.resistance_ohm as number) ?? 220) : 220);
+  const selLedColor = $derived(inspPart ? (inspPart.props.color ?? (store.defs[inspPart.component]?.behavior.color as string) ?? 'red') : 'red');
+  const ohmChoices = $derived(e12Values().includes(selOhms) ? e12Values() : [selOhms, ...e12Values()].sort((a, b) => a - b));
   const pickerAt = $derived.by(() => {
     if (!selPath) return null;
     const i = Math.floor((selPath.length - 1) / 2);
@@ -714,6 +725,33 @@
     </div>
   {/if}
 
+  {#if inspPart && inspAt && (inspKind === 'resistor' || inspKind === 'led')}
+    <div class="wirepicker partpicker" data-testid="part-inspector" style:left="{inspAt.x}px" style:top="{inspAt.y - 44}px">
+      {#if inspKind === 'resistor'}
+        <select
+          aria-label="Resistance"
+          data-testid="part-resistance"
+          value={selOhms}
+          onchange={(e) => store.setPartProps(inspPart.id, { resistance_ohm: Number(e.currentTarget.value) })}
+        >
+          {#each ohmChoices as v}<option value={v}>{fmtOhm(v)} &#937;</option>{/each}
+        </select>
+      {:else}
+        {#each LED_COLORS as c}
+          <button
+            class="sw"
+            class:on={selLedColor === c}
+            style:background={LED_HEX[c]}
+            title={c}
+            aria-label="{c} LED"
+            data-testid="led-color-{c}"
+            onclick={() => store.setPartProps(inspPart.id, { color: c })}
+          ></button>
+        {/each}
+      {/if}
+    </div>
+  {/if}
+
   <div class="zoom" data-testid="zoom-level">
     <button aria-label="Zoom out" onclick={() => zoomBy(1 / 1.25)}>-</button>
     <span>{Math.round((view.k / (w && data ? fitRect([0, 0, data.art.width_mm, data.art.height_mm], w, h, 72).k : 1)) * 100)}%</span>
@@ -780,6 +818,15 @@
     background: var(--surface);
     border: 1px solid var(--border);
     box-shadow: var(--shadow-md);
+  }
+  .partpicker select {
+    font: inherit;
+    font-size: 12px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 2px 4px;
   }
   .sw {
     width: 16px;

@@ -54,6 +54,24 @@ pub fn baud_from_regs(u2x: bool, ubrr: u16, clock_hz: f64) -> u32 {
     (clock_hz / div).round() as u32
 }
 
+/// Baud rates in the Arduino IDE's Serial Monitor dropdown.
+pub const BAUD_RATES: [u32; 13] = [
+    300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 74880, 115200, 230400, 250000, 2_000_000,
+];
+
+/// The sketch's baud is derived from UBRR (9600 reads as 9615), so allow 4 percent.
+pub fn baud_matches(sketch: u32, picked: u32) -> bool {
+    picked != 0 && (f64::from(sketch) - f64::from(picked)).abs() / f64::from(picked) <= 0.04
+}
+
+/// The dropdown rate closest to the sketch's derived baud.
+pub fn nearest_baud(sketch: u32) -> u32 {
+    BAUD_RATES
+        .into_iter()
+        .min_by_key(|b| b.abs_diff(sketch))
+        .unwrap_or(9600)
+}
+
 #[derive(Debug)]
 #[allow(dead_code)] // API for later panels (stimulus, serial input)
 pub enum Command {
@@ -921,6 +939,37 @@ mod tests {
             "old bytes leaked: {:?}",
             s.serial_tx
         );
+    }
+
+    #[test]
+    fn baud_tolerance_and_nearest() {
+        assert!(baud_matches(9615, 9600));
+        assert!(baud_matches(117_647, 115_200));
+        assert!(!baud_matches(9600, 19200));
+        assert!(!baud_matches(9600, 0));
+        assert_eq!(nearest_baud(9615), 9600);
+        assert_eq!(nearest_baud(117_647), 115_200);
+    }
+
+    #[test]
+    fn every_standard_baud_matches_via_real_ubrr() {
+        for b in BAUD_RATES {
+            let ok = |u2x: bool| {
+                let mul = if u2x { 8.0 } else { 16.0 };
+                let ubrr = (CLOCK_HZ / (mul * f64::from(b)) - 1.0).round().max(0.0) as u16;
+                let got = baud_from_regs(u2x, ubrr, CLOCK_HZ);
+                let m = baud_matches(got, b);
+                if m {
+                    assert_eq!(nearest_baud(got), b);
+                }
+                m
+            };
+            // The Arduino core picks U2X when normal mode is too far off.
+            assert!(ok(false) || ok(true), "{b}");
+            if b <= 115_200 {
+                assert!(ok(false) && ok(true), "{b}");
+            }
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "engine", "app", "discovery", "tools/board-art", "desktop/src-tauri"]
+members = ["core", "engine", "discovery", "tools/board-art", "desktop/src-tauri"]
 
 # The emulator runs in real time: an unoptimised core simulates only ~0.2x in debug builds
 # (found in the first real-window run), so keep the hot crates optimised in dev/test too.

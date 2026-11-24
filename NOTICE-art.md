@@ -33,6 +33,6 @@ same license (ShareAlike). Full text: https://creativecommons.org/licenses/by-sa
   rounded to 0.001 mm; component bodies are bounding boxes colored by part kind.
 - ShareAlike applies to the art files and adaptations of them, not to Pinboard's source code. The generator
   (`tools/board-art`, MIT OR Apache-2.0) and the loader (`core/src/art.rs`) are code, not design files. The
-  app (GPL-3.0) renders the art as data. If distribution of the art inside a binary is judged a collective
+  desktop app (pinboard-desktop, desktop/src-tauri; GPL-3.0) renders the art as data. If distribution of the art inside a binary is judged a collective
   work, the CC BY-SA files stay separately identified here.
 - Arduino and the Arduino logo are trademarks of Arduino. The art may not suggest endorsement by Arduino.

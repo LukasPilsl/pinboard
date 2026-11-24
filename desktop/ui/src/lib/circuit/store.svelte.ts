@@ -358,6 +358,11 @@ export class CircuitStore {
   setWireVia(id: string, via: Pt[], ctx?: { done: boolean }) {
     this.patchWire(id, (w) => ({ ...w, via, mid: null }), ctx);
   }
+  /** Set a part's resistance or LED colour (one undo step). */
+  setPartProps(id: string, patch: Part['props']) {
+    this.checkpoint();
+    this.parts = this.parts.map((p) => (p.id === id ? { ...p, props: { ...p.props, ...patch } } : p));
+  }
   setWireColor(id: string, color: WireColorName) {
     this.checkpoint();
     this.wires = this.wires.map((w) => (w.id === id ? { ...w, color, colorSet: true } : w));

@@ -1,0 +1,42 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const css = readFileSync(new URL('./tokens.css', import.meta.url), 'utf8');
+
+function block(selector: string): Record<string, string> {
+  const m = css.match(new RegExp(`${selector.replace(/[[\]'.]/g, '\\$&')}\\s*\\{([^}]*)\\}`));
+  if (!m) throw new Error(`no ${selector} block`);
+  return Object.fromEntries([...m[1].matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((x) => [x[1], x[2]]));
+}
+
+const lum = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+const themes = { light: block(":root[data-theme='light']"), dark: block(":root[data-theme='dark']") };
+const SURFACES = ['bg', 'surface', 'surface-2', 'canvas'];
+// Body text colours. --text-3 is placeholder/decorative text and is checked at the 3:1 UI minimum.
+const TEXT = ['text', 'text-2', 'accent', 'danger', 'warn', 'success'];
+
+describe('WCAG contrast of the design tokens', () => {
+  it('matches reference values', () => {
+    expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 1);
+    expect(contrast('#ffffff', '#ffffff')).toBeCloseTo(1, 5);
+  });
+  for (const [name, t] of Object.entries(themes)) {
+    it(`${name}: body text pairs meet AA 4.5:1`, () => {
+      for (const s of SURFACES) for (const f of TEXT) expect(contrast(t[f], t[s]), `${f} on ${s}`).toBeGreaterThanOrEqual(4.5);
+    });
+    it(`${name}: on-accent text meets AA`, () => {
+      expect(contrast(t['accent-text'], t.accent)).toBeGreaterThanOrEqual(4.5);
+    });
+    it(`${name}: text-3 meets 3:1`, () => {
+      for (const s of SURFACES) expect(contrast(t['text-3'], t[s]), `text-3 on ${s}`).toBeGreaterThanOrEqual(3);
+    });
+  }
+});

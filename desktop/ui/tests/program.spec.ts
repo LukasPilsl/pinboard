@@ -54,6 +54,8 @@ test('serial monitor, plotter, output', async ({ page }) => {
   await page.screenshot({ path: 'shots/program-monitor.png' });
   await page.getByRole('tab', { name: 'Serial Plotter' }).click();
   await page.waitForTimeout(500);
+  await page.getByTestId('plot-pause').click();
+  await expect(page.getByTestId('plot-pause')).toHaveText('Resume');
   await page.screenshot({ path: 'shots/program-plotter.png' });
 });
 

@@ -1,6 +1,6 @@
 # Toolchain backend (arduino-cli)
 
-Code: `app/src/toolchain/` (no UI dependencies). Pinboard compiles sketches by
+Code: `engine/src/toolchain/` (no UI dependencies). Pinboard compiles sketches by
 running the external `arduino-cli` (GPL-3.0, like the app) as a child process.
 We do not redistribute it yet and link nothing from it.
 

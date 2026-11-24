@@ -1,4 +1,8 @@
-# UI design system and app shell
+# UI design system and app shell (egui, superseded)
+
+> **Superseded.** This describes the egui design of the old `app/` crate, removed in Phase 8 (ROADMAP T9).
+> The current design (tokens, layout, components) is in `docs/desktop-ui.md`. The text below is kept
+> as history only and no longer matches any code in the repo.
 
 Look: Arduino IDE 2.x imitation (layout, dark/light, teal accent). No logos, icons or code
 copied; icons are drawn with the egui painter (`ui/icons.rs`). Fonts: egui's bundled defaults
