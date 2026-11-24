@@ -23,7 +23,7 @@ build() {
   echo "wrote firmware/out/${sketch}_$suffix.hex"
 }
 
-for sketch in blink serial_hello millis_pwm adc_read; do
+for sketch in blink blink_classic serial_hello millis_pwm adc_read; do
   build "$sketch" arduino:avr:uno uno
   build "$sketch" arduino:avr:mega mega2560
 done

@@ -17,10 +17,10 @@
   const fill = $derived(pos / 10);
 </script>
 
-<label class="speed" title="Simulation speed (log scale)">
+<label class="speed" title={`Simulation speed ${fmt(speed)} (0.01× to 10×, log scale)`} data-testid="speed">
   <Gauge size={16} />
-  <input type="range" min="0" max="1000" bind:value={pos} style="--fill:{fill}%" aria-label="Simulation speed" />
-  <span class="val">{fmt(speed)}</span>
+  <input type="range" min="0" max="1000" bind:value={pos} style="--fill:{fill}%" aria-label="Simulation speed" data-testid="speed-slider" />
+  <span class="val" data-testid="speed-value">{fmt(speed)}</span>
 </label>
 
 <style>

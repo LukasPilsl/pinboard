@@ -18,8 +18,11 @@ class SerialStore {
   start() {
     if (this.started) return;
     this.started = true;
+    let running: boolean | null = null;
     onSimSnapshot((s) => {
-      this.connected = s.loaded && !s.error;
+      // Connected follows the run state; only written on change so test hooks can override it.
+      const now = s.loaded && s.running && !s.error;
+      if (now !== running) this.connected = running = now;
       for (const c of s.serial) if (c.usart === 0) this.feed(c.bytes);
     });
   }

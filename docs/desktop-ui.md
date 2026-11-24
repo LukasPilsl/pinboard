@@ -62,3 +62,14 @@ Wired into `Shell.svelte` with one `{#if mode === 'program'}` branch. `ProgramMo
 - Autosave: none; the schematic is written on Save only. Title: `<Name> — Pinboard`, prefixed with a dot when dirty. Program mode in the desktop app needs a saved project (a scratch project is sent to the Save dialog first).
 - Opening loads `schematic_load` via `fromProject.ts` (inverse of `toProject`; wire waypoints and board pin slots are not stored by the engine format and are re-derived).
 - Browser mode: `api.ts` has an in-memory fake file system; Playwright hooks `window.__pbFs` (`remove(path)`, `pickFolder`, `pickProject`). Scenarios: `tests/project.spec.ts`.
+
+## Live simulation (`src/lib/sim/`)
+
+- `sim.svelte.ts` (`sim`, started by Shell) subscribes to `sim-snapshot`: run state, sim time, eased LED brightness per part id (rAF, ~70 ms), board LEDs (L = D13, TX, RX; ON = USB power, always lit), pin levels for tooltips (`pinmap.ts`: Uno A0..A5 = 14..19, Mega A0..A15 = 54..69; shows HIGH/LOW and output/input, no PWM duty in snapshots yet).
+- Top bar: Run (disabled with a hint until a program is loaded), Stop, Reset, log speed slider 0.01x..10x (`sim_set_speed`). Status bar: Running/Stopped, program name, `t = .. s at ..x`.
+- Pushbutton parts are momentary while the simulation runs (pointer down/up -> `sim_set_input(part_id, 1|0)` -> engine `SetButton`). No potentiometer component exists yet, so there is no slider part.
+- Templates (menu flyout and panel): `template_load(id, board)` returns `{hex_path, circuit}`; the UI places the starter circuit (blink: LED + 220 ohm on D13) with `store.loadTemplateCircuit`, calls `sim_load_hex`, toasts "Loaded Blink - press Run". `Load hex...` uses `dialog_pick_hex` + `sim_load_hex`.
+- Serial: the serial store starts with Shell, `connected` follows `loaded && running`; TX/RX LEDs follow traffic.
+- Browser mode: `mockSim.ts` is a deterministic emulator stand-in (Blink: D13 toggles every 0.5 simulated s, serial_hello prints each second); `window.__mockSim.seek(s)` jumps to a moment. `tests/sim.spec.ts` writes `shots/sim-*.png`.
+- Note: firmware/blink toggles every 1 ms (Phase 1 sketch), so at 1x the LED reads as a half-bright average; use a low speed to see it blink.
+- Rust: `template_cmds.rs` test `blink_template_toggles_d13_and_led_brightness` runs the real backend without a window.

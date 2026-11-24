@@ -1,6 +1,7 @@
 import { parse } from 'smol-toml';
 import type { BoardData } from './board';
-import type { CheckResult, CircuitSpec, ComponentDef, Layout, PlacementReq, PlacementResult, PresetInfo } from './circuit/types';
+import { mockSim } from './sim/mockSim';
+import type { CheckResult, CircuitSpec, Part, WireEnd, ComponentDef, Layout, PlacementReq, PlacementResult, PresetInfo } from './circuit/types';
 import { mockCircuitCheck, mockComponents, mockLayout, mockPlacementCheck, mockPresets } from './circuit/mock';
 import unoToml from '@boards/uno/board.toml?raw';
 import unoArt from '@boards/uno/art.json?raw';
@@ -133,22 +134,66 @@ export const programOwnsBoard = () => call<boolean>('program_owns_board', false)
 export const dialogPickFolder = () => call<string | null>('dialog_pick_folder', null).then((r) => (inTauri() ? r : (globalThis as any).__pbFs.pickFolder));
 export const dialogPickProject = () => call<string | null>('dialog_pick_project', null).then((r) => (inTauri() ? r : (globalThis as any).__pbFs.pickProject));
 
-export const simLoadHex = (path: string, board?: string) => invokeArgs<void>('sim_load_hex', { path, board: board ?? null }, undefined);
-export const simRun = () => call<void>('sim_run', undefined);
-export const simStop = () => call<void>('sim_stop', undefined);
-export const simReset = () => call<void>('sim_reset', undefined);
+/** Invoke the Tauri command, or run `mock` in browser mode (no emulator; see sim/mockSim.ts). */
+async function sim<T>(cmd: string, args: Record<string, unknown>, mock: () => T): Promise<T> {
+  if (!inTauri()) return mock();
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<T>(cmd, args);
+}
+export const simLoadHex = (path: string, board?: string) =>
+  sim<void>('sim_load_hex', { path, board: board ?? null }, () => mockSim.loadHex(path));
+export const simRun = () => sim<void>('sim_run', {}, () => void (mockSim.running = mockSim.loaded));
+export const simStop = () => sim<void>('sim_stop', {}, () => void (mockSim.running = false));
+export const simReset = () => sim<void>('sim_reset', {}, () => mockSim.reset());
 export const simSetSpeed = (speed: number) => {
   if (!Number.isFinite(speed) || speed < SPEED_MIN || speed > SPEED_MAX) {
     return Promise.reject(`speed must be within ${SPEED_MIN}..=${SPEED_MAX}`);
   }
-  return invokeArgs<number>('sim_set_speed', { speed }, speed);
+  return sim<number>('sim_set_speed', { speed }, () => ((mockSim.speed = speed), speed));
 };
-export const simSerialSend = (usart: number, bytes: number[]) => invokeArgs<void>('sim_serial_send', { usart, bytes }, undefined);
-export const simApplySchematic = (schematic: unknown) => invokeArgs<void>('sim_apply_schematic', { schematic }, undefined);
+export const simSerialSend = (usart: number, bytes: number[]) =>
+  sim<void>('sim_serial_send', { usart, bytes }, () => mockSim.serialSend(bytes));
+export const simApplySchematic = (schematic: unknown) =>
+  sim<void>('sim_apply_schematic', { schematic }, () => mockSim.applySchematic(schematic));
+/** External input of a placed part: pushbutton 1 = pressed, 0 = released. */
+export const simSetInput = (partId: string, value: number) =>
+  sim<void>('sim_set_input', { partId, value }, () => mockSim.setButton(partId, value >= 0.5));
+
+/** Starter circuit in the circuit store's model (see src-tauri/src/template_cmds.rs). */
+export interface TemplateCircuit {
+  preset: string;
+  parts: { id: string; component: string; hole: string; rot: number; props: Part['props'] }[];
+  wires: { a: WireEnd; b: WireEnd }[];
+}
+export interface TemplateInfo {
+  id: string;
+  name: string;
+  hex_path: string;
+  circuit: TemplateCircuit | null;
+}
+const MOCK_BLINK: TemplateCircuit = {
+  preset: 'full',
+  parts: [
+    { id: 'led1', component: 'led', hole: 'b10', rot: 0, props: { color: 'red' } },
+    { id: 'resistor1', component: 'resistor', hole: 'c11', rot: 0, props: { resistance_ohm: 220 } },
+  ],
+  wires: [
+    { a: { kind: 'board', pin: 'D13' }, b: { kind: 'hole', bb: 0, hole: 'a10' } },
+    { a: { kind: 'board', pin: 'GND' }, b: { kind: 'hole', bb: 0, hole: 'a15' } },
+  ],
+};
+export const templateLoad = (id: string, board: string) =>
+  sim<TemplateInfo>('template_load', { id, board }, () => ({
+    id,
+    name: TEMPLATES.find((t) => t.id === id)?.name ?? id,
+    hex_path: `/mock/firmware/out/${id}_${board}.hex`,
+    circuit: id === 'blink_classic' ? MOCK_BLINK : null,
+  }));
+export const dialogPickHex = () => call<string | null>('dialog_pick_hex', null);
 
 type Unlisten = () => void;
 async function listenEvent<T>(name: string, cb: (p: T) => void): Promise<Unlisten> {
-  if (!inTauri()) return () => {};
+  if (!inTauri()) return name === 'sim-snapshot' ? mockSim.subscribe(cb as unknown as (s: SimSnapshot) => void) : () => {};
   const { listen } = await import('@tauri-apps/api/event');
   return listen<T>(name, (e) => cb(e.payload));
 }
@@ -181,7 +226,7 @@ export interface Template {
   hint: string;
 }
 export const TEMPLATES: Template[] = [
-  { id: 'blink', name: 'Blink', hint: 'Toggle the built-in LED' },
+  { id: 'blink_classic', name: 'Blink', hint: 'Toggle the built-in LED' },
   { id: 'adc_read', name: 'Analog read', hint: 'Read A0 and print it' },
   { id: 'millis_pwm', name: 'Millis and PWM', hint: 'Timer0 timing and fading' },
   { id: 'serial_hello', name: 'Serial hello', hint: 'Print over the serial port' },

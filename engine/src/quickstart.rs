@@ -75,12 +75,21 @@ mod tests {
     fn examples_per_board() {
         let uno = examples(&root(), "uno");
         let names: Vec<&str> = uno.iter().map(|e| e.0.as_str()).collect();
-        assert_eq!(names, ["adc_read", "blink", "millis_pwm", "serial_hello"]);
+        assert_eq!(
+            names,
+            [
+                "adc_read",
+                "blink",
+                "blink_classic",
+                "millis_pwm",
+                "serial_hello"
+            ]
+        );
         assert!(uno
             .iter()
             .all(|e| e.1.to_string_lossy().ends_with("_uno.hex")));
         let mega = examples(&root(), "mega2560");
-        assert_eq!(mega.len(), 4);
+        assert_eq!(mega.len(), 5);
         assert!(mega
             .iter()
             .all(|e| e.1.to_string_lossy().ends_with("_mega2560.hex")));

@@ -9,6 +9,7 @@ use tauri::Manager;
 mod project_cmds;
 mod sim_cmds;
 mod state;
+mod template_cmds;
 mod toolchain_cmds;
 
 #[derive(Serialize)]
@@ -105,6 +106,7 @@ pub fn run() {
             project_cmds::program_owns_board,
             project_cmds::dialog_pick_folder,
             project_cmds::dialog_pick_project,
+            project_cmds::dialog_pick_hex,
             sim_cmds::sim_load_hex,
             sim_cmds::sim_run,
             sim_cmds::sim_stop,
@@ -112,6 +114,8 @@ pub fn run() {
             sim_cmds::sim_set_speed,
             sim_cmds::sim_serial_send,
             sim_cmds::sim_apply_schematic,
+            sim_cmds::sim_set_input,
+            template_cmds::template_load,
             circuit_cmds::breadboard_presets,
             circuit_cmds::breadboard_layout,
             circuit_cmds::component_library,

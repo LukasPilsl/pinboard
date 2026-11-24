@@ -3,7 +3,7 @@
   import { TEMPLATES } from '../api';
   import type { Armed, CircuitStore } from '../circuit/store.svelte';
 
-  let { store }: { store: CircuitStore } = $props();
+  let { store, ontemplate }: { store: CircuitStore; ontemplate?: (id: string) => void } = $props();
 
   let query = $state('');
   let input: HTMLInputElement;
@@ -175,7 +175,7 @@
   <div class="fly" style:left="{tplPos.x}px" style:top="{tplPos.y}px" onmouseenter={openTpl} onmouseleave={closeTpl} data-testid="templates-flyout" role="menu" tabindex="-1">
     <h3>Templates</h3>
     {#each TEMPLATES as t (t.id)}
-      <button class="item" role="menuitem" onclick={() => { store.toast(`Loading "${t.name}" is not available yet.`, 'info'); tplOpen = false; }}>
+      <button class="item" role="menuitem" data-testid={`template-${t.id}`} onclick={() => { ontemplate?.(t.id); tplOpen = false; }}>
         <span class="ico alt"><FileCode size={16} /></span>
         <span class="txt"><b>{t.name}</b><small>{t.hint}</small></span>
       </button>

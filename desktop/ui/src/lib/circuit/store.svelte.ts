@@ -1,6 +1,6 @@
 // Circuit editing state: breadboards, parts, selection, armed tool and a snapshot undo stack.
 // Geometry lives in geometry.ts (pure, unit-tested); backend checks come through api.ts.
-import { circuitCheck, componentLibrary, breadboardLayout, breadboardPresets, placementCheck } from '../api';
+import { circuitCheck, componentLibrary, breadboardLayout, breadboardPresets, placementCheck, type TemplateCircuit } from '../api';
 import {
   bbFits,
   boardRect,
@@ -326,6 +326,16 @@ export class CircuitStore {
     this.wires = [...this.wires, wire];
     this.selection = { kind: 'wire', id };
     return wire;
+  }
+  /** Replace the circuit with a template's starter circuit (one undo step). */
+  loadTemplateCircuit(c: TemplateCircuit) {
+    this.checkpoint();
+    const [x, y] = freeSpot(c.preset, 0, this.layouts, [], this.boardRect);
+    this.bbs = [{ id: 0, preset: c.preset, x, y, rot: 0 }];
+    this.parts = c.parts.map((p) => ({ ...p, bb: 0, props: { ...p.props } }));
+    this.wires = c.wires.map((w, i) => ({ id: `w${i + 1}`, a: w.a, b: w.b, color: defaultColor(w.a, w.b, i), via: [], mid: null }));
+    this.wireNo = this.wires.length;
+    this.selection = null;
   }
   private patchWire(id: string, f: (w: Wire) => Wire, ctx?: { done: boolean }) {
     this.cp(ctx);

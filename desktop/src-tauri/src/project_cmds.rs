@@ -310,6 +310,17 @@ pub async fn dialog_pick_project(app: AppHandle) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// Native picker for an Intel HEX file; `None` when cancelled.
+#[tauri::command]
+pub async fn dialog_pick_hex(app: AppHandle) -> Option<String> {
+    app.dialog()
+        .file()
+        .add_filter("Intel HEX", &["hex"])
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Opens a project handed over by the OS (double-click, CLI argument) and emits `project-opened`
 /// or `project-open-failed`. A failure is also kept in the backend until the UI takes it, so a
 /// cold-start event emitted before the UI listens is not lost.

@@ -5,6 +5,8 @@
   import SpeedSlider from './SpeedSlider.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
   import ModeSwitch from './ModeSwitch.svelte';
+  import { sim } from '../sim/sim.svelte';
+  import type { CircuitStore } from '../circuit/store.svelte';
 
   interface Props {
     onhome: () => void;
@@ -14,14 +16,18 @@
     onundo?: () => void;
     onredo?: () => void;
     oncheck?: () => void;
+    ontemplate?: (id: string) => void;
+    onloadhex?: () => void;
+    store: CircuitStore;
   }
-  let { onhome, mode = $bindable('build'), canUndo = false, canRedo = false, onundo, onredo, oncheck }: Props = $props();
+  let { onhome, mode = $bindable('build'), canUndo = false, canRedo = false, onundo, onredo, oncheck, ontemplate, onloadhex, store }: Props = $props();
   let speed = $state(1);
+  $effect(() => sim.setSpeed(speed, store));
 </script>
 
 <header class="bar">
   <div class="left">
-    <AppMenu {onhome} />
+    <AppMenu {onhome} {ontemplate} {onloadhex} />
     <ModeSwitch bind:mode />
   </div>
   <div class="group centre">
@@ -34,9 +40,17 @@
   </div>
   <div class="right">
     <div class="group">
-      <IconButton icon={Play} label="Run" text="Run" variant="primary" />
-      <IconButton icon={Square} label="Stop" />
-      <IconButton icon={RotateCcw} label="Reset" />
+      <IconButton
+        icon={Play}
+        label="Run"
+        hint={sim.loaded ? 'Run the simulation' : 'Load a template or hex file first (menu: Templates, Load hex)'}
+        text="Run"
+        variant="primary"
+        disabled={!sim.loaded || sim.running}
+        onclick={sim.run}
+      />
+      <IconButton icon={Square} label="Stop" disabled={!sim.running} onclick={sim.stop} />
+      <IconButton icon={RotateCcw} label="Reset" disabled={!sim.loaded} onclick={sim.reset} />
     </div>
     <SpeedSlider bind:speed />
     <ThemeToggle />

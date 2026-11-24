@@ -1,0 +1,118 @@
+// Live simulation state: the latest `sim-snapshot`, eased LED brightness, held buttons, and the
+// Run/Stop/Reset/speed/template actions the top bar and menus call. One shared instance.
+import { dialogPickHex, onSimSnapshot, simLoadHex, simReset, simRun, simSetInput, simSetSpeed, simStop, templateLoad } from '../api';
+import type { CircuitStore } from '../circuit/store.svelte';
+import { serial } from '../program/serialStore.svelte';
+import type { SimSnapshot } from '../types';
+import { ease } from './ease';
+import { describeLevel, pinIndex } from './pinmap';
+
+const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+
+class SimStore {
+  snap = $state<SimSnapshot | null>(null);
+  /** Requested speed multiplier (the slider owns it). */
+  speed = $state(1);
+  /** Name of the loaded template or hex file. */
+  program = $state<string | null>(null);
+  /** Eased brightness 0..1 per LED part id. */
+  brightness = $state<Record<string, number>>({});
+  pressed = $state<Record<string, boolean>>({});
+  private targets: Record<string, number> = {};
+  private started = false;
+  private last = 0;
+
+  get loaded() {
+    return this.snap?.loaded ?? false;
+  }
+  get running() {
+    return this.snap?.running ?? false;
+  }
+  get simSeconds() {
+    return this.snap?.sim_seconds ?? 0;
+  }
+  get error() {
+    return this.snap?.error ?? this.snap?.circuit_error ?? null;
+  }
+  /** Board LEDs by art name (ON is USB power: always lit). */
+  get boardLeds(): Record<string, boolean> {
+    const b = this.snap?.board_leds;
+    return { ON: true, L: !!b?.l, TX: !!b?.tx, RX: !!b?.rx };
+  }
+  /** `HIGH (output)` etc. for a header pin name, or null when unknown. */
+  pinLevel(name: string, board: string): string | null {
+    const i = pinIndex(name, board);
+    return i === null || !this.loaded ? null : describeLevel(this.snap?.pins[i]);
+  }
+
+  /** Subscribe to snapshots once. */
+  start() {
+    if (this.started) return;
+    this.started = true;
+    serial.start();
+    void onSimSnapshot((s) => {
+      this.snap = s;
+      this.targets = Object.fromEntries(s.leds.map((l) => [l.id, l.brightness]));
+    });
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(this.frame);
+  }
+
+  private frame = (t: number) => {
+    const dt = this.last ? Math.min(t - this.last, 100) : 16;
+    this.last = t;
+    let changed = false;
+    const next: Record<string, number> = {};
+    for (const id of new Set([...Object.keys(this.targets), ...Object.keys(this.brightness)])) {
+      const cur = this.brightness[id] ?? 0;
+      const v = ease(cur, this.targets[id] ?? 0, dt);
+      next[id] = v;
+      if (v !== cur) changed = true;
+    }
+    if (changed || Object.keys(next).length !== Object.keys(this.brightness).length) this.brightness = next;
+    requestAnimationFrame(this.frame);
+  };
+
+  run = () => (this.loaded ? simRun() : Promise.resolve());
+  stop = () => simStop();
+  reset = () => simReset();
+  setSpeed(v: number, store: CircuitStore) {
+    this.speed = v;
+    simSetSpeed(v).catch((e) => store.toast(`Could not set speed: ${e}`, 'error', 9000));
+  }
+  /** Momentary pushbutton: press on pointer down, release on pointer up. */
+  press(partId: string, down: boolean) {
+    if (!!this.pressed[partId] === down) return;
+    this.pressed = { ...this.pressed, [partId]: down };
+    void simSetInput(partId, down ? 1 : 0);
+  }
+
+  /** Place the template's starter circuit, load its hex for `board`, and toast. */
+  async loadTemplate(id: string, board: string, store: CircuitStore) {
+    try {
+      const info = await templateLoad(id, board);
+      if (info.circuit) store.loadTemplateCircuit(info.circuit);
+      await simLoadHex(info.hex_path, board);
+      this.program = info.name;
+      serial.clear();
+      store.toast(`Loaded ${info.name} - press Run`, 'info');
+    } catch (e) {
+      store.toast(`Could not load template: ${e}`, 'error', 9000);
+    }
+  }
+
+  /** `Load hex...`: pick a file and load it into the simulated board. */
+  async loadHexFile(board: string, store: CircuitStore) {
+    try {
+      const path = await dialogPickHex();
+      if (!path) return;
+      await simLoadHex(path, board);
+      this.program = baseName(path);
+      serial.clear();
+      store.toast(`Loaded ${this.program} - press Run`, 'info');
+    } catch (e) {
+      store.toast(`Could not load hex: ${e}`, 'error', 9000);
+    }
+  }
+}
+
+export const sim = new SimStore();

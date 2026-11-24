@@ -102,6 +102,18 @@ impl Backend {
         Ok(())
     }
 
+    /// External input on a circuit part: a pushbutton is pressed when `value >= 0.5`.
+    pub fn sim_set_input(&self, part_id: &str, value: f64) -> Result<(), String> {
+        if !value.is_finite() {
+            return Err("input value must be finite".into());
+        }
+        self.lock().controller.emu.send(Command::SetButton {
+            component_id: part_id.to_string(),
+            pressed: value >= 0.5,
+        });
+        Ok(())
+    }
+
     pub fn sim_run(&self) {
         self.lock().controller.emu.send(Command::Run);
     }
@@ -216,6 +228,11 @@ pub fn start_snapshot_pump(app: AppHandle) {
 #[tauri::command]
 pub fn sim_load_hex(b: State<Backend>, path: String, board: Option<String>) -> Result<(), String> {
     b.sim_load_hex(&path, board.as_deref())
+}
+/// Sets an external input of a placed part (pushbutton: 1 = pressed, 0 = released).
+#[tauri::command]
+pub fn sim_set_input(b: State<Backend>, part_id: String, value: f64) -> Result<(), String> {
+    b.sim_set_input(&part_id, value)
 }
 #[tauri::command]
 pub fn sim_run(b: State<Backend>) {

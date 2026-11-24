@@ -1,0 +1,123 @@
+// Deterministic stand-in for the emulator in browser mode (no Tauri): lets Playwright shots show a
+// running Blink. It advances in fixed 33 ms ticks (x speed), never by wall clock, so a scenario can
+// also jump to an exact moment with `window.__mockSim.seek(seconds)`.
+import type { SimSnapshot } from '../types';
+
+export const MOCK_HALF_PERIOD_S = 1; // Blink template (blink_classic): D13 toggles every 1 simulated second
+const TICK_MS = 33;
+const PIN_COUNT = 70;
+
+export class MockSim {
+  loaded = false;
+  running = false;
+  speed = 1;
+  simSeconds = 0;
+  program = '';
+  ledIds: string[] = [];
+  private pressed = new Set<string>();
+  private listeners = new Set<(s: SimSnapshot) => void>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private serialPending: number[] = [];
+  private nextHello = 0;
+  private txTicks = 0;
+  private rxTicks = 0;
+
+  loadHex(path: string) {
+    this.loaded = true;
+    this.running = false;
+    this.program = /([a-z_0-9]+?)_(?:uno|mega2560)\.hex$/.exec(path)?.[1] ?? 'custom';
+    this.resetState();
+  }
+  private resetState() {
+    this.simSeconds = 0;
+    this.nextHello = 0;
+    this.serialPending = [];
+  }
+  reset() {
+    this.resetState();
+  }
+  applySchematic(project: unknown) {
+    const comps = (project as { components?: { id: string; component: string }[] })?.components ?? [];
+    this.ledIds = comps.filter((c) => c.component === 'led').map((c) => c.id);
+  }
+  setButton(id: string, pressed: boolean) {
+    if (pressed) this.pressed.add(id);
+    else this.pressed.delete(id);
+  }
+  isPressed(id: string) {
+    return this.pressed.has(id);
+  }
+  serialSend(bytes: number[]) {
+    this.rxTicks = 2;
+    this.serialPending.push(...bytes); // echo, like a sketch that prints what it reads
+  }
+  /** Advance simulated time (only while running). */
+  tick(dt = TICK_MS / 1000) {
+    if (!this.running || !this.loaded) return;
+    this.simSeconds += dt * this.speed;
+    if (this.program === 'serial_hello') {
+      while (this.simSeconds >= this.nextHello) {
+        this.serialPending.push(...new TextEncoder().encode(`Hello from Pinboard ${this.nextHello.toFixed(0)}\r\n`));
+        this.nextHello += 1;
+      }
+    }
+  }
+  /** Jump to an exact simulated time (deterministic screenshots). */
+  seek(seconds: number) {
+    this.simSeconds = seconds;
+    this.emit();
+  }
+  private d13() {
+    if (!this.loaded || this.program !== 'blink_classic') return false;
+    return Math.floor(this.simSeconds / MOCK_HALF_PERIOD_S) % 2 === 0;
+  }
+  snapshot(): SimSnapshot {
+    const high = this.d13();
+    const pins = Array.from({ length: PIN_COUNT }, () => ({ level: false, driven: null as boolean | null }));
+    if (this.loaded && this.program === 'blink_classic') pins[13] = { level: high, driven: high };
+    const serial = this.serialPending.length ? [{ usart: 0, bytes: this.serialPending }] : [];
+    if (serial.length) this.txTicks = 2;
+    this.serialPending = [];
+    const tx = this.txTicks > 0;
+    const rx = this.rxTicks > 0;
+    if (this.txTicks > 0) this.txTicks--;
+    if (this.rxTicks > 0) this.rxTicks--;
+    return {
+      loaded: this.loaded,
+      running: this.running,
+      cycles: Math.round(this.simSeconds * 16e6),
+      sim_seconds: this.simSeconds,
+      speed: this.speed,
+      pins,
+      leds: this.ledIds.map((id) => ({ id, brightness: high ? 1 : 0 })),
+      board_leds: { l: high, tx, rx, on: this.loaded },
+      serial,
+      error: null,
+      circuit_error: null,
+      mcycles_per_s: this.running ? 16 * this.speed : 0,
+    };
+  }
+  emit() {
+    const s = this.snapshot();
+    for (const l of this.listeners) l(s);
+  }
+  subscribe(cb: (s: SimSnapshot) => void): () => void {
+    this.listeners.add(cb);
+    if (!this.timer) {
+      this.timer = setInterval(() => {
+        this.tick();
+        this.emit();
+      }, TICK_MS);
+    }
+    return () => {
+      this.listeners.delete(cb);
+      if (!this.listeners.size && this.timer) {
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+    };
+  }
+}
+
+export const mockSim = new MockSim();
+if (typeof window !== 'undefined') (window as unknown as { __mockSim: MockSim }).__mockSim = mockSim;

@@ -4,15 +4,17 @@
   interface Props {
     icon: Component<any>;
     label: string;
+    /** Tooltip when it differs from the accessible label. */
+    hint?: string;
     text?: string;
     variant?: 'ghost' | 'primary' | 'danger';
     disabled?: boolean;
     onclick?: () => void;
   }
-  let { icon: Icon, label, text, variant = 'ghost', disabled = false, onclick }: Props = $props();
+  let { icon: Icon, label, hint, text, variant = 'ghost', disabled = false, onclick }: Props = $props();
 </script>
 
-<button class="ib {variant}" class:has-text={!!text} title={label} aria-label={label} {disabled} {onclick}>
+<button class="ib {variant}" class:has-text={!!text} title={hint ?? label} aria-label={label} {disabled} {onclick}>
   <Icon size={17} strokeWidth={2} />
   {#if text}<span>{text}</span>{/if}
 </button>

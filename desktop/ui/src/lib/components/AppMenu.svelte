@@ -2,16 +2,15 @@
   import { ChevronDown, ChevronRight, FilePlus, FolderOpen, Save, LayoutTemplate, BookOpen, Cpu, Home } from '@lucide/svelte';
   import { Pencil, Copy, Clock } from '@lucide/svelte';
   import Logo from './Logo.svelte';
-  import { dialogPickProject } from '../api';
+  import { dialogPickProject, TEMPLATES } from '../api';
   import { session } from '../project/session.svelte';
   import { ago } from '../project/recents';
 
-  let { onhome: _onhome }: { onhome?: () => void } = $props();
+  let { onhome: _onhome, ontemplate, onloadhex }: { onhome?: () => void; ontemplate?: (id: string) => void; onloadhex?: () => void } = $props();
   let open = $state(false);
   let root: HTMLElement;
 
   const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
-  const templates = ['Blink LED', 'Button + LED', 'Potentiometer dimmer', 'Serial hello'];
 
   function onwindow(e: MouseEvent) {
     if (open && !root.contains(e.target as Node)) open = false;
@@ -56,13 +55,13 @@
       <div class="sub">
         <button role="menuitem" aria-haspopup="menu"><LayoutTemplate size={16} />Templates<ChevronRight size={14} class="chev" /></button>
         <div class="flyout" role="menu">
-          {#each templates as t}
-            <button role="menuitem" onclick={() => pick()}>{t}</button>
+          {#each TEMPLATES as t (t.id)}
+            <button role="menuitem" data-testid={`menu-template-${t.id}`} onclick={() => pick(() => ontemplate?.(t.id))}>{t.name}</button>
           {/each}
         </div>
       </div>
       <button role="menuitem" onclick={() => pick()}><BookOpen size={16} />Examples</button>
-      <button role="menuitem" onclick={() => pick()}><Cpu size={16} />Load hex…</button>
+      <button role="menuitem" data-testid="menu-load-hex" onclick={() => pick(onloadhex)}><Cpu size={16} />Load hex…</button>
       <div class="sep"></div>
       <button role="menuitem" data-testid="menu-home" onclick={() => pick(session.backToStart)}><Home size={16} />Back to start screen</button>
     </div>

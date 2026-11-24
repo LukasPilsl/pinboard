@@ -1,13 +1,19 @@
 <script lang="ts">
-  let { board, running = false }: { board: string; running?: boolean } = $props();
+  import { sim } from '../sim/sim.svelte';
+  let { board }: { board: string } = $props();
+  const running = $derived(sim.running);
+  const fmtSpeed = (s: number) => (s >= 1 ? s.toFixed(s >= 10 ? 0 : 1) : s.toFixed(2)) + '×';
+  const status = $derived(sim.error ?? (sim.loaded ? 'Ready' : 'No program loaded'));
 </script>
 
 <footer class="status">
-  <span class="state"><i class:on={running}></i>{running ? 'Running' : 'Stopped'}</span>
+  <span class="state" data-testid="run-state"><i class:on={running}></i>{running ? 'Running' : 'Stopped'}</span>
   <span>{board}</span>
+  {#if sim.program}<span data-testid="program-name">{sim.program}</span>{/if}
   <span class="sp"></span>
+  <span data-testid="sim-time">t = {sim.simSeconds.toFixed(2)} s at {fmtSpeed(sim.speed)}</span>
   <span>16 MHz</span>
-  <span>Ready</span>
+  <span class:err={!!sim.error}>{status}</span>
 </footer>
 
 <style>
@@ -21,6 +27,9 @@
     border-top: 1px solid var(--border);
     color: var(--text-3);
     font-size: 11.5px;
+  }
+  .err {
+    color: var(--danger);
   }
   .sp {
     flex: 1;

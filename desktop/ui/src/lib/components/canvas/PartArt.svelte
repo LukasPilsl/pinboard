@@ -11,11 +11,16 @@
     turns: number;
     props?: { resistance_ohm?: number; color?: string };
     lit?: boolean;
+    /** Eased LED brightness 0..1 from the simulation; overrides `lit` when given. */
+    brightness?: number;
+    pressed?: boolean;
     state?: 'ok' | 'warn' | 'bad' | null; // ghost tint
     id?: string;
     hotPin?: string | null;
   }
-  let { def, origin, turns, props = {}, lit = false, state = null, id, hotPin = null }: Props = $props();
+  let { def, origin, turns, props = {}, lit: litIn = false, brightness, pressed = false, state = null, id, hotPin = null }: Props = $props();
+  const level = $derived(brightness ?? (litIn ? 1 : 0));
+  const lit = $derived(level > 0.05);
 
   const p0 = $derived(def.pins[0]);
   const pins = $derived(def.pins.map((p) => ({ name: p.name, x: p.x_mm - p0.x_mm, y: p.y_mm - p0.y_mm })));
@@ -50,15 +55,17 @@
   data-part={id}
   data-component={def.name}
   data-lit={lit}
+  data-level={level.toFixed(2)}
+  data-pressed={pressed}
   opacity={state ? 0.78 : 1}
   transform={`translate(${origin[0]} ${origin[1]}) rotate(${turns * 90})`}
 >
   {#if kind === 'led'}
     {#if lit}
-      <circle cx={mid.x} cy="0" r="6.2" fill={ledColor} opacity="0.5" filter="url(#glow-lg)" />
+      <circle cx={mid.x} cy="0" r="6.2" fill={ledColor} opacity={0.5 * level} filter="url(#glow-lg)" />
     {/if}
-    <path d={dome} fill={ledColor} opacity={lit ? 1 : 0.86} stroke="#00000044" stroke-width="0.18" />
-    <circle cx={mid.x - 0.1} cy="0" r="1.55" fill="#ffffff" opacity={lit ? 0.55 : 0.2} />
+    <path d={dome} fill={ledColor} opacity={0.86 + 0.14 * level} stroke="#00000044" stroke-width="0.18" />
+    <circle cx={mid.x - 0.1} cy="0" r="1.55" fill="#ffffff" opacity={0.2 + 0.35 * level} />
     <ellipse cx={mid.x - 0.85} cy="-1.0" rx="0.85" ry="0.45" fill="#ffffff" opacity="0.6" transform={`rotate(-30 ${mid.x - 0.85} -1)`} />
     <!-- polarity: anode (+) dot, cathode flat -->
     <text x={pins[0].x - 0.1} y="-1.9" font-size="1.1" text-anchor="middle" class="plus">+</text>
@@ -80,8 +87,8 @@
     {#each pins as p}
       <rect x={p.x < mid.x ? mid.x - 3.55 : mid.x + 2.65} y={p.y - 0.45} width="0.9" height="0.9" rx="0.15" fill="#cfd4dc" />
     {/each}
-    <circle cx={mid.x} cy={mid.y} r="2.05" fill="#3a404c" stroke="#00000055" stroke-width="0.15" />
-    <circle cx={mid.x - 0.2} cy={mid.y - 0.25} r="1.35" fill="#566073" />
+    <circle cx={mid.x} cy={mid.y} r={pressed ? 1.8 : 2.05} fill="#3a404c" stroke="#00000055" stroke-width="0.15" />
+    <circle cx={mid.x - 0.2} cy={mid.y - 0.25} r={pressed ? 1.15 : 1.35} fill={pressed ? '#e8a23a' : '#566073'} />
     <circle cx={mid.x - 0.6} cy={mid.y - 0.7} r="0.5" fill="#ffffff" opacity="0.35" />
   {:else}
     <rect x={mid.x - def.footprint.width_mm / 2} y={mid.y - def.footprint.height_mm / 2} width={def.footprint.width_mm} height={def.footprint.height_mm} rx="0.6" fill="#8d93a3" opacity="0.8" />

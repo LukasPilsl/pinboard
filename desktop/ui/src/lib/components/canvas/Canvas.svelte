@@ -27,6 +27,7 @@
     type HoleHit,
   } from '../../circuit/geometry';
   import type { CircuitStore } from '../../circuit/store.svelte';
+  import { sim } from '../../sim/sim.svelte';
   import type { BB } from '../../circuit/types';
   import {
     WIRE_COLORS,
@@ -339,6 +340,13 @@
       return;
     }
     const hit = e.button === 0 ? pick(wx, wy) : null;
+    if (hit?.kind === 'part' && sim.running && store.partById(hit.id)?.component === 'pushbutton') {
+      // While the simulation runs a pushbutton is momentary: held while the pointer is down.
+      store.selection = hit;
+      held = hit.id;
+      sim.press(hit.id, true);
+      return;
+    }
     if (hit?.kind === 'part') {
       store.selection = hit;
       const g = store.geom(store.partById(hit.id)!)!;
@@ -406,8 +414,13 @@
     hover = pp || store.armed ? null : hitTest(pins, wx, wy, r);
   }
 
+  let held: string | null = null;
   function onup(e: PointerEvent) {
     pointers.delete(e.pointerId);
+    if (held) {
+      sim.press(held, false);
+      held = null;
+    }
     if (drawing?.dragged) {
       // Drag creation: released on a pin or hole connects, released elsewhere cancels.
       const [wx, wy] = toWorld(view, ...local(e));
@@ -519,6 +532,7 @@
     if (!p || !def || !pin) return null;
     return { title: `${p.id}: ${ROLE[pin.name] ?? `pin ${pin.name}`}`, detail: `${def.display_name} in hole ${pin.hole}` };
   });
+  const hoverLevel = $derived(hover && data ? sim.pinLevel(hover.name, data.id) : null);
   const hoverPinOf = (id: string) => (hoverPin?.part === id ? hoverPin.pin : null);
   const ghostDef = $derived(ghost?.kind === 'part' && ghost.component ? store.defs[ghost.component] : null);
 </script>
@@ -566,7 +580,7 @@
         fill="url(#grid)"
       />
       {#if data}
-        <BoardArt {data} {pins} k={view.k} {leds} {hover} />
+        <BoardArt {data} {pins} k={view.k} leds={leds ?? sim.boardLeds} {hover} />
       {/if}
 
       {#if store.ready}
@@ -582,7 +596,7 @@
           {@const g = store.geom(p)}
           {@const def = store.defs[p.component]}
           {#if g && def}
-            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props} lit={!!store.lit[p.id]} hotPin={hoverPinOf(p.id)} />
+            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props} lit={!!store.lit[p.id]} brightness={sim.brightness[p.id]} pressed={!!sim.pressed[p.id]} hotPin={hoverPinOf(p.id)} />
           {/if}
         {/each}
 
@@ -643,6 +657,7 @@
     <div class="tip" style:left="{place(pinTipSize, [14, 16]).left}px" style:top="{place(pinTipSize, [14, 16]).top}px" bind:clientWidth={pinTipSize.w} bind:clientHeight={pinTipSize.h} data-testid="pin-tip">
       <b>{hover.title}</b>
       {#if hover.detail}<span>{hover.detail}</span>{/if}
+      {#if hoverLevel}<span class="lvl" data-testid="pin-level">{hoverLevel}</span>{/if}
     </div>
   {:else if partTip}
     <div class="tip" style:left="{place(partTipSize, [14, 16]).left}px" style:top="{place(partTipSize, [14, 16]).top}px" bind:clientWidth={partTipSize.w} bind:clientHeight={partTipSize.h} data-testid="part-tip">
@@ -775,6 +790,10 @@
   .tip span {
     color: var(--text-2);
     font-size: 11.5px;
+  }
+  .tip .lvl {
+    color: var(--accent);
+    font-weight: 700;
   }
   .zoom {
     position: absolute;

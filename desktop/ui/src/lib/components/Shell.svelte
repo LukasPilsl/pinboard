@@ -12,6 +12,7 @@
   import { hasUnsavedWork } from '../program/unsaved';
   import { session } from '../project/session.svelte';
   import { fromProject } from '../project/fromProject';
+  import { sim } from '../sim/sim.svelte';
 
   let { board }: { board: BoardInfo } = $props();
   let mode = $state<'build' | 'program'>('build');
@@ -19,6 +20,10 @@
   const store = new CircuitStore();
   // Exposed for the screenshot scenarios (lights an LED without a simulation).
   (window as unknown as { __pinboard: CircuitStore }).__pinboard = store;
+
+  sim.start();
+  const loadTemplate = (id: string) => sim.loadTemplate(id, board.id, store);
+  const loadHex = () => sim.loadHexFile(board.id, store);
 
   // Push the circuit to the simulation whenever it changes (debounced; no disk write).
   $effect(() => {
@@ -78,12 +83,15 @@
     onundo={() => store.undo()}
     onredo={() => store.redo()}
     oncheck={() => store.check()}
+    ontemplate={loadTemplate}
+    onloadhex={loadHex}
+    {store}
   />
   {#if mode === 'program'}
     <ProgramMode onleave={() => (mode = 'build')} />
   {:else}
     <div class="body">
-      <ComponentsPanel {store} />
+      <ComponentsPanel {store} ontemplate={loadTemplate} />
       <div class="stage">
         <Canvas {data} {store} />
         <Toasts {store} />
