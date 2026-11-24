@@ -1,0 +1,132 @@
+# Pinboard
+
+Pinboard is an open-source desktop Arduino simulator for learning and professional use.
+Pick a board, build a circuit on a breadboard, and run a sketch on a simulated
+ATmega328P (Arduino Uno) or ATmega2560 (Arduino Mega 2560). The CPU, timers and serial
+port are emulated in Rust; the app runs on Windows, macOS and Linux.
+
+> **Status: early development.** The simulator, breadboard builder and in-app
+> programming work. Connecting the official Arduino IDE to the virtual board is not
+> finished yet. See [Status](#status).
+
+## Features
+
+**Boards**
+- Arduino Uno (ATmega328P) and Arduino Mega 2560 (ATmega2560).
+- Board drawings are vector art derived from Arduino's official design files
+  (see [Licenses and attribution](#licenses-and-attribution)).
+
+**Build mode**
+- Breadboards in several sizes (830, 400 and 170 tie points, split-rail option);
+  place more than one and move, rotate, duplicate and delete them.
+- Parts: LED, resistor, pushbutton. Parts are defined as folders in `components/`.
+- Dupont-style wires that route only horizontally and vertically, with waypoints.
+- Shorts and parts whose legs share a strip are reported before you run.
+- Undo and redo, component search (Cmd/Ctrl+K), and a Check button.
+- Live simulation: Run, Stop and Reset, a speed control from 0.01x to 10x, LED
+  brightness that follows the simulated current, and pin levels in tooltips.
+  The status bar shows the speed the emulator actually reaches, which can be lower
+  than the requested speed on slower machines.
+- Starter templates: Blink, Analog read, Millis and PWM, Serial hello. You can also
+  load any `.hex` file.
+
+**Program mode** (an Arduino IDE 2.x style editor)
+- Monaco code editor with `.ino`, `.c`, `.h` and `.cpp` files.
+- Verify compiles the sketch with `arduino-cli`; problems link to their editor line.
+- Upload loads the compiled program into the simulated board.
+- Output panel, Serial Monitor and Serial Plotter for the simulated board's serial port.
+- Program mode is opt-in per project. A switch in the top bar turns it off again, so
+  other tools can use the virtual board's serial port once that port exists.
+
+**Projects** are folders, like a VS Code workspace:
+
+```
+Blink/
+  Blink.pinboard     project file (JSON: name, controller, simulation settings)
+  schematic.json     the Build-mode circuit
+  Blink.ino          your sketch (and any .c, .h or .cpp files)
+```
+
+## Two ways to program the virtual board
+
+1. **Build the circuit, then use the official Arduino IDE.** This is the intended
+   workflow: Pinboard shows the board and circuit while Arduino IDE 2.x uploads a
+   sketch through a virtual serial port. **Not available yet.** The virtual serial
+   port is roadmap Phases 5 and 6. A prototype (`discovery/`) shows that
+   `arduino-cli` detects a virtual Uno on a pseudo-terminal; the IDE and the upload
+   path are not connected to the app yet.
+2. **Program inside Pinboard.** Edit, verify and upload in Program mode, then
+   watch the circuit and serial output in Build mode. **Available now.**
+
+## Requirements
+
+- [Node.js](https://nodejs.org/) (LTS) and npm, for the desktop UI.
+- [Rust](https://rustup.rs/) (stable), for the emulator and the Tauri backend.
+- The [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your
+  operating system.
+- For Verify and Upload in Program mode: `arduino-cli` with the `arduino:avr` core.
+  Pinboard finds `arduino-cli` through the `PINBOARD_ARDUINO_CLI` environment variable,
+  your `PATH`, or the copy bundled with Arduino IDE 2.x.
+  Pinboard does not install `arduino-cli` or the core, and it does not use the network
+  for them. If the core is missing, Program mode explains how to install it.
+
+Build mode and simulation need no external tools.
+
+## Install and run from source
+
+```sh
+cd desktop/ui
+npm install
+npm run tauri dev
+```
+
+This starts the Vite dev server and the Tauri window with hot reload.
+Run the Rust tests from the repository root (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+## Repository layout
+
+| Path | Contents |
+|------|----------|
+| `core/` | Emulator core (`pinboard-core`): CPU, peripherals, board data, breadboard and DC solver. No GUI dependencies. |
+| `engine/` | Simulation engine (`pinboard-engine`): emulator thread, project folders, placement, toolchain. |
+| `desktop/src-tauri/` | Tauri 2 backend (`pinboard-desktop`): commands that connect the UI to the engine. |
+| `desktop/ui/` | Desktop UI: Svelte 5, TypeScript and Monaco. |
+| `discovery/` | Prototype of the Arduino pluggable-discovery tool for virtual serial ports. |
+| `tools/` | Board art generator (`board-art`), avr8js oracle generator for CPU tests, notes for the discovery tool. |
+| `boards/` | Board definitions (`board.toml`) and board art (`art.json`). |
+| `components/` | Component definitions (`component.toml`), one folder per part. |
+| `firmware/` | Example sketches and the compiled `.hex` files the tests and templates use. |
+
+## Documentation
+
+- [docs/index.md](docs/index.md): all technical documentation.
+- [docs/adding-a-component.md](docs/adding-a-component.md): add a new part.
+- [CONTRIBUTING.md](CONTRIBUTING.md): build, test and contribute.
+- [ROADMAP.md](ROADMAP.md): the plan, the phases and the open questions.
+
+## Status
+
+| Area | State |
+|------|-------|
+| Board data (Uno, Mega 2560) | Done. Values with fewer than two sources are marked `unverified`. |
+| CPU core and peripherals (GPIO, timers, USART, ADC, PWM) | Done, tested against avr8js and against compiled firmware. I2C and SPI registers exist, but they do not drive pins yet. |
+| Breadboard, parts, wires, DC solver | Done. |
+| Desktop app: start screen, projects, Build mode, live simulation | Done. |
+| Program mode: editor, Verify, Upload to the virtual board, serial monitor and plotter | Done. |
+| Virtual serial port for the official Arduino IDE | Not done (Phase 5). |
+| IDE upload over the virtual port | Not done (Phase 6). |
+| Installers, code signing and notarization | Not done (Phase 7). |
+
+## Licenses and attribution
+
+- **`core/`** (`pinboard-core`): MIT OR Apache-2.0. See `core/LICENSE-MIT` and `core/LICENSE-APACHE`.
+- **Desktop app, engine and discovery tool**: GPL-3.0-only.
+- **Board art** (`boards/*/art.json` and the SVG previews): derived from the Arduino
+  Uno Rev3 and Mega 2560 Rev3 design files, licensed CC BY-SA 4.0 by Arduino. Details
+  are in [NOTICE-art.md](NOTICE-art.md).
+- **`arduino-cli`** is GPL-3.0. Pinboard runs it as a separate program and does not
+  bundle or link it.
+- Arduino and the Arduino logo are trademarks of Arduino. Pinboard is not endorsed by
+  Arduino.
+
+Contributions to `core/` must not add GPL dependencies. See [CONTRIBUTING.md](CONTRIBUTING.md).

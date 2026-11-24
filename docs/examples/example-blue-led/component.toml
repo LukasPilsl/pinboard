@@ -1,0 +1,26 @@
+[component]
+name = "example-blue-led"
+display_name = "Blue LED (example)"
+category = "output"
+description = "Example component for the component guide. A blue LED with a 3.0 V default forward voltage. Not a real part."
+version = "1.0"
+
+[[pins]]
+name = "anode"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "cathode"
+x_mm = 2.54
+y_mm = 0.0
+
+[footprint]
+width_mm = 5.08
+height_mm = 5.08
+
+[behavior]
+type = "led"
+color = "blue"
+max_current_ma = 20.0
+series_resistance_ohm = 1.0
