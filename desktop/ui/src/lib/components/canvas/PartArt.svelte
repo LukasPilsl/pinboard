@@ -64,7 +64,15 @@
 >
   {#if kind === 'led'}
     {#if lit}
-      <circle cx={mid.x} cy="0" r="6.2" fill={ledColor} opacity={0.5 * level} filter="url(#glow-lg)" />
+      <defs>
+        <radialGradient id="part-glow-{id}">
+          <stop offset="0" stop-color={ledColor} stop-opacity="0.65" />
+          <stop offset="0.35" stop-color={ledColor} stop-opacity="0.35" />
+          <stop offset="0.7" stop-color={ledColor} stop-opacity="0.1" />
+          <stop offset="1" stop-color={ledColor} stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx={mid.x} cy="0" r="6.2" fill="url(#part-glow-{id})" opacity={level} />
     {/if}
     <path d={dome} fill={ledColor} opacity={0.86 + 0.14 * level} stroke="#00000044" stroke-width="0.18" />
     <circle cx={mid.x - 0.1} cy="0" r="1.55" fill="#ffffff" opacity={0.2 + 0.35 * level} />

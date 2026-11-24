@@ -4,6 +4,7 @@
   import { PALETTES, PART_FILL, R_BODY, R_SMD, SILK, arcPath, bodyFill, keepLabel, visiblePads, labelSize, labelText, resolveLabel, type Box } from './artStyle';
   import type { Pin } from './pins';
   import Led from './Led.svelte';
+  import SoftShadow from './SoftShadow.svelte';
 
   interface Props {
     data: BoardData;
@@ -49,7 +50,7 @@
           placed,
         );
         placed.push(box);
-        return { ...label, px: label.size * k };
+        return label;
       });
   });
 </script>
@@ -86,24 +87,11 @@
     <stop offset="0.88" stop-color="#000000" stop-opacity="0" />
     <stop offset="1" stop-color="#000000" stop-opacity="0.25" />
   </linearGradient>
-  <filter id="board-shadow" x="-10%" y="-10%" width="120%" height="125%">
-    <feDropShadow dx="0" dy="1.6" stdDeviation="2.2" flood-color="#0b1220" flood-opacity="0.28" />
-    <feDropShadow dx="0" dy="0.3" stdDeviation="0.4" flood-color="#0b1220" flood-opacity="0.35" />
-  </filter>
-  <filter id="glow" x="-100%" y="-100%" width="300%" height="300%">
-    <feGaussianBlur stdDeviation="1.4" />
-  </filter>
 </defs>
 
 <g data-testid="board-art" data-board={data.id}>
-  <polygon
-    points={outlinePts}
-    fill="url(#pcb-{data.id})"
-    stroke={pal.edge}
-    stroke-width="0.35"
-    stroke-linejoin="round"
-    filter="url(#board-shadow)"
-  />
+  <SoftShadow points={outlinePts} spread={1.8} dy={0.4} opacity={0.06} />
+  <polygon points={outlinePts} fill="url(#pcb-{data.id})" stroke={pal.edge} stroke-width="0.35" stroke-linejoin="round" />
   <polygon points={outlinePts} fill="url(#bevel-{data.id})" stroke="#ffffff" stroke-opacity="0.14" stroke-width="0.3" stroke-linejoin="round" pointer-events="none" />
 
   <!-- mounting holes -->
@@ -166,7 +154,7 @@
   <!-- section and identity labels; per-pin names live in the hover tooltip -->
   <g class="silk" fill={SILK.color} fill-opacity={SILK.opacity}>
     {#each labels as l}
-      {#if l.px >= 4.5}
+      {#if l.size * k >= 4.5}
         <text
           x={l.x}
           y={l.y}

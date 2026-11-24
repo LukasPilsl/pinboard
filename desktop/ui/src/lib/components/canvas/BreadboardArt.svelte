@@ -2,6 +2,7 @@
   // One breadboard, drawn in cell units (1 cell = 2.54 mm) inside a group that applies origin and rotation.
   // Styling only: hole coordinates and ids come straight from the layout.
   import { PITCH } from '../../circuit/geometry';
+  import SoftShadow from './SoftShadow.svelte';
   import type { BB, Layout } from '../../circuit/types';
 
   interface Props {
@@ -92,7 +93,10 @@
   opacity={ghost ? 0.72 : 1}
   transform={`translate(${bb.x * PITCH} ${bb.y * PITCH}) scale(${PITCH}) ${matrix}`}
 >
-  <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" class="body" filter={ghost ? undefined : 'url(#bb-shadow)'} />
+  {#if !ghost}
+    <SoftShadow rect={body} rx={0.7} spread={0.6} dy={0.1} opacity={0.1} />
+  {/if}
+  <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" class="body" />
   <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" fill="url(#bb-bevel)" />
   <rect x={body.x + 0.06} y={body.y + 0.06} width={body.w - 0.12} height={body.h - 0.12} rx="0.64" class="rim" />
   <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" class="edge" />

@@ -162,6 +162,11 @@ for (const theme of ['light', 'dark'] as const) {
     const after = await run<Pt[]>(page, 's.wirePath(s.wires[0])');
     expect(after).not.toEqual(before);
     expect(after.every((q, i) => i === 0 || q[0] === after[i - 1][0] || q[1] === after[i - 1][1])).toBe(true);
+    // The bend segment sits on the 0.1 inch grid of a hole row/column or board pin (Alt would free it).
+    const bendMid = await run<{ axis: 'x' | 'y'; v: number }>(page, 's.wires[0].mid');
+    const ai = bendMid.axis === 'x' ? 0 : 1;
+    const refs = [(await run<Pt>(page, `s.holeMm(${bb}, 'a1')`))[ai], (await run<Pt>(page, 's.boardPinMm("D13")'))[ai]];
+    expect(refs.some((r) => Math.abs(((bendMid.v - r) / 2.54) - Math.round((bendMid.v - r) / 2.54)) < 0.01)).toBe(true);
     await page.screenshot({ path: `shots/wires-bend-${theme}.png` });
 
     // Colour picker.

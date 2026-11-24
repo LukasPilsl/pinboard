@@ -37,7 +37,12 @@
     pickTarget,
     routeWire,
     sameEnd,
-    snapGrid,
+    gridLines,
+    snapPoint,
+    snapAxis,
+    isMovableSegment,
+    moveSegment,
+    segmentMoveAxis,
     type Pt,
     type Target,
   } from '../../circuit/wires';
@@ -131,12 +136,35 @@
     if (pp) c.push({ end: { kind: 'part', part: pp.part, pin: pp.name }, x: pp.x, y: pp.y, title: `${pp.part}: ${pp.name}`, detail: `Hole ${pp.hole}`, prio: 2 });
     return pickTarget(c, wx, wy, radius);
   }
+  // Hole rows/columns of every breadboard plus board pins: wire bends snap to the 0.1 inch grid in their phase.
+  const lineSets = $derived.by(() => {
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const b of store.bbs) {
+      const l = store.layouts[b.preset];
+      if (!l) continue;
+      for (const h of l.holes) {
+        const [x, y] = holeWorld(b, l, h);
+        xs.push(x);
+        ys.push(y);
+      }
+    }
+    for (const p of pins) {
+      xs.push(p.x);
+      ys.push(p.y);
+    }
+    return { x: gridLines(xs), y: gridLines(ys) };
+  });
+  const lineX = $derived(lineSets.x);
+  const lineY = $derived(lineSets.y);
+  let altDown = false;
+  const snap = (p: Pt, free = altDown): Pt => snapPoint(p, lineX, lineY, free);
   let wireHover = $state<Target | null>(null);
   let drawing = $state<{ from: Target; via: Pt[]; dragged: boolean } | null>(null);
   const wireMode = $derived(store.armed?.kind === 'wire');
   const drawPath = $derived.by(() => {
     if (!drawing) return null;
-    const end: Pt = wireHover ? [wireHover.x, wireHover.y] : [snapGrid(world[0]), snapGrid(world[1])];
+    const end: Pt = wireHover ? [wireHover.x, wireHover.y] : snap(world);
     const from: Pt = [drawing.from.x, drawing.from.y];
     return routeWire(from, end, { via: drawing.via, mid: null });
   });
@@ -196,7 +224,28 @@
     if (hs.bend && near([hs.bend.x, hs.bend.y])) return { kind: 'wmid', id: selWire.id, axis: hs.bend.axis, ctx };
     const vi = hs.via.findIndex((p) => near(p));
     if (vi >= 0) return { kind: 'wvia', id: selWire.id, index: vi, ctx };
+    // Any segment of the selected wire; end segments grow a stub so the pin stays attached.
+    if (selPath) {
+      const tol = Math.max(1, 6 / view.k);
+      const { index, dist } = nearestSegment(selPath, [wx, wy]);
+      if (dist <= tol && isMovableSegment(selPath, index)) {
+        return { kind: 'wseg', id: selWire.id, index, base: selPath, auto: !selWire.via.length && selPath.length === 4 && index === 1, ctx };
+      }
+    }
     return null;
+  }
+  /** Cursor over a draggable wire segment of the selected wire. */
+  let segCursor = $state<'ew-resize' | 'ns-resize' | null>(null);
+  function setWireSegment(d: Extract<Drag, { kind: 'wseg' }>, wx: number, wy: number, free: boolean) {
+    const ax = segmentMoveAxis(d.base, d.index);
+    const raw = ax === 'x' ? wx : wy;
+    const v = free ? raw : snapAxis(raw, ax === 'x' ? lineX : lineY);
+    if (d.auto) {
+      store.setWireMid(d.id, ax, v, d.ctx);
+      return;
+    }
+    const np = moveSegment(d.base, d.index, v);
+    if (np) store.setWireVia(d.id, np.slice(1, -1), d.ctx);
   }
   function ondblclick(e: MouseEvent) {
     if ((e.target as HTMLElement).closest('.zoom, .wirepicker')) return;
@@ -210,7 +259,7 @@
     const w = id ? store.wireById(id) : undefined;
     const path = w && store.wirePath(w);
     if (!w || !path) return;
-    const p: Pt = [snapGrid(wx), snapGrid(wy)];
+    const p: Pt = snap([wx, wy], e.altKey);
     const seg = nearestSegment(path, p).index;
     const rank = (q: Pt) => nearestSegment(path, q).index;
     let at = w.via.findIndex((q) => rank(q) > seg);
@@ -272,6 +321,7 @@
     | { kind: 'wend'; id: string; which: 'a' | 'b'; ctx: { done: boolean } }
     | { kind: 'wmid'; id: string; axis: 'x' | 'y'; ctx: { done: boolean } }
     | { kind: 'wvia'; id: string; index: number; ctx: { done: boolean } }
+    | { kind: 'wseg'; id: string; index: number; base: Pt[]; auto: boolean; ctx: { done: boolean } }
     | { kind: 'part'; id: string; grab: [number, number]; ctx: { done: boolean } }
     | { kind: 'bb'; id: number; start: [number, number]; origin: [number, number]; ctx: { done: boolean } };
   let drag: Drag | null = null;
@@ -306,6 +356,7 @@
     const p = local(e);
     pointers.set(e.pointerId, p);
     mouse = p;
+    altDown = e.altKey;
     inside = true;
     downAt = p;
     if (pointers.size === 2) {
@@ -325,7 +376,7 @@
       const t = wireTarget(wx, wy);
       if (drawing) {
         if (t) finishDrawing(t);
-        else drawing = { ...drawing, via: [...drawing.via, [snapGrid(wx), snapGrid(wy)]] };
+        else drawing = { ...drawing, via: [...drawing.via, snap([wx, wy], e.altKey)] };
       } else if (t) {
         drawing = { from: t, via: [], dragged: false };
         wireHover = t;
@@ -347,7 +398,8 @@
     const wid = e.button === 0 ? wirePick(wx, wy) : null;
     if (wid) {
       store.selection = { kind: 'wire', id: wid };
-      drag = null;
+      const sh = handleHit(wx, wy);
+      drag = sh?.kind === 'wseg' ? sh : null;
       return;
     }
     const hit = e.button === 0 ? pick(wx, wy) : null;
@@ -387,6 +439,7 @@
     const prev = pointers.get(e.pointerId);
     mouse = p;
     inside = true;
+    altDown = e.altKey;
     if (prev) pointers.set(e.pointerId, p);
     const [wx, wy] = toWorld(view, p[0], p[1]);
     if (prev && pointers.size === 2) {
@@ -416,10 +469,12 @@
     if (d.kind === 'wend') {
       if (wireHover) store.moveWireEnd(d.id, d.which, wireHover.end, d.ctx);
     } else if (d.kind === 'wmid') {
-      store.setWireMid(d.id, d.axis, snapGrid(d.axis === 'x' ? wx : wy), d.ctx);
+      store.setWireMid(d.id, d.axis, altDown ? (d.axis === 'x' ? wx : wy) : snapAxis(d.axis === 'x' ? wx : wy, d.axis === 'x' ? lineX : lineY), d.ctx);
+    } else if (d.kind === 'wseg') {
+      setWireSegment(d, wx, wy, altDown);
     } else if (d.kind === 'wvia') {
       const w = store.wireById(d.id);
-      if (w) store.setWireVia(d.id, w.via.map((q, i) => (i === d.index ? [snapGrid(wx), snapGrid(wy)] : q)), d.ctx);
+      if (w) store.setWireVia(d.id, w.via.map((q, i) => (i === d.index ? snap([wx, wy]) : q)), d.ctx);
     } else if (d.kind === 'part') {
       const hit = nearestHole(store.bbs, store.layouts, wx + d.grab[0], wy + d.grab[1], 2.2);
       if (hit && store.movePart(d.id, hit.bb, hit.hole, d.ctx)) dragBad = null;
@@ -432,6 +487,9 @@
   }
 
   function updateHover(wx: number, wy: number) {
+    const sh = !store.armed && !drawing ? handleHit(wx, wy) : null;
+    const sc = sh?.kind === 'wseg' ? (segmentMoveAxis(sh.base, sh.index) === 'x' ? 'ew-resize' : 'ns-resize') : sh?.kind === 'wmid' ? (sh.axis === 'x' ? 'ew-resize' : 'ns-resize') : null;
+    if (sc !== segCursor) segCursor = sc;
     const r = Math.max(1.27, 8 / view.k);
     const pp = store.armed ? null : partPinAt(wx, wy, r);
     hoverPin = pp ? { part: pp.part, pin: pp.name } : null;
@@ -570,6 +628,7 @@
   class:dragging
   class:armed={!!store.armed}
   data-testid="canvas"
+  style:cursor={segCursor && !dragging ? segCursor : undefined}
   data-zoom={view.k.toFixed(3)}
   data-vx={view.x.toFixed(2)}
   data-vy={view.y.toFixed(2)}
@@ -593,12 +652,6 @@
           <circle cx="0" cy={pitch} r={dotR} fill="var(--canvas-dot)" />
           <circle cx={pitch} cy={pitch} r={dotR} fill="var(--canvas-dot)" />
         </pattern>
-        <filter id="bb-shadow" x="-5%" y="-10%" width="110%" height="125%">
-          <feDropShadow dx="0" dy="0.12" stdDeviation="0.18" flood-color="#0b1220" flood-opacity="0.28" />
-        </filter>
-        <filter id="glow-lg" x="-100%" y="-100%" width="300%" height="300%">
-          <feGaussianBlur stdDeviation="1.6" />
-        </filter>
       </defs>
       <rect
         x={-view.x / view.k - pitch}

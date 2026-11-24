@@ -75,6 +75,60 @@ export function endDir(path: Pt[], which: 'a' | 'b'): Pt {
 }
 export const snapGrid = (v: number, step = 0.635) => Math.round(v / step) * step;
 
+/** Whether segment `i` of `path` may be dragged. Every segment can: dragging an end segment inserts a stub bend
+ * so the pin end stays attached. */
+export const isMovableSegment = (path: Pt[], i: number) => i >= 0 && i + 1 < path.length;
+/** Axis a segment moves along when dragged: a horizontal segment moves vertically ('y'), a vertical one horizontally ('x'). */
+export const segmentMoveAxis = (path: Pt[], i: number): 'x' | 'y' => (Math.abs(path[i][1] - path[i + 1][1]) < EPS ? 'y' : 'x');
+
+/** Move segment `i` to coordinate `v` on its perpendicular axis. The path stays orthogonal, both ends stay put and
+ * degenerate (zero-length / collinear) pieces are dropped. Moving an end segment (or a straight wire) adds a stub
+ * from the pin. Returns the new full path, or null if there is no such segment. */
+export function moveSegment(path: Pt[], i: number, v: number): Pt[] | null {
+  if (!isMovableSegment(path, i)) return null;
+  const ax = segmentMoveAxis(path, i) === 'x' ? 0 : 1;
+  const at = (p: Pt): Pt => (ax === 0 ? [v, p[1]] : [p[0], v]);
+  const n = path.length;
+  const next: Pt[] = [];
+  path.forEach((p, j) => {
+    if (j === n - 1 && i + 1 === j) next.push(at(p)); // stub: shifted copy before the fixed last pin
+    next.push(j === i || j === i + 1 ? at(p) : [p[0], p[1]]);
+    if (j === 0 && i === 0) next.splice(0, 1, [p[0], p[1]], at(p)); // stub: fixed first pin, then shifted copy
+  });
+  // The fixed end pins themselves (j===0 / j===n-1) must not move.
+  next[0] = [path[0][0], path[0][1]];
+  next[next.length - 1] = [path[n - 1][0], path[n - 1][1]];
+  return orthogonalize(next);
+}
+
+/** Header pitch: 0.1 inch. */
+export const GRID = 2.54;
+
+/** Sorted, de-duplicated hole-row/column coordinates (rounded to 0.01 mm) from a list of points on one axis. */
+export function gridLines(values: number[]): number[] {
+  return [...new Set(values.map((v) => Math.round(v * 100) / 100))].sort((a, b) => a - b);
+}
+
+/** Snap `v` to the 0.1 inch grid whose phase is that of the nearest line in `lines` (hole rows/columns, board pins),
+ * so wire segments line up with pin rows and columns. With no lines it is the plain 2.54 mm grid. Binary search. */
+export function snapAxis(v: number, lines: number[], step = GRID): number {
+  if (!lines.length) return Math.round(v / step) * step;
+  let lo = 0;
+  let hi = lines.length - 1;
+  while (hi - lo > 1) {
+    const m = (lo + hi) >> 1;
+    if (lines[m] <= v) lo = m;
+    else hi = m;
+  }
+  const l = Math.abs(lines[lo] - v) <= Math.abs(lines[hi] - v) ? lines[lo] : lines[hi];
+  return l + Math.round((v - l) / step) * step;
+}
+
+/** Snap a point; `free` (Alt/Option held) returns it unchanged. */
+export function snapPoint(p: Pt, xs: number[], ys: number[], free = false): Pt {
+  return free ? [p[0], p[1]] : [snapAxis(p[0], xs), snapAxis(p[1], ys)];
+}
+
 // ---------------------------------------------------------------- snapping
 
 export interface Target {
