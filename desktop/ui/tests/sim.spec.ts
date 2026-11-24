@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Browser mode: api.ts mocks drive a deterministic Blink (D13 toggles every 1 simulated s).
-const BASE = 'http://localhost:4173';
+const BASE = process.env.PB_BASE ?? 'http://localhost:4173';
 type W = {
   __pinboard: any;
   __mockSim: { seek(s: number): void; speed: number; running: boolean; isPressed(id: string): boolean; simSeconds: number };
@@ -75,10 +75,49 @@ test('blink template: LED and board L follow D13', async ({ page }) => {
   await expect(page.getByTestId('pin-level')).toHaveText('HIGH (output)');
   await page.screenshot({ path: 'shots/sim-pin-tip.png' });
 
-  // Reset rewinds to t=0 where D13 is HIGH again (was dark at 1.5 s).
-  await page.getByRole('button', { name: 'Reset' }).click();
-  await expect(page.locator('[data-part="led1"]')).toHaveAttribute('data-lit', 'true');
-  await expect(page.getByTestId('led-L')).toHaveAttribute('data-lit', 'true');
+  await expect(page.getByRole('button', { name: 'Reset' })).toHaveCount(0);
+});
+
+test('pause freezes, resume continues, stop resets to dark', async ({ page }) => {
+  await open(page);
+  await loadBlink(page);
+  await page.getByRole('button', { name: 'Fit to view' }).click();
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.getByTestId('run-state')).toHaveText('Running');
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await page.screenshot({ path: 'shots/sim-running.png' });
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await seek(page, 0.5); // paused with D13 high
+  await expect(page.getByTestId('run-state')).toHaveText('Paused');
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+  const t0 = await page.evaluate(() => (window as unknown as W).__mockSim.simSeconds);
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => (window as unknown as W).__mockSim.simSeconds)).toBe(t0);
+  await expect(page.locator('[data-part="led1"]')).toHaveAttribute('data-lit', 'true'); // holds its last state
+  await page.screenshot({ path: 'shots/sim-paused.png' });
+  await page.getByRole('button', { name: 'Run', exact: true }).click(); // resume
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as unknown as W).__mockSim.simSeconds)).toBeGreaterThan(t0);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  // Read straight after the click, no waiting: a stale eased brightness would still show the LED lit here.
+  const litRightAfterStop = await page.evaluate(() => document.querySelector('[data-part="led1"]')?.getAttribute('data-lit'));
+  expect(litRightAfterStop).toBe('false');
+  await expect(page.getByTestId('run-state')).toHaveText('Stopped');
+  await expect(page.locator('[data-part="led1"]')).toHaveAttribute('data-lit', 'false');
+  await expect(page.getByTestId('led-L')).toHaveAttribute('data-lit', 'false');
+  expect(await page.evaluate(() => (window as unknown as W).__mockSim.simSeconds)).toBe(0);
+  await expect(page.getByTestId('sim-time')).toContainText('t = 0.00 s');
+  await page.screenshot({ path: 'shots/sim-stopped.png' });
+});
+
+test('Escape is always marked handled (keeps macOS full screen)', async ({ page }) => {
+  await open(page);
+  const prevented = await page.evaluate(() => {
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
 });
 
 test('running blink animates', async ({ page }) => {

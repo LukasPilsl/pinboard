@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Maximize, Undo2, Redo2, CircleCheck, Play, Square, RotateCcw } from '@lucide/svelte';
+  import { Maximize, Undo2, Redo2, CircleCheck, Play, Pause, Square } from '@lucide/svelte';
   import AppMenu from './AppMenu.svelte';
   import IconButton from './IconButton.svelte';
   import SpeedSlider from './SpeedSlider.svelte';
@@ -23,7 +23,16 @@
   let { onhome, mode = $bindable('build'), canUndo = false, canRedo = false, onundo, onredo, oncheck, ontemplate, onloadhex, store }: Props = $props();
   let speed = $state(1);
   $effect(() => sim.setSpeed(speed, store));
+  function onkey(e: KeyboardEvent) {
+    if (e.key !== ' ' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || !sim.loaded) return;
+    const t = e.target as HTMLElement | null;
+    if (t?.closest('input, textarea, select, button, [contenteditable="true"], .monaco-editor, [role="dialog"]')) return;
+    e.preventDefault();
+    void (sim.running ? sim.pause() : sim.run());
+  }
 </script>
+
+<svelte:window onkeydown={onkey} />
 
 <header class="bar">
   <div class="left">
@@ -40,17 +49,20 @@
   </div>
   <div class="right">
     <div class="group">
-      <IconButton
-        icon={Play}
-        label="Run"
-        hint={sim.loaded ? 'Run the simulation' : 'Load a template or hex file first (menu: Templates, Load hex)'}
-        text="Run"
-        variant="primary"
-        disabled={!sim.loaded || sim.running}
-        onclick={sim.run}
-      />
-      <IconButton icon={Square} label="Stop" disabled={!sim.running} onclick={sim.stop} />
-      <IconButton icon={RotateCcw} label="Reset" disabled={!sim.loaded} onclick={sim.reset} />
+      {#if sim.running}
+        <IconButton icon={Pause} label="Pause" hint="Pause (Space): freeze the simulation, keeping its state" text="Pause" variant="primary" onclick={sim.pause} />
+      {:else}
+        <IconButton
+          icon={Play}
+          label="Run"
+          hint={sim.loaded ? (sim.paused ? 'Resume (Space)' : 'Run the simulation (Space)') : 'Load a template or hex file first (menu: Templates, Load hex)'}
+          text="Run"
+          variant="primary"
+          disabled={!sim.loaded}
+          onclick={sim.run}
+        />
+      {/if}
+      <IconButton icon={Square} label="Stop" hint="Stop: reset to the start" disabled={!sim.loaded || (!sim.running && !sim.paused)} onclick={sim.stop} />
     </div>
     <SpeedSlider bind:speed />
     <ThemeToggle />

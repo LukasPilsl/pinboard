@@ -125,8 +125,15 @@ impl Backend {
     pub fn sim_run(&self) {
         self.lock().controller.emu.send(Command::Run);
     }
-    pub fn sim_stop(&self) {
+    /// Freeze the simulation, keeping time and pin/LED state; `sim_run` resumes exactly here.
+    pub fn sim_pause(&self) {
         self.lock().controller.emu.send(Command::Stop);
+    }
+    /// Stop: freeze and reset to the start (time 0, CPU and peripherals reset, program kept).
+    pub fn sim_stop(&self) {
+        let g = self.lock();
+        g.controller.emu.send(Command::Stop);
+        g.controller.emu.send(Command::Reset);
     }
     pub fn sim_reset(&self) {
         self.lock().controller.emu.send(Command::Reset);
@@ -254,6 +261,10 @@ pub fn sim_run(b: State<Backend>) {
     b.sim_run()
 }
 #[tauri::command]
+pub fn sim_pause(b: State<Backend>) {
+    b.sim_pause()
+}
+#[tauri::command]
 pub fn sim_stop(b: State<Backend>) {
     b.sim_stop()
 }
@@ -329,6 +340,60 @@ mod tests {
             }
         }
         assert!(hi && lo, "D13 did not toggle (hi {hi}, lo {lo})");
+        b.sim_stop();
+    }
+
+    #[test]
+    fn pause_keeps_state_stop_resets() {
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        let hex = b.data_dir.join("firmware/out/blink_uno.hex");
+        b.sim_load_hex(hex.to_str().unwrap(), Some("uno")).unwrap();
+        b.sim_set_speed(10.0).unwrap();
+        let cycles = |b: &Backend| b.lock().controller.emu.snapshot().cycles;
+        b.sim_run();
+        let start = Instant::now();
+        while cycles(&b) < 200_000 && start.elapsed() < Duration::from_secs(8) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        b.sim_pause();
+        std::thread::sleep(Duration::from_millis(100));
+        let (c1, pins1) = {
+            let s = b.lock().controller.emu.snapshot();
+            (s.cycles, s.pins.clone())
+        };
+        assert!(c1 > 0);
+        std::thread::sleep(Duration::from_millis(100));
+        let s2 = b.lock().controller.emu.snapshot();
+        assert!(!s2.running);
+        assert_eq!(c1, s2.cycles, "pause must freeze time");
+        assert_eq!(pins1.len(), s2.pins.len());
+        assert!(pins1.iter().zip(&s2.pins).all(|(a, b)| a.level == b.level));
+        b.sim_run();
+        let start = Instant::now();
+        while cycles(&b) <= c1 && start.elapsed() < Duration::from_secs(8) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            cycles(&b) > c1,
+            "resume continues from the paused cycle count"
+        );
+        b.sim_stop();
+        std::thread::sleep(Duration::from_millis(100));
+        let s3 = b.lock().controller.emu.snapshot();
+        assert!(!s3.running);
+        assert_eq!(s3.cycles, 0);
+        assert!(s3.pins.iter().all(|p| !p.level));
+        assert!(s3.leds.iter().all(|l| l.brightness == 0.0));
+        // Run at 1x: the 10x speed above would make a fixed-length sleep cover millions of cycles
+        // on a fast machine. The reset is what matters: right after resume the clock is near zero.
+        b.sim_set_speed(1.0).unwrap();
+        b.sim_run();
+        assert!(
+            cycles(&b) < c1 / 2,
+            "stop must reset time to 0 (cycles {} vs paused {c1})",
+            cycles(&b)
+        );
         b.sim_stop();
     }
 

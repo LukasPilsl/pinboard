@@ -4,6 +4,10 @@ import './styles/base.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 
+// Esc must only cancel in-app actions. Left unhandled, it reaches AppKit (cancelOperation:) and
+// exits macOS native full screen, so always mark it handled. Listeners still see the event.
+window.addEventListener('keydown', (e) => e.key === 'Escape' && e.preventDefault(), true);
+
 // Forward frontend errors to the backend log (only written when PINBOARD_SELFTEST is set).
 if ('__TAURI_INTERNALS__' in window) {
   type Internals = { invoke(c: string, a: object): Promise<unknown> };

@@ -1,6 +1,6 @@
 // Live simulation state: the latest `sim-snapshot`, eased LED brightness, held buttons, and the
 // Run/Stop/Reset/speed/template actions the top bar and menus call. One shared instance.
-import { dialogPickHex, onSimSnapshot, simLoadHex, simReset, simRun, simSetInput, simSetSpeed, simStop, templateLoad } from '../api';
+import { dialogPickHex, onSimSnapshot, simLoadHex, simPause, simReset, simRun, simSetInput, simSetSpeed, simStop, templateLoad } from '../api';
 import type { CircuitStore } from '../circuit/store.svelte';
 import { serial } from '../program/serialStore.svelte';
 import type { SimSnapshot } from '../types';
@@ -23,6 +23,8 @@ class SimStore {
   /** Potentiometer wiper positions 0..1 by part id (default 0.5). */
   knobs = $state<Record<string, number>>({});
   private targets: Record<string, number> = {};
+  /** Set from Stop until `simStop()` resolves: snapshots from before the stop must not relight LEDs. */
+  private stopping = false;
   private started = false;
   private last = 0;
 
@@ -31,6 +33,10 @@ class SimStore {
   }
   get running() {
     return this.snap?.running ?? false;
+  }
+  /** Frozen mid-run: not running, but time has advanced (Pause keeps state, Stop resets it). */
+  get paused() {
+    return this.loaded && !this.running && (this.snap?.cycles ?? 0) > 0;
   }
   /** Speed the engine really achieves (1.0 = real time), or null when stopped / not measured. */
   get achieved(): number | null {
@@ -59,6 +65,9 @@ class SimStore {
     this.started = true;
     serial.start();
     void onSimSnapshot((s) => {
+      // A still-running (cycles > 0) snapshot that was emitted before Stop would repaint the LEDs and clock.
+      // A still-running (cycles > 0) snapshot that was emitted before Stop would repaint the LEDs and clock.
+      if (this.stopping && s.cycles > 0) return;
       this.snap = s;
       this.targets = Object.fromEntries(s.leds.map((l) => [l.id, l.brightness]));
     });
@@ -81,7 +90,18 @@ class SimStore {
   };
 
   run = () => (this.loaded ? simRun() : Promise.resolve());
-  stop = () => simStop();
+  pause = () => simPause();
+  /** Stop = reset to the start: time 0, LEDs dark at once (no easing from stale brightness). */
+  stop = async () => {
+    this.stopping = true;
+    this.targets = {};
+    this.brightness = {};
+    try {
+      await simStop();
+    } finally {
+      this.stopping = false;
+    }
+  };
   reset = () => simReset();
   setSpeed(v: number, store: CircuitStore) {
     this.speed = v;

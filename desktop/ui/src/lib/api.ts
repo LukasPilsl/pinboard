@@ -143,7 +143,13 @@ async function sim<T>(cmd: string, args: Record<string, unknown>, mock: () => T)
 export const simLoadHex = (path: string, board?: string) =>
   sim<void>('sim_load_hex', { path, board: board ?? null }, () => mockSim.loadHex(path));
 export const simRun = () => sim<void>('sim_run', {}, () => void (mockSim.running = mockSim.loaded));
-export const simStop = () => sim<void>('sim_stop', {}, () => void (mockSim.running = false));
+export const simPause = () => sim<void>('sim_pause', {}, () => void (mockSim.running = false));
+export const simStop = () =>
+  sim<void>('sim_stop', {}, () => {
+    mockSim.running = false;
+    mockSim.reset();
+    mockSim.emit();
+  });
 export const simReset = () => sim<void>('sim_reset', {}, () => mockSim.reset());
 export const simSetSpeed = (speed: number) => {
   if (!Number.isFinite(speed) || speed < SPEED_MIN || speed > SPEED_MAX) {

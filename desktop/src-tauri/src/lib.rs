@@ -122,6 +122,7 @@ pub fn run() {
             project_cmds::dialog_pick_hex,
             sim_cmds::sim_load_hex,
             sim_cmds::sim_run,
+            sim_cmds::sim_pause,
             sim_cmds::sim_stop,
             sim_cmds::sim_reset,
             sim_cmds::sim_set_speed,

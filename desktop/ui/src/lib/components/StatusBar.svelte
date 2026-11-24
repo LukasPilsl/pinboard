@@ -11,7 +11,7 @@
 </script>
 
 <footer class="status">
-  <span class="state" data-testid="run-state"><i class:on={running}></i>{running ? 'Running' : 'Stopped'}</span>
+  <span class="state" data-testid="run-state"><i class:on={running}></i>{running ? 'Running' : sim.paused ? 'Paused' : 'Stopped'}</span>
   <span>{board}</span>
   {#if sim.program}<span data-testid="program-name">{sim.program}</span>{/if}
   <span class="sp"></span>

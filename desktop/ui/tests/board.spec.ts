@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const BASE = 'http://localhost:4173';
+const BASE = process.env.PB_BASE ?? 'http://localhost:4173';
 
 async function center(page: Page, testid: string) {
   const b = (await page.getByTestId(testid).first().boundingBox())!;

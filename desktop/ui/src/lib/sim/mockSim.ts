@@ -74,6 +74,7 @@ export class MockSim {
   }
   private d13() {
     if (!this.loaded || this.program !== 'blink_classic') return false;
+    if (!this.running && this.simSeconds === 0) return false; // freshly reset board: pins low
     return Math.floor(this.simSeconds / MOCK_HALF_PERIOD_S) % 2 === 0;
   }
   snapshot(): SimSnapshot {
