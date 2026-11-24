@@ -28,3 +28,11 @@ Errors are strings. `.pinboard` is registered as a file association in `tauri.co
 ## Events
 - `sim-snapshot` (~30 Hz, never faster than 33 ms): `SimSnapshot` = loaded, running, cycles, sim_seconds, speed, `pins[{level, driven}]`, `leds[{id, brightness}]`, `board_leds{l (D13), tx, rx (50 ms hold after serial activity), on (program loaded)}`, `serial[{usart, bytes}]` (each byte delivered once), error, circuit_error, mcycles_per_s.
 - `project-opened` (`ProjectInfo`): the OS opened a `.pinboard` (argument at startup, macOS `Opened` event). `project-open-failed` (string) on error. `project_current` and `take_startup_error` let a late-loading UI pull the state (the UI calls both on mount, after registering its listeners). Opening or creating a project stops and resets the simulation.
+
+## Toolchain commands (`toolchain_cmds.rs`)
+| Command | Args | Returns |
+|---|---|---|
+| `toolchain_status` | - | `{cli_found, cli_path, version, core_installed, setup ('cli_missing'/'core_missing'/null), help[], install_cmd}` |
+| `program_build` | `upload: bool` | `()`; starts a background compile of `ProjectFolder::sketch_dir` and streams `compile-event`s. Errors (strings) when: no project, programming not enabled (`program_mode_enabled != true`), no `<Name>.ino`, read-only folder, unknown controller, build already running. |
+
+`compile-event` payload: `kind` (`started`/`line`/`finished`), `upload`, `stream`, `text`, `ok`, `error`, `setup`, `diagnostics[{severity,file,line,col,message}]`, `size`, `uploaded`. Upload = compile, then `sim_load_hex` with the project controller and `Run` (`uploaded: true`); a load failure turns `ok` false. FQBN: uno `arduino:avr:uno`, mega2560 `arduino:avr:mega`. The UI saves all files before calling.

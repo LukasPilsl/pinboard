@@ -16,7 +16,9 @@
     "@fontsource-variable/inter": "^5.2.0",
     "@lucide/svelte": "^1.78.0",
     "@tauri-apps/api": "^2.10.0",
-    "smol-toml": "^1.9.1"
+    "monaco-editor": "^0.58.0",
+    "smol-toml": "^1.9.1",
+    "uplot": "^1.6.32"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",

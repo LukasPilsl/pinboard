@@ -7,6 +7,8 @@
   import Canvas from './canvas/Canvas.svelte';
   import Toasts from './Toasts.svelte';
   import StatusBar from './StatusBar.svelte';
+  import ProgramMode from '../program/ProgramMode.svelte';
+  import { hasUnsavedWork } from '../program/unsaved';
 
   let { board, onhome }: { board: BoardInfo; onhome: () => void } = $props();
   let mode = $state<'build' | 'program'>('build');
@@ -37,6 +39,9 @@
   });
 </script>
 
+<!-- Close guard: source edits not yet written to disk (Program mode mounted, or a failed leave-save). -->
+<svelte:window onbeforeunload={(e) => { if (hasUnsavedWork()) { e.preventDefault(); e.returnValue = ''; } }} />
+
 <div class="shell" data-testid="shell">
   <TopBar
     {onhome}
@@ -47,14 +52,18 @@
     onredo={() => store.redo()}
     oncheck={() => store.check()}
   />
-  <div class="body">
-    <ComponentsPanel {store} />
-    <div class="stage">
-      <Canvas {data} {store} />
-      <Toasts {store} />
+  {#if mode === 'program'}
+    <ProgramMode onleave={() => (mode = 'build')} />
+  {:else}
+    <div class="body">
+      <ComponentsPanel {store} />
+      <div class="stage">
+        <Canvas {data} {store} />
+        <Toasts {store} />
+      </div>
     </div>
-  </div>
-  <StatusBar board={board.name} />
+    <StatusBar board={board.name} />
+  {/if}
 </div>
 
 <style>

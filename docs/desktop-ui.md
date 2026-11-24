@@ -45,3 +45,11 @@ Rust: `cargo build -p pinboard-desktop`, `cargo clippy -p pinboard-desktop -- -D
 - Colour: defaults by net hint (5V/3V3/VIN and `+` rails red, GND and `-` rails black, else a palette); a swatch picker sits on the selected wire. Colour names match the engine's `WIRE_COLORS` order.
 - Backend: `circuit_check` takes `wires` as core `Wire` JSON (`{"BoardPin":..}`, `{"Hole":..}`, `{"Pin":..}`). `store.project()` builds the engine `Project` JSON; Shell pushes it with `sim_apply_schematic` 250 ms after any change.
 - Tests: `tests/wires.spec.ts` drags a wire from every header pin of Uno and Mega to a breadboard hole with real pointer events and asserts each in the store.
+
+## Program mode (`src/lib/program/`)
+
+Wired into `Shell.svelte` with one `{#if mode === 'program'}` branch. `ProgramMode.svelte` is the view (Arduino IDE 2 look-alike, no Sketchbook/Boards Manager): toolbar (Verify check, Upload arrow, board select showing the project controller, "Programming: On/Off" switch), slim rail, file tabs (`.ino/.c/.h/.cpp`, new-file `+`, unsaved dot, Cmd/Ctrl+S -> `source_write`), bottom drawer (Output, Problems, Serial Monitor, Serial Plotter), status bar.
+- Enable flow (`enableState.ts`, tested): `program_mode_enabled` null -> greyed view + dialog (Enable / Keep disabled = back to Build, stores `false`); true -> live; false -> greyed (content kept) + Enable banner. The switch persists through `set_program_mode_enabled`.
+- Editor: Monaco (`monaco-editor`, MIT) bundled locally with the Vite editor worker (`monaco.ts`, no CDN), loaded lazily. Plotter: uPlot (MIT). Serial parsing (`serial.ts`) mirrors the egui plotter (`label:value`, comma/space/tab, non-finite = gap).
+- Build: `buildStore.svelte.ts` saves all files, calls `program_build(upload)` and folds `compile-event`s into Output/Problems (click -> editor line). Missing arduino-cli/core shows the setup help with Re-check.
+- Browser mode: in-memory 3-file project, mock build refusal; `window.__pinboardMock = {program_mode_enabled}` presets the state, `window.__pbSerial(text)` / `__pbConnect(bool)` feed serial for screenshots (`tests/program.spec.ts` -> `shots/program-*.png`).

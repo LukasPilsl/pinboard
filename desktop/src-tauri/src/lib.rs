@@ -9,6 +9,7 @@ use tauri::Manager;
 mod project_cmds;
 mod sim_cmds;
 mod state;
+mod toolchain_cmds;
 
 #[derive(Serialize)]
 pub struct BoardInfo {
@@ -116,6 +117,8 @@ pub fn run() {
             circuit_cmds::component_library,
             circuit_cmds::circuit_check,
             circuit_cmds::placement_check,
+            toolchain_cmds::toolchain_status,
+            toolchain_cmds::program_build,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Pinboard");
