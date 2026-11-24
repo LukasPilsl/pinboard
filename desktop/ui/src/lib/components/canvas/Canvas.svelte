@@ -12,7 +12,7 @@
   import WireArt from './WireArt.svelte';
   import { boardPins, pinAt as hitTest, type Pin } from './pins';
   import { fitRect, gridPitch, panBy, toWorld, viewBox, zoomAt, type View } from './viewport';
-  import { tipPlacement } from './tipPlacement';
+  import { tipPlacement, wirePickerPlacement } from './tipPlacement';
   import {
     PITCH,
     bbContains,
@@ -207,11 +207,13 @@
   const selOhms = $derived(inspPart ? (inspPart.props.resistance_ohm ?? (store.defs[inspPart.component]?.behavior.resistance_ohm as number) ?? 220) : 220);
   const selLedColor = $derived(inspPart ? (inspPart.props.color ?? (store.defs[inspPart.component]?.behavior.color as string) ?? 'red') : 'red');
   const ohmChoices = $derived(e12Values().includes(selOhms) ? e12Values() : [selOhms, ...e12Values()].sort((a, b) => a - b));
+  // The colour picker sits beside the wire's first endpoint, off every segment, so it never
+  // covers the middle of the wire (where users grab segments).
+  const wirePickSize = $state({ w: 0, h: 0 });
   const pickerAt = $derived.by(() => {
     if (!selPath) return null;
-    const i = Math.floor((selPath.length - 1) / 2);
-    const [p, q] = [selPath[i], selPath[i + 1]];
-    return { x: view.x + ((p[0] + q[0]) / 2) * view.k, y: view.y + ((p[1] + q[1]) / 2) * view.k };
+    const pts = selPath.map((p) => [view.x + p[0] * view.k, view.y + p[1] * view.k] as [number, number]);
+    return wirePickerPlacement(pts, { w, h }, wirePickSize);
   });
   function handleHit(wx: number, wy: number): Drag | null {
     const hs = handles;
@@ -763,7 +765,7 @@
   {/if}
 
   {#if selWire && pickerAt}
-    <div class="wirepicker" data-testid="wire-picker" style:left="{pickerAt.x}px" style:top="{pickerAt.y - 34}px">
+    <div class="wirepicker" data-testid="wire-picker" style:left="{pickerAt.left}px" style:top="{pickerAt.top}px" bind:clientWidth={wirePickSize.w} bind:clientHeight={wirePickSize.h}>
       {#each WIRE_COLORS as c}
         <button
           class="sw"
@@ -863,7 +865,6 @@
   }
   .wirepicker {
     position: absolute;
-    transform: translateX(-50%);
     display: flex;
     gap: 5px;
     padding: 5px 7px;
@@ -871,6 +872,9 @@
     background: var(--surface);
     border: 1px solid var(--border);
     box-shadow: var(--shadow-md);
+  }
+  .partpicker {
+    transform: translateX(-50%);
   }
   .partpicker select {
     font: inherit;

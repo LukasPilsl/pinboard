@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const BASE = 'http://localhost:4173';
+const BASE = process.env.PB_BASE ?? 'http://localhost:4173';
 
 type Pt = [number, number];
 
@@ -153,6 +153,15 @@ for (const theme of ['light', 'dark'] as const) {
     await page.mouse.click(onWire.x, onWire.y);
     await expect(page.getByTestId('wire-picker')).toBeVisible();
     await expect(page.getByTestId('wire-bend')).toBeVisible();
+    // The colour picker sits beside the wire's end: no point of any segment falls inside it.
+    const pk = (await page.getByTestId('wire-picker').boundingBox())!;
+    const pv = await view(page);
+    const onPicker = w1.some((q, i) => i + 1 < w1.length && Array.from({ length: 41 }, (_, s) => s / 40).some((t) => {
+      const x = pv.box.x + pv.vx + (q[0] + (w1[i + 1][0] - q[0]) * t) * pv.k;
+      const y = pv.box.y + pv.vy + (q[1] + (w1[i + 1][1] - q[1]) * t) * pv.k;
+      return x >= pk.x && x <= pk.x + pk.width && y >= pk.y && y <= pk.y + pk.height;
+    }));
+    expect(onPicker).toBe(false);
     await page.screenshot({ path: `shots/wires-selected-${theme}.png` });
 
     // Drag the bend handle: the route stays orthogonal.

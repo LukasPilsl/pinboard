@@ -3,6 +3,7 @@
   // Styling only: hole coordinates and ids come straight from the layout.
   import { PITCH } from '../../circuit/geometry';
   import SoftShadow from './SoftShadow.svelte';
+  import { theme } from '../../theme.svelte';
   import type { BB, Layout } from '../../circuit/types';
 
   interface Props {
@@ -94,7 +95,8 @@
   transform={`translate(${bb.x * PITCH} ${bb.y * PITCH}) scale(${PITCH}) ${matrix}`}
 >
   {#if !ghost}
-    <SoftShadow rect={body} rx={0.7} spread={0.6} dy={0.1} opacity={0.1} />
+    <!-- Dark theme: a fainter shadow, so the near-black rim does not show around the board edge. -->
+    <SoftShadow rect={body} rx={0.7} spread={0.6} dy={0.1} opacity={theme.value === 'dark' ? 0.06 : 0.1} />
   {/if}
   <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" class="body" />
   <rect x={body.x} y={body.y} width={body.w} height={body.h} rx="0.7" fill="url(#bb-bevel)" />

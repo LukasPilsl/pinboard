@@ -47,9 +47,12 @@ for (const rot of [0, 1]) {
     expect(path.length).toBe(4);
     const [p1, p2] = [path[1], path[2]];
     const vertical = Math.abs(p1[0] - p2[0]) < 1e-6;
-    // Grab a quarter along the middle segment (away from the bend handle), pull it off-grid.
-    const g: Pt = [p1[0] + (p2[0] - p1[0]) * 0.08, p1[1] + (p2[1] - p1[1]) * 0.08];
+    // Grab the middle of the selected wire's middle segment, pull it off-grid. The picker must not intercept.
+    const g: Pt = [p1[0] + (p2[0] - p1[0]) * 0.5, p1[1] + (p2[1] - p1[1]) * 0.5];
     const from = await screen(page, g);
+    await expect(page.getByTestId('wire-picker')).toBeVisible();
+    const pk = (await page.getByTestId('wire-picker').boundingBox())!;
+    expect(from.x < pk.x || from.x > pk.x + pk.width || from.y < pk.y || from.y > pk.y + pk.height).toBe(true);
     const k = (await view(page)).k;
     const d = 4.37 * 2.54 * k * 0.5 + 0.37 * 2.54 * k;
     const to = { x: from.x + (vertical ? d : 0), y: from.y + (vertical ? 0 : d) };
