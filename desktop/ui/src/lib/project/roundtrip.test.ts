@@ -20,6 +20,17 @@ describe('project round trip', () => {
     expect(l.wires).toEqual(wires);
     expect(l.wires[0].color).not.toBe(l.wires[1].color);
   });
+  it('fallback wire ids never collide with restored or duplicate ids', () => {
+    const p: any = JSON.parse(JSON.stringify(toProject(state)));
+    p.ui.wires[1].id = 'w3'; // duplicate restored id
+    p.ui.wires[0].id = 'w2';
+    p.ui.wires[2].id = 'w1';
+    p.ui.wires[1].id = p.ui.wires[0].id; // both restored ids equal: second must be de-duped
+    p.ui.wires.length = 2; // third wire falls back
+    const ids = fromProject(p).wires.map((w) => w.id);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids[0]).toBe('w2');
+  });
   it('old files without ui still load', () => {
     const p: any = toProject(state);
     delete p.ui;

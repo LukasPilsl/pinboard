@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 const BASE = 'http://localhost:4173';
 
 type Pt = [number, number];
@@ -58,7 +62,10 @@ for (const board of ['uno', 'mega2560'] as const) {
     await page.waitForTimeout(300);
     await page.getByTestId('part-wire-wire').click();
     const pins = await run<{ id: string; name: string; x: number; y: number }[]>(page, 's.boardPins.map(p => ({ id: p.id, name: p.name, x: p.x, y: p.y }))');
-    expect(pins.length).toBeGreaterThanOrEqual(board === 'uno' ? 30 : 86);
+    // Exactly the header pins listed in board.toml (ICSP etc. list none; no extras).
+    const toml = readFileSync(join(fileURLToPath(new URL('.', import.meta.url)), `../../../boards/${board === 'uno' ? 'uno' : 'mega2560'}/board.toml`), 'utf8');
+    const expected = [...toml.matchAll(/^pins = \[([^\]]*)\]/gm)].reduce((n, m) => n + m[1].split(',').filter((x) => x.trim()).length, 0);
+    expect(pins.length).toBe(expected);
     const bb = await run<number>(page, 's.bbs[0].id');
     // Every pin to its own hole of the breadboard: rows 1..60, columns a..e.
     for (let i = 0; i < pins.length; i++) {

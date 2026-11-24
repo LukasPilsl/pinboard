@@ -761,6 +761,9 @@
     border: 1px solid rgba(0, 0, 0, 0.3);
     padding: 0;
   }
+:global([data-theme='dark']) .sw {
+    border-color: rgba(255, 255, 255, 0.45);
+  }
   .sw.on {
     outline: 2px solid var(--accent);
     outline-offset: 1.5px;

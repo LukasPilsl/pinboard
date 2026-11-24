@@ -32,8 +32,7 @@ class SimStore {
   }
   /** Speed the engine really achieves (1.0 = real time), or null when stopped / not measured. */
   get achieved(): number | null {
-    const m = this.snap?.mcycles_per_s ?? 0;
-    return this.running && m > 0 ? m / (this.clockHz / 1e6) : null;
+    return achievedSpeed(this.running, this.snap?.mcycles_per_s ?? 0, this.clockHz);
   }
   get simSeconds() {
     return this.snap?.sim_seconds ?? 0;
@@ -123,3 +122,8 @@ class SimStore {
 }
 
 export const sim = new SimStore();
+
+/** Achieved speed (1.0 = real time) from measured Mcycles/s and the clock in Hz. */
+export function achievedSpeed(running: boolean, mcyclesPerS: number, clockHz: number): number | null {
+  return running && mcyclesPerS > 0 ? mcyclesPerS / (clockHz / 1e6) : null;
+}

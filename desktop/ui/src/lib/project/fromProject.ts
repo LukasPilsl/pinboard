@@ -46,6 +46,19 @@ export function fromProject(p: any): Loaded {
   const colors: { a: CoreNode; b: CoreNode; color: number }[] = p?.wire_colors ?? [];
   const ui: any[] = Array.isArray(p?.ui?.wires) ? p.ui.wires : [];
   const used = new Set<number>();
+  // Restored ids are de-duplicated; fallback ids skip every id in use.
+  const taken = new Set<string>();
+  const claim = (id: string | undefined): string => {
+    let n = 1;
+    let out = id && !taken.has(id) ? id : '';
+    while (!out) {
+      const c = `w${n++}`;
+      if (!taken.has(c) && !reservedIds.has(c)) out = c;
+    }
+    taken.add(out);
+    return out;
+  };
+  const reservedIds = new Set<string>(ui.map((u) => u?.id).filter((x) => typeof x === 'string'));
   const wires: Wire[] = (p?.wires ?? []).map((w: any, i: number) => {
     const a = endOf(w.a);
     const b = endOf(w.b);
@@ -55,11 +68,11 @@ export function fromProject(p: any): Loaded {
     if (j >= 0) {
       used.add(j);
       const u = ui[j];
-      return { id: u.id, a: u.a, b: u.b, color: u.color, colorSet: true, via: u.via ?? [], mid: u.mid ?? null } as Wire;
+      return { id: claim(u.id), a: u.a, b: u.b, color: u.color, colorSet: true, via: u.via ?? [], mid: u.mid ?? null } as Wire;
     }
     const c = colors.find((x) => sameNode(x.a, w.a) && sameNode(x.b, w.b));
     const color = (WIRE_COLORS[c?.color ?? i % WIRE_COLORS.length]?.name ?? 'blue') as WireColorName;
-    return { id: `w${i + 1}`, a, b, color, colorSet: true, via: [], mid: null };
+    return { id: claim(undefined), a, b, color, colorSet: true, via: [], mid: null };
   });
   return { board: p?.board ?? 'uno', bbs, parts, wires };
 }

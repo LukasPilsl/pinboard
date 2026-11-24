@@ -15,6 +15,10 @@ export function applyTheme() {
   try {
     localStorage.setItem('pinboard.theme', theme.value);
   } catch {}
+  // Keep the native window chrome (macOS title bar) in step with the in-app theme.
+  if ('__TAURI_INTERNALS__' in window) {
+    import('@tauri-apps/api/window').then((w) => w.getCurrentWindow().setTheme(theme.value)).catch(() => {});
+  }
 }
 
 export function toggleTheme() {

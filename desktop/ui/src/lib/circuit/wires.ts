@@ -112,7 +112,7 @@ export const WIRE_COLORS: { name: WireColorName; hex: string; label: string }[] 
   { name: 'blue', hex: '#2f7de1', label: 'Blue' },
   { name: 'purple', hex: '#8b5cf6', label: 'Purple' },
   { name: 'white', hex: '#eceff4', label: 'White' },
-  { name: 'black', hex: '#2b2f36', label: 'Black' },
+  { name: 'black', hex: '#3a3f47', label: 'Black' },
 ];
 export const colorHex = (c: WireColorName) => WIRE_COLORS.find((x) => x.name === c)?.hex ?? '#888';
 /** Engine `WIRE_COLORS` order (engine/src/project.rs): Red Orange Yellow Green Blue Purple White Black. */

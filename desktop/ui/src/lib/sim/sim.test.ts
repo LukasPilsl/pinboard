@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ease } from './ease';
 import { MockSim } from './mockSim';
+import { achievedSpeed } from './sim.svelte';
 
 describe('ease', () => {
   it('approaches the target monotonically and snaps when close', () => {
@@ -57,5 +58,14 @@ describe('MockSim', () => {
     s.tick(1.2);
     const chunk = s.snapshot().serial[0];
     expect(new TextDecoder().decode(new Uint8Array(chunk.bytes))).toContain('Hello from Pinboard');
+  });
+});
+
+describe('achievedSpeed', () => {
+  it('divides Mcycles/s by the clock in MHz', () => {
+    expect(achievedSpeed(true, 8, 16_000_000)).toBe(0.5);
+    expect(achievedSpeed(true, 16, 8_000_000)).toBe(2);
+    expect(achievedSpeed(false, 16, 16_000_000)).toBeNull();
+    expect(achievedSpeed(true, 0, 16_000_000)).toBeNull();
   });
 });
