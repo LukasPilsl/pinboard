@@ -135,9 +135,9 @@ Epics: E1 app shell and design system (modes); E2 board art from Eagle; E3 bread
 
 ### Phase 8: Tauri migration (DECIDED 2026-11-23: all in on Tauri 2, no spike)
 Stack: Tauri 2 + Vite + Svelte 5 + TypeScript, SVG canvas, Monaco editor, uPlot; Playwright headless screenshots as the visual feedback loop for every UI worker. Rust side: `core` (unchanged), new egui-free `engine` crate (emulator thread, controller, toolchain, project format, placement; GPL-3.0), `desktop/src-tauri` (thin command/event glue), `desktop/ui` (frontend). Old `app` (egui) stays until the Tauri UI reaches parity, then is deleted.
-- [ ] T1 `engine` crate extracted from `app` (no egui).  T2 `desktop/` scaffold: shell, theme tokens, start screen, Playwright screenshot loop.
-- [ ] T3 project folder format in `engine` (`<Name>/<Name>.pinboard`, schematic file, sources, recent list).
-- [ ] T4 board SVG renderer (art.json -> SVG), pan/zoom, pin hover; T5 breadboard + parts + orthogonal Dupont wires; T6 palette (search, Templates flyout, Wire entry); T7 simulation wiring (run/stop/reset, speed 0.01-10x, LEDs, board LEDs); T8 Program mode (enable flow, Monaco editor, verify/upload, serial monitor, plotter).
+- [x] T1 `engine` crate extracted from `app` (no egui).  [x] T2 `desktop/` scaffold: shell, theme tokens, start screen, Playwright screenshot loop.
+- [x] T3 project folder format in `engine` (`<Name>/<Name>.pinboard`, schematic file, sources, recent list).
+- [x] T4 board SVG renderer (merged) and T5 backend commands (projects, sim bridge, startup open; merged). [x] T6 breadboard+parts+components panel (merged); [x] T7 wires (merged). [ ] T8 Program mode (r3 in review). Next: T9 live simulation display + Run/Stop/Reset/speed + templates loading; T10 start screen/menu actions/new-project dialog/recent; T11 real-window `tauri dev` pass; T12 board-art unification polish; then T9b old text board art items. OLD LINE: T4 board SVG renderer (art.json -> SVG), pan/zoom, pin hover; T5 breadboard + parts + orthogonal Dupont wires; T6 palette (search, Templates flyout, Wire entry); T7 simulation wiring (run/stop/reset, speed 0.01-10x, LEDs, board LEDs); T8 Program mode (enable flow, Monaco editor, verify/upload, serial monitor, plotter).
 - [ ] T9 delete `app`; Phase 5/6/7 continue on top.
 
 ## Phase 5: Virtual serial ports
