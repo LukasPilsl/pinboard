@@ -86,7 +86,8 @@ impl SerialConfig {
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct SerialStatus {
     /// `unsupported` (Windows: needs com0com), `blocked` (Program mode owns the board),
-    /// `exposed` (port live), `installed`, `not_installed`.
+    /// `exposed` (port live), `installed`, `needs_update` (platform without the monitor
+    /// helper), `not_installed`.
     pub state: String,
     pub installed: bool,
     pub port: Option<String>,
@@ -438,9 +439,21 @@ impl Backend {
 
     pub fn serial_port_status(&self) -> SerialStatus {
         let s = self.serial.lock().unwrap_or_else(|e| e.into_inner());
-        let installed = platform_dir(&s.cfg)
+        let has_platform = platform_dir(&s.cfg)
             .map(|d| d.join("platform.txt").is_file() && d.join("bin/pinboard-discovery").is_file())
             .unwrap_or(false);
+        // Installs made before the monitor existed have a platform but no monitor helper.
+        let has_monitor = s
+            .cfg
+            .sketchbook
+            .as_ref()
+            .map(|sk| {
+                sk.join(pinboard_discovery::install::MONITOR_DIR)
+                    .join("pinboard-monitor")
+                    .is_file()
+            })
+            .unwrap_or(false);
+        let installed = has_platform && has_monitor;
         let project = {
             let g = self.lock();
             if g.folder.is_some() {
@@ -472,6 +485,12 @@ impl Backend {
         }
         if s.blocked {
             return mk("blocked", "Program mode is on for this project, so Pinboard keeps the board to itself and the port is hidden from the Arduino IDE. Turn Program mode off to expose it.");
+        }
+        if has_platform && !has_monitor {
+            return mk(
+                "needs_update",
+                "Update the Arduino IDE connection: click Install again, then restart the Arduino IDE",
+            );
         }
         if s.host.is_some() {
             return mk(
@@ -636,6 +655,39 @@ mod tests {
         assert_eq!(b.serial_port_status().state, "exposed");
         b.serial_port_uninstall().unwrap();
         assert!(!c.sketchbook.unwrap().join("hardware").exists());
+    }
+
+    /// An install from before the monitor helper existed has a platform but no monitor:
+    /// it must say so, and the same Install command must repair it.
+    #[test]
+    fn install_without_monitor_needs_update() {
+        let d = tempfile::tempdir().unwrap();
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let b = Backend::new(root, d.path().join("recent.json")).unwrap();
+        let fake_bin = d.path().join("fake-discovery");
+        std::fs::write(&fake_bin, "bin").unwrap();
+        std::fs::write(d.path().join("fake-monitor"), "bin").unwrap();
+        let mut c = cfg(d.path());
+        c.discovery_bin = Some(fake_bin);
+        b.set_serial_config(c.clone());
+        b.serial_port_install().unwrap();
+        assert_eq!(b.serial_port_status().state, "installed");
+        let sk = c.sketchbook.clone().unwrap();
+        std::fs::remove_file(
+            sk.join(pinboard_discovery::install::MONITOR_DIR)
+                .join("pinboard-monitor"),
+        )
+        .unwrap();
+        let s = b.serial_port_status();
+        assert_eq!(s.state, "needs_update");
+        assert!(!s.installed);
+        assert_eq!(
+            s.message,
+            "Update the Arduino IDE connection: click Install again, then restart the Arduino IDE"
+        );
+        b.serial_port_install().unwrap();
+        assert_eq!(b.serial_port_status().state, "installed");
+        b.serial_port_uninstall().unwrap();
     }
 
     #[test]

@@ -72,7 +72,10 @@
             <code data-testid="serial-port">{st.port}</code>
             {#if st.project === 'scratch'}<p class="hint">This is an unsaved project. The port is live now and uploads run in the simulator; save the project when you want to keep it.</p>{/if}
           {/if}
-          {#if st.installed}
+          {#if st.state === 'needs_update'}
+            <p>Pinboard adds its Serial Monitor helper to the connection you installed earlier. Nothing else changes.</p>
+            <button class="primary" data-testid="serial-update" disabled={busy} onclick={() => act(serialInstall)}>Update</button>
+          {:else if st.installed}
             <p class="ok" data-testid="serial-installed">Arduino IDE connection installed in {st.sketchbook}/hardware/pinboard.</p>
             <p data-testid="serial-next">The IDE lists <b>{st.port ?? '/dev/ttysNNN'}</b> as Arduino {st.board === 'mega2560' ? 'Mega 2560' : 'Uno'}. The port is only there while a project is open and Program mode is off.</p>
             <button disabled={busy} onclick={() => act(serialUninstall)}>Uninstall</button>

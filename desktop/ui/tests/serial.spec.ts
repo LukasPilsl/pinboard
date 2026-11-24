@@ -24,6 +24,15 @@ test('not installed, then install', async ({ page }) => {
   await page.screenshot({ path: 'shots/serial-exposed.png' });
 });
 
+test('install from before the monitor helper offers Update', async ({ page }) => {
+  await open(page, { state: 'needs_update', installed: false, message: 'Update the Arduino IDE connection: click Install again, then restart the Arduino IDE' });
+  await expect(page.getByTestId('serial-message')).toContainText('click Install again');
+  await expect(page.getByTestId('serial-install')).toHaveCount(0);
+  await page.screenshot({ path: 'shots/serial-needs-update.png' });
+  await page.getByTestId('serial-update').click();
+  await expect(page.getByTestId('serial-message')).toContainText('Restart the Arduino IDE once');
+});
+
 test('blocked by Program mode', async ({ page }) => {
   await open(page, { state: 'blocked', installed: true, message: 'Program mode is on for this project, so the port is hidden from the Arduino IDE.' });
   await expect(page.getByTestId('serial-message')).toContainText('Program mode is on');

@@ -59,6 +59,12 @@ mod imp {
         let st1 = stop.clone();
         let t1 = std::thread::spawn(move || {
             let mut buf = [0u8; 4096];
+            // Announce the close once, unless CLOSE/QUIT is what ended the session.
+            let closed = |why: &str| {
+                if !st1.load(Ordering::SeqCst) {
+                    emit(&monitor::port_closed(why));
+                }
+            };
             while !st1.load(Ordering::SeqCst) {
                 let mut p = libc::pollfd {
                     fd: rf.as_raw_fd(),
@@ -70,11 +76,19 @@ mod imp {
                 if r <= 0 {
                     continue;
                 }
+                if p.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+                    closed("port closed");
+                    break;
+                }
                 match rf.read(&mut buf) {
-                    // Hangup without data: avoid a busy loop.
-                    Ok(0) => std::thread::sleep(Duration::from_millis(50)),
+                    // EOF: the pty master is gone.
+                    Ok(0) => {
+                        closed("port closed");
+                        break;
+                    }
                     Ok(n) => {
                         if s_out.write_all(&buf[..n]).is_err() {
+                            closed("client connection lost");
                             break;
                         }
                     }
@@ -84,9 +98,7 @@ mod imp {
                             std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
                         ) => {}
                     Err(e) => {
-                        if !st1.load(Ordering::SeqCst) {
-                            emit(&monitor::port_closed(&format!("port read failed: {e}")));
-                        }
+                        closed(&format!("port read failed: {e}"));
                         break;
                     }
                 }

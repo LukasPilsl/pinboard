@@ -2,7 +2,7 @@
 // that tests and screenshots preset via `window.__serialMock = { state, installed, port }`.
 import { inTauri } from '../api';
 
-export type PortState = 'unsupported' | 'blocked' | 'exposed' | 'installed' | 'not_installed';
+export type PortState = 'unsupported' | 'blocked' | 'exposed' | 'installed' | 'needs_update' | 'not_installed';
 export interface SerialStatus {
   state: PortState;
   installed: boolean;
@@ -63,6 +63,8 @@ export function chipLabel(s: SerialStatus): string {
       return 'IDE port: needs com0com';
     case 'installed':
       return 'IDE port: open a project';
+    case 'needs_update':
+      return 'IDE port: update needed';
     default:
       return 'IDE port: not installed';
   }

@@ -11,5 +11,6 @@ describe('chipLabel', () => {
     expect(chipLabel({ ...base, state: 'unsupported' })).toContain('com0com');
     expect(chipLabel({ ...base, state: 'installed' })).toContain('project');
     expect(chipLabel({ ...base, state: 'not_installed' })).toContain('not installed');
+    expect(chipLabel({ ...base, state: 'needs_update', installed: false })).toContain('update needed');
   });
 });

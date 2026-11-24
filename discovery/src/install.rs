@@ -61,7 +61,11 @@ fn check_not_foreign(dir: &Path) -> std::io::Result<()> {
             "bin" => {
                 for f in std::fs::read_dir(ent.path())? {
                     let n = f?.file_name();
-                    if n != "pinboard-discovery" && n != "pinboard-discovery.tmp-pinboard" {
+                    // `.pinboard-discovery.tmp`: temp name of the pre-0.1 installer.
+                    if n != "pinboard-discovery"
+                        && n != "pinboard-discovery.tmp-pinboard"
+                        && n != ".pinboard-discovery.tmp"
+                    {
                         return Err(foreign());
                     }
                 }
@@ -133,6 +137,7 @@ pub fn uninstall(sketchbook: &Path) -> std::io::Result<()> {
     for f in [
         "bin/pinboard-discovery",
         "bin/pinboard-discovery.tmp-pinboard",
+        "bin/.pinboard-discovery.tmp",
         "platform.txt",
         "platform.tmp-pinboard",
         "boards.txt",
@@ -242,6 +247,28 @@ mod tests {
         std::fs::write(dir.join("bin/tool"), "t").unwrap();
         assert!(install(&sk, &fake, &fake).is_err());
         assert!(dir.join("bin/tool").is_file());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn accepts_leftover_tmp_of_old_install() {
+        let d = tmp("oldtmp");
+        let fake = d.join("fake");
+        std::fs::write(&fake, "x").unwrap();
+        let sk = d.join("sk");
+        let dir = sk.join("hardware/pinboard/avr");
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        // interrupted install by the old installer: no platform.txt, only the temp copy
+        std::fs::write(dir.join("bin/.pinboard-discovery.tmp"), "partial").unwrap();
+        install(&sk, &fake, &fake).unwrap();
+        assert!(dir.join("platform.txt").is_file());
+        uninstall(&sk).unwrap();
+        assert!(!sk.join("hardware").exists());
+        // the same leftover next to a foreign file is still refused
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::write(dir.join("bin/.pinboard-discovery.tmp"), "partial").unwrap();
+        std::fs::write(dir.join("bin/tool"), "t").unwrap();
+        assert!(install(&sk, &fake, &fake).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 
