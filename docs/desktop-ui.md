@@ -6,7 +6,7 @@ Layout:
 - `desktop/ui`: Vite + Svelte 5 + TypeScript, plain CSS.
   - `src/styles/tokens.css`: design tokens, light/dark via `:root[data-theme]` CSS variables; `base.css`: reset and animations.
   - `src/lib/api.ts`: backend calls; falls back to mocks when no Tauri runtime is present (plain browser mode).
-  - `src/lib/components/*`: small components (StartScreen, BoardCard, Shell, TopBar, AppMenu, SpeedSlider, ModeSwitch, ComponentsPanel, Canvas, StatusBar, IconButton, ThemeToggle, Logo). Add new features as new files here.
+  - `src/lib/components/*`: small components (StartScreen, BoardCard, Shell, TopBar, AppMenu, SpeedSlider, ModeSwitch, ComponentsPanel, Canvas, StatusBar, IconButton, ThemeToggle, Logo: mark for the menu button, horizontal lockup for the start screen; art in `assets/logo/`). Add new features as new files here.
   - Fonts: Inter bundled via `@fontsource-variable/inter` (OFL). Icons: `@lucide/svelte` (ISC). Playwright is Apache-2.0, Tauri MIT/Apache-2.0.
 
 Run (from `desktop/ui`, first `npm install`; Node >=20.19/22.12/24 recommended, npm warns EBADENGINE on 23.x but works):

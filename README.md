@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo/logo-horizontal.svg" alt="Pinboard" width="360"></p>
+
 # Pinboard
 
 Pinboard is an open-source desktop Arduino simulator for learning and professional use.

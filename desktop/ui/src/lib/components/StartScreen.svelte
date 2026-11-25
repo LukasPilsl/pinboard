@@ -29,7 +29,7 @@
     />
   </div>
   <section class="hero">
-    <Logo />
+    <Logo variant="horizontal" size={64} />
     <h1>Pinboard</h1>
     <p>Pick a board to start building.</p>
   </section>
@@ -88,17 +88,17 @@
     text-align: center;
     animation: fade-up 0.4s var(--ease) both;
   }
-  .hero :global(svg) {
-    width: 44px;
-    height: 44px;
-    border-radius: 12px;
-    box-shadow: var(--shadow-md);
-  }
   h1 {
-    margin: 12px 0 4px;
-    font-size: 30px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    /* visually hidden: the lockup shows the name */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .hero :global(.logo) {
+    margin: 0 auto 10px;
   }
   .hero p {
     margin: 0;
