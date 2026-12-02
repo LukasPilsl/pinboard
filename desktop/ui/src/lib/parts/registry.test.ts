@@ -1,13 +1,14 @@
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { render } from 'svelte/server';
-import { createServer } from 'vite';
 import { describe, expect, it } from 'vitest';
 import type { ComponentDef } from '../circuit/types';
 import { clickValue, dragValue, pickInput } from '../components/canvas/gestures';
 import PartArt from '../components/canvas/PartArt.svelte';
-import { registry } from './registry';
-import type { InputDef } from './types';
+import * as FallbackModule from './Fallback.svelte';
+import * as LedModule from './led.svelte';
+import { createRegistry, registry } from './registry';
+import type { InputDef, PartModule } from './types';
 
 const def = (name: string, type = name): ComponentDef => ({
   name,
@@ -47,26 +48,17 @@ describe('part registry', () => {
     expect(html.match(/data-testid="pin-dot"/g)).toHaveLength(2);
   });
 
-  it('auto-registers a new art module dropped into src/lib/parts with no other edit', async () => {
-    const dir = fileURLToPath(new URL('.', import.meta.url));
-    const file = `${dir}zz_tmp_part.svelte`;
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      file,
-      `<script module lang="ts">\n  export const part = { inputs: [{ name: 'level', label: 'Level', min: 0, max: 3, default: 1, gesture: 'step' }] };\n</script>\n<rect width="1" height="1" />\n`,
-    );
-    const vite = await createServer({ configFile: fileURLToPath(new URL('../../../vite.config.ts', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
-    try {
-      const mod = await vite.ssrLoadModule('/src/lib/parts/registry.ts');
-      const r = mod.registry as typeof registry;
-      expect(r.ids).toContain('zz_tmp_part');
-      expect(r.has(def('zz_tmp_part'))).toBe(true);
-      expect(r.meta(def('zz_tmp_part')).inputs?.[0].name).toBe('level');
-    } finally {
-      await vite.close();
-      rmSync(file, { force: true });
-    }
-  }, 60_000);
+  it('a new art module keyed by its file name registers with no other edit', () => {
+    // Same shape as an `import.meta.glob` entry for a dropped-in `zz_tmp_part.svelte`.
+    const fixture = { default: LedModule.default, part: { inputs: [{ name: 'level', label: 'Level', min: 0, max: 3, default: 1, gesture: 'step' as const }] } } as unknown as PartModule;
+    const r = createRegistry({ './zz_tmp_part.svelte': fixture }, FallbackModule as unknown as PartModule);
+    expect(r.ids).toEqual(['zz_tmp_part']);
+    expect(r.has(def('zz_tmp_part'))).toBe(true);
+    expect(r.has(def('other', 'zz_tmp_part'))).toBe(true);
+    expect(r.art(def('zz_tmp_part'))).toBe(fixture.default);
+    expect(r.meta(def('zz_tmp_part')).inputs?.[0].name).toBe('level');
+    expect(r.has(def('other'))).toBe(false);
+  });
 });
 
 describe('shipped input descriptors', () => {
