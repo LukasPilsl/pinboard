@@ -1,0 +1,28 @@
+[component]
+name = "switch-slide"
+display_name = "Slide switch"
+category = "input"
+description = "SPDT slide switch. Input position: 0 joins com to a, 1 joins com to b."
+version = "1.0"
+
+[[pins]]
+name = "com"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "a"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "b"
+x_mm = 5.08
+y_mm = 0.0
+
+[footprint]
+width_mm = 7.62
+height_mm = 5.08
+
+[behavior]
+type = "switch"

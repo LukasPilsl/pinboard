@@ -1,0 +1,29 @@
+[component]
+name = "tmp36"
+display_name = "TMP36 temperature sensor"
+category = "input"
+description = "Analog temperature sensor. Out is 0.5 V + 10 mV per degree C when powered with at least 2.7 V."
+version = "1.0"
+
+[[pins]]
+name = "vcc"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "out"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "gnd"
+x_mm = 5.08
+y_mm = 0.0
+
+[footprint]
+width_mm = 7.62
+height_mm = 5.08
+
+[behavior]
+type = "tmp36"
+output_ohm = 50.0

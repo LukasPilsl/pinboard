@@ -292,6 +292,21 @@ passive buzzer, 74HC595/165, HD44780 (K5, edge timestamps and timed drive). OLED
 | K8 | UI output channels: `framebuffer` (bytes + w/h, rendered on a canvas in the art), `audio` (frequency/duty to WebAudio, mutable), engine snapshot throttling for large buffers (diff or 30 Hz) | `engine/src/view.rs`, `state.rs`, UI | M | LCD, OLED, matrix, buzzers | 3 |
 | K9 | Mechanical outputs (`angle_deg`, `rpm`) are plain scalars via Outputs, no new capability | | none | servo, motor | - |
 
+### K1 status (branch `feat/solver-k1`)
+
+Done in core: `Element::Diode` (forward, off, zener breakdown), `Element::Switch` (input-fixed or
+voltage-controlled with hysteresis), `Element::Source` (referenced to a node, optionally gated by a
+supply voltage). `Element::Led` stays as is (identical results), so no existing part changed.
+Parts added (TOML plus model, no UI art; they use the Fallback art): `diode` (fit vf 0.62 V, rs 8 ohm:
+0.66 V at 5 mA, matches Shockley 1N4148), `diode-schottky` (0.3 V), `diode-zener` (5.1 V, vf 0.7),
+`switch-toggle` (SPST), `switch-slide` (SPDT), `tmp36`. Oracles used: catalog values for the diode (13.0
+mA, with vf 0.7 / 330 ohm in the solver tests), Schottky (14.2 mA), zener (5.1 V, 6.9 mA), TMP36
+(0.75 V at 25 C, 0.5 V at 0 C, analogRead 153); the shipped diode uses the Shockley-fitted 0.62 V + 8 ohm,
+so its part test expects 19.21 mA behind the default 220 ohm resistor. Not done (still K1 in the table,
+needs a follow-up before the parts that use it): current-controlled switch (relay), a latching relay state
+across solves, multi-input switches (DIP8, keypad), `flame-sensor`, `sound-sensor` (need a comparator
+output, `Source` covers only their analog pin), RGB, bar and 7-segment (pure part work on `Led`/`Diode`).
+
 ## 3. Waves
 
 Rule: a wave starts when its prerequisites are merged. Inside a wave, tasks that do not share a

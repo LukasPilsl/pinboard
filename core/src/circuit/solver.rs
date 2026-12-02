@@ -1,5 +1,5 @@
 //! Small DC solver: nodal analysis (dense Gaussian elimination, partial pivoting) with
-//! piecewise-linear LED states. Pure f64, no panics on any input.
+//! piecewise-linear diode, switch and gated-source states. Pure f64, no panics on any input.
 
 /// Tunable electrical constants (ohms, volts, milliamperes where named).
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +56,35 @@ pub enum Element {
         vf: f64,
         rs: f64,
     },
+    /// Generalized piecewise-linear diode (anode -> cathode). Three regions:
+    /// forward above `vf` (slope 1/`rs`), off between (leakage 1e-12 S), and, when `vz` is
+    /// `Some`, reverse breakdown below `-vz` (slope 1/`rz`), which makes a zener.
+    Diode {
+        anode: usize,
+        cathode: usize,
+        vf: f64,
+        rs: f64,
+        vz: Option<f64>,
+        rz: f64,
+    },
+    /// Switch between `a` and `b`: `on_ohm` when closed, `off_ohm` when open.
+    Switch {
+        a: usize,
+        b: usize,
+        on_ohm: f64,
+        off_ohm: f64,
+        control: SwitchControl,
+    },
+    /// Voltage source `volts` behind `ohm` from `node`, measured against `reference`
+    /// (node voltage = V(reference) + volts at no load). With `supply` set, the source only
+    /// exists while V(pos) - V(neg) >= `min_v` (a powered sensor output; off = high impedance).
+    Source {
+        node: usize,
+        reference: usize,
+        volts: f64,
+        ohm: f64,
+        supply: Option<Supply>,
+    },
     /// Voltage source `volts` behind `ohm`, attached to `node`.
     Thevenin {
         node: usize,
@@ -67,6 +96,29 @@ pub enum Element {
         a: usize,
         b: usize,
     },
+}
+
+/// What opens or closes a `Switch`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SwitchControl {
+    /// Fixed by the owning part (e.g. from a user input).
+    Closed(bool),
+    /// Closes when V(pos) - V(neg) rises above `close_above`, opens when it falls below
+    /// `open_below`, and keeps its state in between (hysteresis within one solve; starts open).
+    Voltage {
+        pos: usize,
+        neg: usize,
+        close_above: f64,
+        open_below: f64,
+    },
+}
+
+/// Supply condition of a `Source`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Supply {
+    pub pos: usize,
+    pub neg: usize,
+    pub min_v: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -124,6 +176,26 @@ fn finite(v: f64, what: &str) -> Result<f64, SolveError> {
         Err(SolveError::InvalidValue(format!("{what} {v}")))
     }
 }
+
+/// Validated per-element parameters: conductances `g` (on / forward), `g2` (off switch /
+/// breakdown), voltages `v` (forward / source) and `v2` (breakdown).
+#[derive(Clone, Copy, Default)]
+struct P {
+    g: f64,
+    g2: f64,
+    v: f64,
+    v2: f64,
+}
+
+impl P {
+    fn g(g: f64) -> P {
+        P { g, ..P::default() }
+    }
+}
+
+const OFF: u8 = 0;
+const ON: u8 = 1;
+const BREAKDOWN: u8 = 2;
 
 struct Sys<'a> {
     known: &'a [Option<f64>],
@@ -228,32 +300,109 @@ pub fn solve(
             _ => *slot = Some(v),
         }
     }
-    // Validate elements once: (conductance, voltage parameter).
-    let mut gs = Vec::with_capacity(elements.len());
+    // Validate elements once.
+    let mut gs: Vec<P> = Vec::with_capacity(elements.len());
     for e in elements {
-        let (nodes, g, extra) = match e {
-            Element::Resistor { a, b, ohm } => ([*a, *b], cond(*ohm)?, 0.0),
+        let (nodes, p): (Vec<usize>, P) = match e {
+            Element::Resistor { a, b, ohm } => (vec![*a, *b], P::g(cond(*ohm)?)),
             Element::Led {
                 anode,
                 cathode,
                 vf,
                 rs,
             } => (
-                [*anode, *cathode],
-                cond(*rs)?,
-                finite(*vf, "forward voltage")?,
+                vec![*anode, *cathode],
+                P {
+                    v: finite(*vf, "forward voltage")?,
+                    ..P::g(cond(*rs)?)
+                },
             ),
+            Element::Diode {
+                anode,
+                cathode,
+                vf,
+                rs,
+                vz,
+                rz,
+            } => {
+                let v2 = match vz {
+                    Some(z) if finite(*z, "breakdown voltage")? > 0.0 => *z,
+                    Some(z) => {
+                        return Err(SolveError::InvalidValue(format!("breakdown voltage {z}")))
+                    }
+                    None => 0.0,
+                };
+                (
+                    vec![*anode, *cathode],
+                    P {
+                        g: cond(*rs)?,
+                        g2: if vz.is_some() { cond(*rz)? } else { 0.0 },
+                        v: finite(*vf, "forward voltage")?,
+                        v2,
+                    },
+                )
+            }
+            Element::Switch {
+                a,
+                b,
+                on_ohm,
+                off_ohm,
+                control,
+            } => {
+                let mut nodes = vec![*a, *b];
+                if let SwitchControl::Voltage {
+                    pos,
+                    neg,
+                    close_above,
+                    open_below,
+                } = control
+                {
+                    nodes.extend([*pos, *neg]);
+                    finite(*close_above, "close threshold")?;
+                    finite(*open_below, "open threshold")?;
+                }
+                (
+                    nodes,
+                    P {
+                        g: cond(*on_ohm)?,
+                        g2: cond(*off_ohm)?,
+                        ..P::default()
+                    },
+                )
+            }
+            Element::Source {
+                node,
+                reference,
+                volts,
+                ohm,
+                supply,
+            } => {
+                let mut nodes = vec![*node, *reference];
+                if let Some(s) = supply {
+                    nodes.extend([s.pos, s.neg]);
+                    finite(s.min_v, "supply threshold")?;
+                }
+                (
+                    nodes,
+                    P {
+                        v: finite(*volts, "source voltage")?,
+                        ..P::g(cond(*ohm)?)
+                    },
+                )
+            }
             Element::Thevenin { node, volts, ohm } => (
-                [*node, *node],
-                cond(*ohm)?,
-                finite(*volts, "source voltage")?,
+                vec![*node],
+                P {
+                    v: finite(*volts, "source voltage")?,
+                    ..P::g(cond(*ohm)?)
+                },
             ),
-            Element::Unstable { a, b } => ([*a, *b], 1.0, 0.0),
+            Element::Unstable { a, b } => (vec![*a, *b], P::g(1.0)),
         };
         if nodes.iter().any(|&x| x >= n) {
             return Err(SolveError::InvalidValue("node index out of range".into()));
         }
-        gs.push((g, extra));
+        gs.push(p);
     }
     let mut idx = vec![0usize; n];
     let mut m = 0;
@@ -263,7 +412,17 @@ pub fn solve(
             m += 1;
         }
     }
-    let mut states = vec![false; elements.len()];
+    let mut states: Vec<u8> = elements
+        .iter()
+        .map(|e| match e {
+            Element::Switch {
+                control: SwitchControl::Closed(c),
+                ..
+            } => u8::from(*c),
+            Element::Source { supply: None, .. } => ON,
+            _ => OFF,
+        })
+        .collect();
     let mut v = vec![0.0; n];
     let mut iterations = 0;
     loop {
@@ -278,26 +437,34 @@ pub fn solve(
             sys.a[i][i] += GMIN;
         }
         for (k, e) in elements.iter().enumerate() {
-            let (g, extra) = gs[k];
+            let P { g, g2, v: pv, v2 } = gs[k];
             match *e {
                 Element::Resistor { a, b, .. } => sys.branch(a, b, g, 0.0),
-                Element::Led {
-                    anode, cathode, vf, ..
+                Element::Led { anode, cathode, .. } | Element::Diode { anode, cathode, .. } => {
+                    match states[k] {
+                        ON => sys.branch(anode, cathode, g, -g * pv),
+                        BREAKDOWN => sys.branch(anode, cathode, g2, g2 * v2),
+                        _ => sys.branch(anode, cathode, LEAK, 0.0),
+                    }
+                }
+                Element::Switch { a, b, .. } => {
+                    sys.branch(a, b, if states[k] == ON { g } else { g2 }, 0.0)
+                }
+                Element::Source {
+                    node, reference, ..
                 } => {
-                    if states[k] {
-                        sys.branch(anode, cathode, g, -g * vf);
-                    } else {
-                        sys.branch(anode, cathode, LEAK, 0.0);
+                    if states[k] == ON {
+                        sys.branch(node, reference, g, -g * pv);
                     }
                 }
                 Element::Thevenin { node, .. } => {
                     sys.entry(node, node, g);
                     if known[node].is_none() {
-                        sys.rhs[idx[node]] += g * extra;
+                        sys.rhs[idx[node]] += g * pv;
                     }
                 }
                 Element::Unstable { a, b } => {
-                    sys.branch(a, b, if states[k] { 1.0 } else { 1e-3 }, 0.0)
+                    sys.branch(a, b, if states[k] == ON { 1.0 } else { 1e-3 }, 0.0)
                 }
             }
         }
@@ -311,10 +478,39 @@ pub fn solve(
         let mut changed = false;
         for (k, e) in elements.iter().enumerate() {
             let new = match *e {
-                Element::Led {
-                    anode, cathode, vf, ..
-                } => v[anode] - v[cathode] > vf,
-                Element::Unstable { .. } => !states[k],
+                Element::Led { anode, cathode, .. } | Element::Diode { anode, cathode, .. } => {
+                    let d = v[anode] - v[cathode];
+                    if d > gs[k].v {
+                        ON
+                    } else if matches!(e, Element::Diode { vz: Some(_), .. }) && d < -gs[k].v2 {
+                        BREAKDOWN
+                    } else {
+                        OFF
+                    }
+                }
+                Element::Switch {
+                    control:
+                        SwitchControl::Voltage {
+                            pos,
+                            neg,
+                            close_above,
+                            open_below,
+                        },
+                    ..
+                } => {
+                    let d = v[pos] - v[neg];
+                    if d > close_above {
+                        ON
+                    } else if d < open_below {
+                        OFF
+                    } else {
+                        states[k]
+                    }
+                }
+                Element::Source {
+                    supply: Some(s), ..
+                } => u8::from(v[s.pos] - v[s.neg] >= s.min_v),
+                Element::Unstable { .. } => u8::from(states[k] != ON),
                 _ => states[k],
             };
             changed |= new != states[k];
@@ -336,20 +532,34 @@ pub fn solve(
         }
     }
     for (k, e) in elements.iter().enumerate() {
-        let (g, extra) = gs[k];
+        let P { g, g2, v: pv, v2 } = gs[k];
         let (i, link) = match *e {
             Element::Resistor { a, b, .. } => ((v[a] - v[b]) * g, Some((a, b))),
-            Element::Led {
-                anode, cathode, vf, ..
-            } => {
+            Element::Led { anode, cathode, .. } | Element::Diode { anode, cathode, .. } => {
                 let d = v[anode] - v[cathode];
-                if states[k] {
-                    ((d - vf) * g, Some((anode, cathode)))
-                } else {
-                    (d * LEAK, None)
+                match states[k] {
+                    ON => ((d - pv) * g, Some((anode, cathode))),
+                    BREAKDOWN => ((d + v2) * g2, Some((anode, cathode))),
+                    _ => (d * LEAK, None),
                 }
             }
-            Element::Thevenin { node, .. } => ((extra - v[node]) * g, Some((node, n))),
+            Element::Switch { a, b, .. } => {
+                let on = states[k] == ON;
+                (
+                    (v[a] - v[b]) * if on { g } else { g2 },
+                    on.then_some((a, b)),
+                )
+            }
+            Element::Source {
+                node, reference, ..
+            } => {
+                if states[k] == ON {
+                    ((pv + v[reference] - v[node]) * g, Some((node, reference)))
+                } else {
+                    (0.0, None)
+                }
+            }
+            Element::Thevenin { node, .. } => ((pv - v[node]) * g, Some((node, n))),
             Element::Unstable { a, b } => (v[a] - v[b], None),
         };
         currents.push(i);

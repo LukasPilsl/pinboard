@@ -16,6 +16,22 @@ component's pin order. `build_with` takes `SolverOptions`.
 - LED: piecewise-linear diode. Off below Vf (leakage 1e-12 S), on above it with `series_resistance_ohm`.
   Iterates on the on/off states; more than `max_iterations` (50) gives `SolveError::NoConvergence`.
   Brightness = clamp(I / `max_current_ma`, 0, 1).
+- K1 solver elements (`Element` in `solver.rs`; the LED keeps its own `Led` variant, unchanged):
+  - `Diode { anode, cathode, vf, rs, vz: Option, rz }`: piecewise linear, three states chosen from the
+    anode-cathode voltage `d`: forward (`d > vf`, slope 1/`rs`), off (leakage 1e-12 S), and with `vz` set
+    breakdown (`d < -vz`, slope 1/`rz`), which makes a zener. Part type `diode` (TOML keys
+    `forward_voltage_v`, `series_resistance_ohm`, `breakdown_voltage_v`, `breakdown_resistance_ohm`) serves
+    `diode`, `diode-schottky` and `diode-zener`. Not exponential: it matches Shockley within 10 percent from 1 mA up.
+  - `Switch { a, b, on_ohm, off_ohm, control }`: `SwitchControl::Closed(bool)` (set by the part from an input)
+    or `Voltage { pos, neg, close_above, open_below }` (hysteresis band, starts open each solve). Part type
+    `switch`: two pins `a`,`b` = SPST, three pins `com`,`a`,`b` = SPDT; input `position` 0/1
+    (`set_input(id, "position", v)`). Resistances default to the button values.
+  - `Source { node, reference, volts, ohm, supply: Option<Supply> }`: Thevenin source measured against another
+    node. With `supply { pos, neg, min_v }` it exists only while V(pos) - V(neg) >= `min_v`, else the node is
+    high impedance (and floats). Part type `tmp36` uses it (0.5 V + 10 mV/degC, 2.7 V supply, 50 ohm; input
+    `temperature` slider 0..1 = -40..125 degC, default 25).
+  - Bad values (NaN, non-positive resistance, node out of range) give `InvalidValue`; state flip-flops give
+    `NoConvergence` after `max_iterations`; neither panics and no NaN leaves the solver.
 - Every node gets 1e-12 S to ground, so floating subnets give 0 V instead of a singular matrix.
 
 ## Outputs (`CircuitState`)
