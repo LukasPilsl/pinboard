@@ -1,22 +1,28 @@
 <script lang="ts">
   import type { BoardInfo } from '../api';
+  import { CARD_ART, PALETTES } from './canvas/artStyle';
 
   let { board, onpick }: { board: BoardInfo; onpick: (b: BoardInfo) => void } = $props();
   const mega = $derived(board.id.startsWith('mega'));
+  const pal = $derived(PALETTES[board.id] ?? PALETTES.uno);
+  const w = $derived(mega ? 188 : 150);
+  const n = $derived(mega ? 14 : 10);
 </script>
 
 <button class="card" data-testid="board-{board.id}" onclick={() => onpick(board)}>
   <div class="art">
-    <!-- placeholder illustration -->
+    <!-- flat board illustration in the board's real colours -->
     <svg viewBox="0 0 200 110" aria-hidden="true">
-      <rect x="6" y="8" width={mega ? 188 : 150} height="94" rx="10" fill="var(--accent)" opacity="0.9" />
-      <rect x="18" y="20" width="26" height="30" rx="3" fill="var(--surface-2)" opacity="0.85" />
-      <rect x={mega ? 100 : 80} y="42" width={mega ? 44 : 34} height="28" rx="3" fill="#1b1e27" />
-      {#each Array(mega ? 14 : 9) as _, i}
-        <rect x={30 + i * (mega ? 11 : 11)} y="12" width="6" height="6" rx="1" fill="var(--surface)" opacity="0.8" />
-      {/each}
-      {#each Array(mega ? 14 : 9) as _, i}
-        <rect x={30 + i * 11} y="90" width="6" height="6" rx="1" fill="var(--surface)" opacity="0.8" />
+      <rect x="6" y="8" width={w} height="94" rx="6" fill={pal.top} stroke={pal.edge} stroke-width="2" />
+      <rect x="6" y="30" width="30" height="34" rx="2" fill={CARD_ART.usb} />
+      <rect x="6" y="74" width="22" height="20" rx="2" fill={CARD_ART.header} />
+      <rect x={mega ? 100 : 80} y="44" width={mega ? 56 : 44} height="22" rx="2" fill={CARD_ART.chip} />
+      <circle cx={w - 8} cy="20" r="3" fill={CARD_ART.led} />
+      <rect x="44" y="11" width={n * 10 + 2} height="9" rx="1" fill={CARD_ART.header} />
+      <rect x="44" y="90" width={n * 10 + 2} height="9" rx="1" fill={CARD_ART.header} />
+      {#each Array(n) as _, i}
+        <rect x={47 + i * 10} y="13" width="4" height="5" rx="0.5" fill={CARD_ART.pad} />
+        <rect x={47 + i * 10} y="92" width="4" height="5" rx="0.5" fill={CARD_ART.pad} />
       {/each}
     </svg>
   </div>
@@ -30,44 +36,40 @@
   .card {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--sp-3);
     width: 280px;
-    padding: 14px 14px 18px;
+    padding: var(--sp-3);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-md);
     text-align: left;
-    transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease), border-color 0.25s var(--ease);
   }
   .card:hover {
-    transform: translateY(-4px);
-    box-shadow: var(--shadow-lg);
     border-color: var(--accent);
-  }
-  .card:active {
-    transform: translateY(-1px);
+    background: var(--surface-2);
   }
   .art {
     display: grid;
     place-items: center;
-    height: 150px;
-    border-radius: 14px;
-    background: var(--accent-soft);
+    height: 140px;
+    border-radius: var(--radius-md);
+    background: var(--canvas);
+    border: 1px solid var(--border);
   }
   svg {
-    width: 80%;
+    width: 82%;
   }
   .meta {
-    padding: 0 6px;
+    padding: 0 var(--sp-1);
   }
   h3 {
     margin: 0;
-    font-size: 16px;
-    font-weight: 650;
+    font-size: var(--fs-lg);
+    font-weight: 600;
   }
   p {
     margin: 2px 0 0;
-    color: var(--text-3);
+    color: var(--text-2);
+    font-size: var(--fs-sm);
   }
 </style>

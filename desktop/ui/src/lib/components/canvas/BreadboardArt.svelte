@@ -73,7 +73,7 @@
   const stripRows = $derived(layout.rows > 0 ? [3, 4, 5, 6, 7, 10, 11, 12, 13, 14] : []);
   const letters = 'abcdefghij';
   const showText = $derived(k * PITCH >= 11);
-  const tint = $derived(ghost === 'bad' ? '#e5484d' : ghost === 'ok' ? '#5b5bf0' : null);
+  const tint = $derived(ghost === 'bad' ? '#e5484d' : ghost === 'ok' ? '#00979d' : null);
 </script>
 
 <defs>

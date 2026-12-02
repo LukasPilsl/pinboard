@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const BASE = 'http://localhost:4173';
+const BASE = `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 
 test('part inspector: resistor value and LED colour, undoable', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('pinboard.theme', 'dark'));

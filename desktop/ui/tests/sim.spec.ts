@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Browser mode: api.ts mocks drive a deterministic Blink (D13 toggles every 1 simulated s).
-const BASE = process.env.PB_BASE ?? 'http://localhost:4173';
+const BASE = process.env.PB_BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 type W = {
   __pinboard: any;
   __mockSim: { seek(s: number): void; speed: number; running: boolean; isPressed(id: string): boolean; simSeconds: number };

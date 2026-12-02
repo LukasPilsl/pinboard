@@ -86,9 +86,9 @@
     transform: translateX(-50%);
     margin: 0;
     padding: 8px 14px;
-    border-radius: 8px;
-    background: var(--bg);
-    color: var(--danger, #c0392b);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--danger);
     border: 1px solid currentColor;
     font-size: 13px;
     z-index: 10;

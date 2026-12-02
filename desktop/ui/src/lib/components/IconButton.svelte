@@ -7,7 +7,7 @@
     /** Tooltip when it differs from the accessible label. */
     hint?: string;
     text?: string;
-    variant?: 'ghost' | 'primary' | 'danger';
+    variant?: 'ghost' | 'primary' | 'run' | 'danger';
     disabled?: boolean;
     onclick?: () => void;
   }
@@ -15,7 +15,7 @@
 </script>
 
 <button class="ib {variant}" class:has-text={!!text} title={hint ?? label} aria-label={label} {disabled} {onclick}>
-  <Icon size={17} strokeWidth={2} />
+  <Icon size={16} strokeWidth={1.75} />
   {#if text}<span>{text}</span>{/if}
 </button>
 
@@ -25,23 +25,20 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 34px;
-    min-width: 34px;
-    padding: 0 8px;
+    height: var(--ctl-h);
+    min-width: var(--ctl-h);
+    padding: 0 6px;
     border-radius: var(--radius-sm);
     color: var(--text-2);
-    font-weight: 550;
-    transition: background 0.15s var(--ease), color 0.15s var(--ease), transform 0.1s var(--ease);
+    font-size: var(--fs-md);
+    font-weight: 500;
   }
   .has-text {
-    padding: 0 12px;
+    padding: 0 10px;
   }
   .ib:hover:not(:disabled) {
     background: var(--surface-hover);
     color: var(--text);
-  }
-  .ib:active:not(:disabled) {
-    transform: scale(0.95);
   }
   .ib:disabled {
     opacity: 0.4;
@@ -50,12 +47,19 @@
   .primary {
     background: var(--accent);
     color: var(--accent-text);
-    box-shadow: var(--shadow-sm);
   }
   .primary:hover:not(:disabled) {
-    background: var(--accent);
+    background: var(--accent-hover);
     color: var(--accent-text);
-    filter: brightness(1.1);
+  }
+  .run {
+    background: var(--success);
+    color: var(--accent-text);
+  }
+  .run:hover:not(:disabled) {
+    background: var(--success);
+    color: var(--accent-text);
+    filter: brightness(0.92);
   }
   .danger:hover:not(:disabled) {
     color: var(--danger);

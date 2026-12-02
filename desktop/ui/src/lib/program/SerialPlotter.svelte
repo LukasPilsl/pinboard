@@ -5,7 +5,7 @@
   import { serial } from './serialStore.svelte';
   import { theme } from '../theme.svelte';
 
-  const COLORS = ['#00a3a8', '#e8a33d', '#d9669f', '#6aa6ff', '#8bc34a', '#c586f0', '#ef6b5b', '#9aa7ad'];
+  const COLORS = ['#00a3a8', '#e8a33d', '#4a8fe0', '#6fbf4a', '#ef6b5b', '#2cc4d8', '#c9a227', '#9aa7ad'];
   let host: HTMLDivElement;
   let chart: uPlot | null = null;
   let shape = '';

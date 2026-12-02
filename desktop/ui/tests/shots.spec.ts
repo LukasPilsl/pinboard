@@ -1,6 +1,6 @@
 import { test } from '@playwright/test';
 
-const BASE = 'http://localhost:4173';
+const BASE = `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 
 for (const theme of ['light', 'dark'] as const) {
   test(`screenshots ${theme}`, async ({ page }) => {

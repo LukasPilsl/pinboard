@@ -118,7 +118,6 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    animation: fade-up 0.3s var(--ease);
   }
   .body {
     flex: 1;

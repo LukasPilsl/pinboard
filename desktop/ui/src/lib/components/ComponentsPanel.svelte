@@ -185,12 +185,12 @@
 
 <style>
   .panel {
-    width: 268px;
+    width: 260px;
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 16px 12px;
+    gap: var(--sp-2);
+    padding: var(--sp-3) var(--sp-2);
     background: var(--surface);
     border-right: 1px solid var(--border);
     overflow-y: auto;
@@ -198,15 +198,15 @@
   h2 {
     margin: 0 4px;
     font-size: 11px;
-    font-weight: 650;
-    letter-spacing: 0.08em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-3);
   }
   h3 {
     margin: 6px 4px 4px;
     font-size: 11px;
-    font-weight: 650;
+    font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-3);
@@ -215,19 +215,17 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 38px;
-    padding: 0 12px;
+    height: var(--ctl-h);
+    padding: 0 var(--sp-2);
     background: var(--surface-2);
-    border: 1px solid transparent;
-    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
     color: var(--text-3);
-    transition: border-color 0.15s var(--ease), background 0.15s var(--ease), box-shadow 0.15s var(--ease);
     user-select: text;
   }
   .search:focus-within {
     background: var(--surface);
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
   }
   input {
     flex: 1;
@@ -244,8 +242,8 @@
     font: inherit;
     font-size: 11px;
     font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 6px;
+    padding: 0 5px;
+    border-radius: var(--radius-sm);
     background: var(--surface);
     border: 1px solid var(--border);
     color: var(--text-3);
@@ -261,29 +259,27 @@
   .item {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--sp-2);
     width: 100%;
-    padding: 8px;
-    border-radius: var(--radius-md);
+    padding: 6px var(--sp-2);
+    border-radius: var(--radius-sm);
     text-align: left;
     touch-action: none;
-    transition: background 0.15s var(--ease), transform 0.15s var(--ease);
   }
   .item:hover {
     background: var(--surface-hover);
-    transform: translateX(2px);
   }
   .item.armed {
     background: var(--accent-soft);
-    box-shadow: inset 0 0 0 1.5px var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .ico {
     display: grid;
     place-items: center;
     flex: none;
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
     background: var(--accent-soft);
     color: var(--accent);
   }
@@ -306,7 +302,7 @@
   }
   small {
     color: var(--text-3);
-    font-size: 11.5px;
+    font-size: var(--fs-sm);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -323,13 +319,12 @@
   .fly {
     position: fixed;
     z-index: 30;
-    width: 268px;
-    padding: 8px;
+    width: 260px;
+    padding: var(--sp-2);
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
-    box-shadow: var(--shadow-lg);
-    animation: fade-up 0.16s var(--ease);
+    box-shadow: var(--shadow-pop);
   }
   .fly h3 {
     margin-top: 2px;

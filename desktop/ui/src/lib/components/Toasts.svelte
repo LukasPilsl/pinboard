@@ -42,11 +42,11 @@
   .stack {
     position: absolute;
     left: 50%;
-    bottom: 54px;
+    bottom: 40px;
     transform: translateX(-50%);
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: var(--sp-2);
     align-items: center;
     z-index: 40;
     pointer-events: none;
@@ -55,19 +55,18 @@
     pointer-events: auto;
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: var(--sp-2);
     max-width: 520px;
-    padding: 10px 10px 10px 12px;
+    padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
     border-radius: var(--radius-md);
     background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-lg);
-    font-size: 13px;
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-pop);
+    font-size: var(--fs-md);
     line-height: 1.4;
-    animation: fade-up 0.2s var(--ease);
   }
   .toast.warn {
-    border-color: #e8a23a;
+    border-color: var(--warn);
   }
   .toast.error {
     border-color: var(--danger);
@@ -78,7 +77,7 @@
     color: var(--accent);
   }
   .warn .ic {
-    color: #d68a1f;
+    color: var(--warn);
   }
   .error .ic {
     color: var(--danger);
@@ -89,40 +88,40 @@
   button {
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-sm);
     color: var(--text-3);
   }
   button:hover {
     background: var(--surface-hover);
+    color: var(--text);
   }
   .results {
     position: absolute;
-    top: 12px;
-    right: 12px;
+    top: var(--sp-2);
+    right: var(--sp-2);
     width: 340px;
     z-index: 35;
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
-    box-shadow: var(--shadow-lg);
-    animation: fade-up 0.2s var(--ease);
+    box-shadow: var(--shadow-pop);
   }
   .results header {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 10px 10px 6px 14px;
-    font-size: 13px;
+    gap: var(--sp-2);
+    padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3);
+    font-size: var(--fs-md);
   }
   .results header span {
     flex: 1;
-    font-size: 11px;
-    font-weight: 650;
+    font-size: var(--fs-xs);
+    font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: #d68a1f;
+    letter-spacing: 0.06em;
+    color: var(--warn);
   }
   .results header span.bad {
     color: var(--danger);
@@ -130,26 +129,26 @@
   .results ul {
     list-style: none;
     margin: 0;
-    padding: 0 10px 10px;
+    padding: 0 var(--sp-2) var(--sp-2);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--sp-1);
   }
   .results li {
     display: flex;
-    gap: 8px;
-    padding: 8px 10px;
+    gap: var(--sp-2);
+    padding: 6px var(--sp-2);
     border-radius: var(--radius-sm);
     background: var(--surface-2);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     line-height: 1.4;
   }
   li.error {
     color: var(--text);
-    box-shadow: inset 3px 0 0 var(--danger);
+    box-shadow: inset 2px 0 0 var(--danger);
   }
   li.warning {
-    box-shadow: inset 3px 0 0 #e8a23a;
+    box-shadow: inset 2px 0 0 var(--warn);
   }
   li :global(svg) {
     flex: none;
@@ -157,22 +156,22 @@
     color: var(--danger);
   }
   li.warning :global(svg) {
-    color: #d68a1f;
+    color: var(--warn);
   }
   .ok {
     position: absolute;
-    top: 12px;
-    right: 12px;
+    top: var(--sp-2);
+    right: var(--sp-2);
     z-index: 35;
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 8px 12px;
-    border-radius: var(--radius-pill);
+    gap: var(--sp-2);
+    padding: 6px var(--sp-3);
+    border-radius: var(--radius-md);
     background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-md);
-    font-size: 12.5px;
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-pop);
+    font-size: var(--fs-sm);
     color: var(--success);
   }
 </style>

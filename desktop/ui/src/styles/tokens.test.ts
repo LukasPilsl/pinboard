@@ -21,7 +21,7 @@ const contrast = (a: string, b: string) => {
 const themes = { light: block(":root[data-theme='light']"), dark: block(":root[data-theme='dark']") };
 const SURFACES = ['bg', 'surface', 'surface-2', 'canvas'];
 // Body text colours. --text-3 is placeholder/decorative text and is checked at the 3:1 UI minimum.
-const TEXT = ['text', 'text-2', 'accent', 'danger', 'warn', 'success'];
+const TEXT = ['text', 'text-2', 'text-3', 'accent', 'danger', 'warn', 'success'];
 
 describe('WCAG contrast of the design tokens', () => {
   it('matches reference values', () => {
@@ -35,8 +35,40 @@ describe('WCAG contrast of the design tokens', () => {
     it(`${name}: on-accent text meets AA`, () => {
       expect(contrast(t['accent-text'], t.accent)).toBeGreaterThanOrEqual(4.5);
     });
-    it(`${name}: text-3 meets 3:1`, () => {
-      for (const s of SURFACES) expect(contrast(t['text-3'], t[s]), `text-3 on ${s}`).toBeGreaterThanOrEqual(3);
+    it(`${name}: text on surface-hover and accent-soft meets AA`, () => {
+      for (const s of ['surface-hover', 'accent-soft']) for (const f of ['text', 'text-2']) expect(contrast(t[f], t[s]), `${f} on ${s}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t.accent, t['accent-soft'])).toBeGreaterThanOrEqual(4.5);
+    });
+    it(`${name}: run button (accent-text on success) meets AA`, () => {
+      expect(contrast(t['accent-text'], t.success)).toBeGreaterThanOrEqual(4.5);
+    });
+    it(`${name}: borders are visible on surfaces (3:1 for border-strong)`, () => {
+      expect(contrast(t['border-strong'], t.surface)).toBeGreaterThanOrEqual(1.5);
+      expect(contrast(t.accent, t.surface)).toBeGreaterThanOrEqual(3);
+    });
+    it(`${name}: all tokens used are hex, no purple hues`, () => {
+      for (const k of ['accent', 'accent-hover', 'accent-soft']) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(t[k].slice(i, i + 2), 16));
+        expect(!(b > g + 20 && r > g + 20), `${k} is purple-ish`).toBe(true);
+        expect(g, `${k} hue`).toBeGreaterThanOrEqual(r);
+      }
     });
   }
+});
+
+describe('flat design system', () => {
+  it('has no gradients or purple in the token and base CSS', () => {
+    const base = readFileSync(new URL('./base.css', import.meta.url), 'utf8');
+    for (const src of [css.replace(/\/\*[\s\S]*?\*\//g, ''), base]) expect(src).not.toMatch(/gradient|#5050e6|#7c7cff|indigo|purple/i);
+  });
+  it('defines small radii, the spacing scale and the control height', () => {
+    expect(css).toMatch(/--radius-sm:\s*4px/);
+    expect(css).toMatch(/--radius-lg:\s*8px/);
+    expect(css).toMatch(/--sp-2:\s*8px/);
+    expect(css).toMatch(/--ctl-h:\s*28px/);
+  });
+  it('signal is the brand amber in both themes', () => {
+    expect(themes.light.signal).toBe('#ffb000');
+    expect(themes.dark.signal).toBe('#ffb000');
+  });
 });

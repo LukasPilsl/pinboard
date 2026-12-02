@@ -15,23 +15,23 @@
     position: relative;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    padding: 3px;
+    padding: 2px;
     background: var(--surface-2);
-    border-radius: var(--radius-pill);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
   }
   .thumb {
     position: absolute;
-    top: 3px;
-    bottom: 3px;
-    left: 3px;
-    width: calc(50% - 3px);
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc(50% - 2px);
     background: var(--surface);
-    border-radius: var(--radius-pill);
-    box-shadow: var(--shadow-sm);
-    transition: transform 0.2s var(--ease);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
   }
   .seg[data-mode='program'] .thumb {
-    transform: translateX(100%);
+    left: 50%;
   }
   button {
     position: relative;
@@ -39,12 +39,17 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 28px;
-    padding: 0 14px;
-    font-weight: 550;
-    color: var(--text-3);
+    height: 24px;
+    padding: 0 12px;
+    font-size: var(--fs-md);
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  button:hover {
+    color: var(--text);
   }
   button[aria-selected='true'] {
     color: var(--text);
+    font-weight: 600;
   }
 </style>

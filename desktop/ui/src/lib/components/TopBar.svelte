@@ -50,14 +50,14 @@
   <div class="right">
     <div class="group">
       {#if sim.running}
-        <IconButton icon={Pause} label="Pause" hint="Pause (Space): freeze the simulation, keeping its state" text="Pause" variant="primary" onclick={sim.pause} />
+        <IconButton icon={Pause} label="Pause" hint="Pause (Space): freeze the simulation, keeping its state" text="Pause" variant="run" onclick={sim.pause} />
       {:else}
         <IconButton
           icon={Play}
           label="Run"
           hint={sim.loaded ? (sim.paused ? 'Resume (Space)' : 'Run the simulation (Space)') : 'Load a template or hex file first (menu: Templates, Load hex)'}
           text="Run"
-          variant="primary"
+          variant="run"
           disabled={!sim.loaded}
           onclick={sim.run}
         />
@@ -75,36 +75,37 @@
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
     height: var(--topbar-h);
-    padding: 0 14px;
+    padding: 0 var(--sp-2);
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    box-shadow: var(--shadow-sm);
     position: relative;
     z-index: 10;
   }
   .left {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: var(--sp-2);
   }
   .right {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 18px;
+    gap: var(--sp-3);
   }
   .group {
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 3px;
-    background: var(--surface-2);
+  }
+  .right .group {
+    padding: 2px;
+    border: 1px solid var(--border);
     border-radius: var(--radius-md);
   }
   .div {
     width: 1px;
-    height: 18px;
-    margin: 0 4px;
+    height: 16px;
+    margin: 0 var(--sp-1);
     background: var(--border);
   }
 </style>

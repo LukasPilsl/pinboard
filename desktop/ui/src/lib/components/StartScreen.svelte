@@ -35,8 +35,8 @@
   </section>
 
   <section class="cards">
-    {#each boards as b, i (b.id)}
-      <div class="slot" style="animation-delay:{i * 70}ms"><BoardCard board={b} {onpick} /></div>
+    {#each boards as b (b.id)}
+      <div class="slot"><BoardCard board={b} {onpick} /></div>
     {/each}
   </section>
 
@@ -73,20 +73,17 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 36px;
-    padding: 32px;
-    background:
-      radial-gradient(900px 480px at 50% -10%, var(--accent-soft), transparent 70%),
-      var(--bg);
+    gap: var(--sp-5);
+    padding: var(--sp-5);
+    background: var(--bg);
   }
   .theme {
     position: absolute;
-    top: 14px;
-    right: 14px;
+    top: var(--sp-2);
+    right: var(--sp-2);
   }
   .hero {
     text-align: center;
-    animation: fade-up 0.4s var(--ease) both;
   }
   h1 {
     /* visually hidden: the lockup shows the name */
@@ -98,33 +95,28 @@
     white-space: nowrap;
   }
   .hero :global(.logo) {
-    margin: 0 auto 10px;
+    margin: 0 auto var(--sp-2);
   }
   .hero p {
     margin: 0;
     color: var(--text-2);
-    font-size: 14px;
+    font-size: var(--fs-md);
   }
   .cards {
     display: flex;
-    gap: 24px;
+    gap: var(--sp-4);
     flex-wrap: wrap;
     justify-content: center;
-  }
-  .slot {
-    animation: fade-up 0.45s var(--ease) both;
   }
   .lower {
     display: flex;
     align-items: flex-start;
-    gap: 24px;
-    width: min(584px, 100%);
-    padding: 16px 18px;
+    gap: var(--sp-4);
+    width: min(576px, 100%);
+    padding: var(--sp-3) var(--sp-4);
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
-    animation: fade-up 0.5s var(--ease) 0.15s both;
   }
   .recent {
     flex: 1;
@@ -133,12 +125,12 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 0 0 6px;
-    font-size: 11px;
-    font-weight: 650;
-    letter-spacing: 0.08em;
+    margin: 0 0 var(--sp-2);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--text-3);
+    color: var(--text-2);
   }
   .empty {
     color: var(--text-3);
@@ -164,8 +156,8 @@
     min-width: 0;
     display: grid;
     grid-template-columns: 1fr auto;
-    column-gap: 12px;
-    padding: 6px 8px;
+    column-gap: var(--sp-3);
+    padding: 6px var(--sp-2);
     text-align: left;
   }
   .nm {
@@ -175,14 +167,14 @@
     white-space: nowrap;
   }
   .meta {
-    color: var(--text-3);
-    font-size: 12px;
+    color: var(--text-2);
+    font-size: var(--fs-sm);
     text-align: right;
   }
   .path {
     grid-column: 1 / -1;
     color: var(--text-3);
-    font-size: 11.5px;
+    font-size: var(--fs-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -191,7 +183,7 @@
     gap: 4px;
   }
   li.missing .item {
-    opacity: 0.5;
+    opacity: 0.6;
     cursor: default;
   }
   li.missing .path {
@@ -199,12 +191,12 @@
   }
   .rm {
     flex: none;
-    width: 26px;
-    height: 26px;
+    width: 24px;
+    height: 24px;
     margin-right: 4px;
     display: grid;
     place-items: center;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     color: var(--text-2);
   }
   .rm:hover {

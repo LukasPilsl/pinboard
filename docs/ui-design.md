@@ -1,5 +1,7 @@
 # UI design system and app shell (egui, superseded)
 
+> The current visual system (tokens, flat/teal) is documented in `docs/desktop-ui.md`, section "Visual system".
+
 > **Superseded.** This describes the egui design of the old `app/` crate, removed in Phase 8 (ROADMAP T9).
 > The current design (tokens, layout, components) is in `docs/desktop-ui.md`. The text below is kept
 > as history only and no longer matches any code in the repo.

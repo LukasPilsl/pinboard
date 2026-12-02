@@ -30,7 +30,7 @@
   .dtabs button[role='tab'] { background: none; border: 0; padding: 0 12px; height: 100%; font: inherit; font-size: 12px; color: var(--text-2); cursor: pointer; border-bottom: 2px solid transparent; }
   .dtabs button[role='tab'].on { color: var(--text); border-bottom-color: var(--accent); }
   .sp { flex: 1; }
-  .ico { background: none; border: 0; color: var(--text-2); cursor: pointer; padding: 4px; border-radius: 4px; display: flex; }
+  .ico { background: none; border: 0; color: var(--text-2); cursor: pointer; padding: 4px; border-radius: var(--radius-sm); display: flex; }
   .ico:hover, .ico.sel { color: var(--text); background: var(--surface-2); }
   .dbody { flex: 1; min-height: 0; }
 </style>

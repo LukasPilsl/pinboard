@@ -28,12 +28,12 @@
     flex: none;
     --logo-navy: #0b1f33;
     --logo-ink: #0b1f33;
-    --logo-sep: #fff;
+    --logo-sep: var(--surface);
   }
   :global(:root[data-theme='dark']) .logo {
     --logo-navy: #4f7396;
-    --logo-ink: #eceef4;
-    --logo-sep: #181b22;
+    --logo-ink: var(--text);
+    --logo-sep: var(--surface);
   }
   .l-navy {
     fill: var(--logo-navy);

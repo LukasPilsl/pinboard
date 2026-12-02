@@ -96,15 +96,15 @@
 <style>
   .wrap { position: relative; }
   .chip { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; }
-  .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+  .chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
   .chip i.on { background: var(--success); }
   .chip i.off { background: var(--warn); }
-  .panel { position: absolute; right: 0; bottom: 26px; width: 360px; padding: 14px 16px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg); font-size: 12.5px; line-height: 1.45; z-index: 20; }
+  .panel { position: absolute; right: 0; bottom: 22px; width: 360px; padding: 14px 16px; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); font-size: var(--fs-sm); line-height: 1.45; z-index: 20; }
   h3 { margin: 0 0 6px; font-size: 14px; }
   p { margin: 8px 0; color: var(--text-2); }
   .lead { color: var(--text); }
-  code { display: inline-block; padding: 2px 6px; background: var(--surface-2); border-radius: 5px; font-size: 12px; overflow-wrap: anywhere; }
-  button:not(.chip) { padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
+  code { display: inline-block; padding: 2px 6px; background: var(--surface-2); border-radius: var(--radius-sm); font-size: 12px; overflow-wrap: anywhere; }
+  button:not(.chip) { padding: 5px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
   button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   .warn { color: var(--warn); }
   .ok { color: var(--success); }

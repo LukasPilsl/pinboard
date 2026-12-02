@@ -10,6 +10,9 @@ export const PALETTES: Record<string, Palette> = {
   mega2560: { top: '#19b39a', bottom: '#0b8575', edge: '#08665a' }, // teal
 };
 
+/** Flat component colours for the start-screen board cards (real board colours, no shading). */
+export const CARD_ART = { usb: '#c9ced6', header: '#1b1f25', chip: '#262b33', pad: '#e8edf1', led: '#ffb000' };
+
 /** Corner radius (mm) shared by every part body so nothing looks cut from a different sheet. */
 export const R_BODY = 0.45;
 export const R_SMD = 0.3;

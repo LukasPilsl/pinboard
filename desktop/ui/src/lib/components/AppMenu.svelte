@@ -75,12 +75,11 @@
   .trigger {
     display: flex;
     align-items: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 10px 0 7px;
+    gap: 4px;
+    height: var(--ctl-h);
+    padding: 0 6px;
     border-radius: var(--radius-sm);
     color: var(--text-3);
-    transition: background 0.15s var(--ease);
   }
   .trigger:hover,
   .trigger.open {
@@ -88,30 +87,29 @@
   }
   .menu {
     position: absolute;
-    top: calc(100% + 8px);
+    top: calc(100% + 4px);
     left: 0;
-    width: 256px;
-    padding: 6px;
+    width: 248px;
+    padding: var(--sp-1);
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-pop);
     z-index: 50;
-    animation: pop 0.14s var(--ease);
   }
   .menu button {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: var(--sp-2);
     width: 100%;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: 8px;
+    height: var(--ctl-h);
+    padding: 0 var(--sp-2);
+    border-radius: var(--radius-sm);
     text-align: left;
     color: var(--text);
   }
   .menu button:hover {
-    background: var(--accent-soft);
+    background: var(--surface-hover);
   }
   .menu :global(svg) {
     color: var(--text-2);
@@ -120,7 +118,7 @@
   kbd {
     margin-left: auto;
     font: inherit;
-    font-size: 11.5px;
+    font-size: var(--fs-sm);
     color: var(--text-3);
   }
   .menu button:disabled {
@@ -141,15 +139,15 @@
   }
   .flyout .rm {
     color: var(--text-3);
-    font-size: 11.5px;
+    font-size: var(--fs-sm);
   }
   .flyout .none {
-    padding: 8px 10px;
+    padding: var(--sp-2);
     color: var(--text-3);
   }
   .sep {
     height: 1px;
-    margin: 6px 4px;
+    margin: var(--sp-1) 0;
     background: var(--border);
   }
   .sub {
@@ -161,14 +159,14 @@
   .flyout {
     display: none;
     position: absolute;
-    top: -6px;
+    top: -5px;
     left: calc(100% + 2px);
     width: 200px;
-    padding: 6px;
+    padding: var(--sp-1);
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-pop);
   }
   /* bridge the gap so the flyout stays open while moving the pointer */
   .flyout::before {
@@ -182,9 +180,8 @@
   .sub:hover .flyout,
   .sub:focus-within .flyout {
     display: block;
-    animation: pop 0.14s var(--ease);
   }
   .sub:hover > button {
-    background: var(--accent-soft);
+    background: var(--surface-hover);
   }
 </style>

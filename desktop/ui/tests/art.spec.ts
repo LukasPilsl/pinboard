@@ -1,6 +1,6 @@
 import { test, type Page } from '@playwright/test';
 
-const BASE = process.env.PB_BASE ?? 'http://localhost:4173';
+const BASE = process.env.PB_BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 type Pt = [number, number];
 
 const run = <T>(page: Page, expr: string): Promise<T> => page.evaluate((e) => new Function('s', `return ${e}`)((window as any).__pinboard), expr);

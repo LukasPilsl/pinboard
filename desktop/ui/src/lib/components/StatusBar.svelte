@@ -28,31 +28,39 @@
   .status {
     display: flex;
     align-items: center;
-    gap: 18px;
+    gap: var(--sp-4);
     height: var(--statusbar-h);
-    padding: 0 14px;
+    padding: 0 var(--sp-3);
     background: var(--surface);
     border-top: 1px solid var(--border);
-    color: var(--text-3);
-    font-size: 11.5px;
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .mon {
     background: none;
     border: 0;
-    padding: 0;
+    padding: 0 6px;
+    height: 18px;
+    border-radius: var(--radius-sm);
     font: inherit;
     color: inherit;
     cursor: pointer;
   }
-  .mon.on {
+  .mon:hover {
+    background: var(--surface-hover);
     color: var(--text);
-    text-decoration: underline;
+  }
+  .mon.on {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .err {
     color: var(--danger);
   }
   .warn {
-    color: var(--warn, #b7791f);
+    color: var(--warn);
   }
   .sp {
     flex: 1;
@@ -61,14 +69,15 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    color: var(--text);
   }
   i {
-    width: 7px;
-    height: 7px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: var(--text-3);
   }
   i.on {
-    background: var(--success);
+    background: var(--signal);
   }
 </style>

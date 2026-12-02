@@ -1,55 +1,87 @@
+/*
+ * Pinboard design tokens. Neutral cool-grey surfaces, one teal accent (brand
+ * #00979D family), amber only as the LED / active-run signal. Semantic colours
+ * (success, warn, danger) carry meaning only. No gradients anywhere.
+ * Colour values must stay 6-digit hex: tokens.test.ts parses them for contrast checks.
+ */
 :root,
 :root[data-theme='light'] {
-  --bg: #f4f5f8;
+  /* surfaces */
+  --bg: #f1f3f5;
   --surface: #ffffff;
-  --surface-2: #f0f1f5;
-  --surface-hover: #eceef4;
-  --border: #e3e5ec;
-  --text: #14161c;
-  --text-2: #5b6070;
-  --text-3: #767b8c;
-  --accent: #5050e6;
-  --accent-soft: #ececff;
+  --surface-2: #f6f7f9;
+  --surface-hover: #e9ecf0;
+  --canvas: #f7f8fa;
+  --canvas-dot: #cfd4db;
+  /* lines */
+  --border: #dadde3;
+  --border-strong: #c3c8d0;
+  /* text */
+  --text: #181c23;
+  --text-2: #475060;
+  --text-3: #626b79;
+  /* accent (teal) */
+  --accent: #00757b;
+  --accent-hover: #00626a;
+  --accent-soft: #e6f3f4;
   --accent-text: #ffffff;
-  --danger: #c22f35;
-  --warn: #96610f;
-  --success: #1c7a45;
-  --canvas: #fafbfd;
-  --canvas-dot: #d5d8e3;
-  --shadow-sm: 0 1px 2px rgba(20, 22, 40, 0.06);
-  --shadow-md: 0 4px 16px rgba(20, 22, 40, 0.08), 0 1px 3px rgba(20, 22, 40, 0.05);
-  --shadow-lg: 0 18px 48px rgba(20, 22, 40, 0.16), 0 2px 8px rgba(20, 22, 40, 0.06);
+  /* signal: LED / active-run only */
+  --signal: #ffb000;
+  /* semantic */
+  --danger: #c62f36;
+  --warn: #8a5a00;
+  --success: #17783f;
+  --shadow-pop: 0 4px 12px rgba(16, 24, 40, 0.12);
 }
 
 :root[data-theme='dark'] {
-  --bg: #0f1116;
-  --surface: #181b22;
-  --surface-2: #20242d;
-  --surface-hover: #272c37;
-  --border: #2a2f3a;
-  --text: #eceef4;
-  --text-2: #a3a8b8;
-  --text-3: #6f7587;
-  --accent: #7c7cff;
-  --accent-soft: #26264a;
-  --accent-text: #10121a;
-  --danger: #ff6369;
-  --warn: #f5b942;
-  --success: #3dd68c;
-  --canvas: #12141a;
-  --canvas-dot: #2b303c;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --bg: #111316;
+  --surface: #1a1d21;
+  --surface-2: #202429;
+  --surface-hover: #2a2f36;
+  --canvas: #14171a;
+  --canvas-dot: #2b3037;
+  --border: #2d323a;
+  --border-strong: #404752;
+  --text: #e7e9ed;
+  --text-2: #aab1bc;
+  --text-3: #8a929e;
+  --accent: #35b8bd;
+  --accent-hover: #55c8cc;
+  --accent-soft: #17383a;
+  --accent-text: #06191a;
+  --signal: #ffb000;
+  --danger: #ff6b70;
+  --warn: #f0b429;
+  --success: #3ccf7e;
+  --shadow-pop: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
 
 :root {
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 20px;
-  --radius-pill: 999px;
+  /* radii: small and consistent (cards 8 max) */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  /* legacy aliases used by Canvas.svelte (another worker owns it): flat, not pill-shaped */
+  --radius-pill: var(--radius-md);
+  --shadow-sm: none;
+  --shadow-md: var(--shadow-pop);
+  /* spacing scale (4/8) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  /* type */
   --font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --topbar-h: 56px;
-  --statusbar-h: 28px;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  /* controls and chrome */
+  --ctl-h: 28px;
+  --ease: ease-out;
+  --topbar-h: 44px;
+  --statusbar-h: 24px;
 }

@@ -49,19 +49,19 @@
   .mon { display: flex; flex-direction: column; height: 100%; background: var(--p-console); }
   .top { display: flex; gap: 6px; padding: 6px 6px 4px 6px; }
   .bar {
-    flex: 1; background: var(--p-bar); color: #1b1b12; padding: 4px 8px;
-    font-size: 12.5px; border-radius: 2px;
+    flex: 1; background: var(--p-chip); color: var(--p-text); padding: 4px 8px;
+    font-size: 12.5px; border-radius: var(--radius-sm); border: 1px solid var(--p-border);
   }
   .msg {
     flex: 1; height: 26px; padding: 0 8px; font-size: 12.5px; color: var(--p-text);
-    background: var(--p-input); border: 1px solid var(--p-border); border-radius: 2px; outline: none;
+    background: var(--p-input); border: 1px solid var(--p-border); border-radius: var(--radius-sm); outline: none;
   }
   .msg:focus { border-color: var(--p-teal); }
   .sel { position: relative; display: flex; align-items: center; color: var(--p-text); }
   .sel :global(svg) { position: absolute; right: 6px; pointer-events: none; }
   select {
     appearance: none; height: 26px; padding: 0 22px 0 8px; font: 12.5px var(--p-font);
-    color: var(--p-text); background: var(--p-input); border: 1px solid var(--p-border); border-radius: 2px;
+    color: var(--p-text); background: var(--p-input); border: 1px solid var(--p-border); border-radius: var(--radius-sm);
   }
   .lines {
     flex: 1; overflow: auto; padding: 4px 12px; font: 12.5px/1.55 var(--mono); color: var(--p-text);

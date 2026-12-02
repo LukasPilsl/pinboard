@@ -4,7 +4,7 @@ Layout:
 
 - `desktop/src-tauri`: Rust crate `pinboard-desktop` (GPL-3.0), thin Tauri command glue. Commands `list_boards`, `ping` (mock) and `get_board(id)` (board.toml parsed + art.json, embedded with include_str! from `boards/`) until the `engine` crate lands. Window: title Pinboard, 1280x800, min 960x600.
 - `desktop/ui`: Vite + Svelte 5 + TypeScript, plain CSS.
-  - `src/styles/tokens.css`: design tokens, light/dark via `:root[data-theme]` CSS variables; `base.css`: reset and animations.
+  - `src/styles/tokens.css`: design tokens, light/dark via `:root[data-theme]` CSS variables; `base.css`: reset and opacity-only fades. See "Visual system" below.
   - `src/lib/api.ts`: backend calls; falls back to mocks when no Tauri runtime is present (plain browser mode).
   - `src/lib/components/*`: small components (StartScreen, BoardCard, Shell, TopBar, AppMenu, SpeedSlider, ModeSwitch, ComponentsPanel, Canvas, StatusBar, IconButton, ThemeToggle, Logo: mark for the menu button, horizontal lockup for the start screen; art in `assets/logo/`). Add new features as new files here.
   - Fonts: Inter bundled via `@fontsource-variable/inter` (OFL). Icons: `@lucide/svelte` (ISC). Playwright is Apache-2.0, Tauri MIT/Apache-2.0.
@@ -86,3 +86,23 @@ The status bar shows the speed the engine really achieves (`mcycles_per_s / boar
 ## macOS window note
 
 Tauri's default `titleBarStyle: Visible` sets `NSWindowStyleMaskFullSizeContentView`, so the WKWebView is 32 px taller than the area below the titlebar and the page viewport came out 32 px short (blank band). `tauri.conf.json` sets `"titleBarStyle": "Transparent"` (full-size content off). Self-test step 1 asserts the webview viewport equals the window inner size. The window width can be smaller than 1280 on small screens (clamped to the screen).
+
+
+## Visual system (professional, flat)
+
+Goal: a mature engineering tool (Linear/VS Code/KiCad), not a marketing page. Everything lives in `src/styles/tokens.css`; components use tokens only (no hex in component CSS except brand art, canvas part palettes and the Monaco theme, which needs literal colours and mirrors the tokens).
+
+- **Surfaces:** neutral cool grey. `--bg` (app chrome), `--surface` (panels, bars, dialogs), `--surface-2` (inputs, recessed areas), `--surface-hover`, `--canvas`. Separation is by 1px `--border` / `--border-strong`, not shadows.
+- **Accent:** one teal from the logo: `--accent` (`#00757b` light, `#35b8bd` dark), `--accent-hover`, `--accent-soft`, `--accent-text`. Used for selection, focus ring, primary buttons, slider fill. No purple or indigo anywhere.
+- **Signal:** `--signal` = logo amber `#ffb000`, only for the LED and the active-run indicator.
+- **Semantic only where meaning exists:** `--success` (Run, ok), `--warn`, `--danger`.
+- **Shape and space:** radii 4/6/8 (`--radius-sm/md/lg`, cards 8 max), spacing `--sp-1..5` (4/8/12/16/24), control height `--ctl-h` 28px, top bar 44px, status bar 24px.
+- **Type:** Inter 12-13px UI (`--fs-xs/sm/md/lg`), tabular numerals for sim time, speed and MHz, mono via `--font-mono`.
+- **Icons:** lucide only, 16px at stroke 1.75.
+- **Elevation:** none for panels. One subtle `--shadow-pop` for floating menus, flyouts, toasts, dialogs. `--shadow-sm/md` and `--radius-pill` remain as flat aliases for `Canvas.svelte`.
+- **Motion:** no lift, scale or slide animations; menus and toasts appear instantly. Focus is a 2px accent outline.
+- **No gradients** in chrome (the speed-slider fill is a solid pseudo-element). The only gradients left are the shaded board/part illustrations in `BoardArt`/`PartArt`/`BreadboardArt` (the real-hardware rendering of the canvas, not UI chrome).
+- **Start screen:** logo lockup, two flat bordered board cards drawn in the real board colours (`PALETTES`, `CARD_ART` in `artStyle.ts`), recents list, no hero.
+- **Program mode** maps its `--p-*` variables onto the same tokens, so it follows the theme.
+
+`tokens.test.ts` checks WCAG AA contrast of text, accent, semantic and hover/soft surface pairs in both themes, that the Run button text passes on `--success`, and that tokens carry no gradient or purple.
