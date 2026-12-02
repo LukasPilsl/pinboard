@@ -1,0 +1,41 @@
+[component]
+name = "rgb-led"
+display_name = "RGB LED (common cathode)"
+category = "output"
+description = "5 mm RGB LED with a common cathode. Pins are R, common cathode, G and B; each colour pin needs its own series resistor."
+version = "1.0"
+
+[[pins]]
+name = "r"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "common"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "g"
+x_mm = 5.08
+y_mm = 0.0
+
+[[pins]]
+name = "b"
+x_mm = 7.62
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), 5 mm dome with flange.
+[footprint]
+width_mm = 10.16
+height_mm = 5.08
+
+[behavior]
+type = "rgb-led"
+common = "cathode"
+# UNVERIFIED: typical 5 mm RGB values (red 2.0 V, green and blue 3.0 V), needs two datasheet sources.
+forward_voltage_r_v = 2.0
+forward_voltage_g_v = 3.0
+forward_voltage_b_v = 3.0
+max_current_ma = 20.0
+series_resistance_ohm = 1.0

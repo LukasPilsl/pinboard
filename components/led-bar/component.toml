@@ -1,0 +1,117 @@
+[component]
+name = "led-bar"
+display_name = "LED bar graph (10 segments)"
+category = "output"
+description = "10-segment LED bar graph in a DIP housing. Segment n runs from anode an to cathode kn, so each segment needs its own series resistor."
+version = "1.0"
+
+[[pins]]
+name = "a1"
+x_mm = 0.00
+y_mm = 0.00
+
+[[pins]]
+name = "a2"
+x_mm = 2.54
+y_mm = 0.00
+
+[[pins]]
+name = "a3"
+x_mm = 5.08
+y_mm = 0.00
+
+[[pins]]
+name = "a4"
+x_mm = 7.62
+y_mm = 0.00
+
+[[pins]]
+name = "a5"
+x_mm = 10.16
+y_mm = 0.00
+
+[[pins]]
+name = "a6"
+x_mm = 12.70
+y_mm = 0.00
+
+[[pins]]
+name = "a7"
+x_mm = 15.24
+y_mm = 0.00
+
+[[pins]]
+name = "a8"
+x_mm = 17.78
+y_mm = 0.00
+
+[[pins]]
+name = "a9"
+x_mm = 20.32
+y_mm = 0.00
+
+[[pins]]
+name = "a10"
+x_mm = 22.86
+y_mm = 0.00
+
+[[pins]]
+name = "k1"
+x_mm = 0.00
+y_mm = 10.16
+
+[[pins]]
+name = "k2"
+x_mm = 2.54
+y_mm = 10.16
+
+[[pins]]
+name = "k3"
+x_mm = 5.08
+y_mm = 10.16
+
+[[pins]]
+name = "k4"
+x_mm = 7.62
+y_mm = 10.16
+
+[[pins]]
+name = "k5"
+x_mm = 10.16
+y_mm = 10.16
+
+[[pins]]
+name = "k6"
+x_mm = 12.70
+y_mm = 10.16
+
+[[pins]]
+name = "k7"
+x_mm = 15.24
+y_mm = 10.16
+
+[[pins]]
+name = "k8"
+x_mm = 17.78
+y_mm = 10.16
+
+[[pins]]
+name = "k9"
+x_mm = 20.32
+y_mm = 10.16
+
+[[pins]]
+name = "k10"
+x_mm = 22.86
+y_mm = 10.16
+
+# source: repo layout (2.54 mm grid); rows 10.16 mm apart so the part straddles the breadboard centre channel.
+[footprint]
+width_mm = 25.4
+height_mm = 12.0
+
+[behavior]
+type = "led-bar"
+color = "green"
+max_current_ma = 20.0
+series_resistance_ohm = 1.0
