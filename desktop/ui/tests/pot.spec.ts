@@ -43,14 +43,14 @@ test('pot template: knob drag and slider set the input', async ({ page }) => {
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 30, y, { steps: 5 });
-  await expect(page.getByTestId('pot-tip')).toBeVisible();
+  await expect(page.getByTestId('input-tip')).toBeVisible();
   await page.screenshot({ path: 'shots/pot-dragging.png' });
   await page.mouse.up();
   await expect(knob).not.toHaveAttribute('data-knob', '0.50');
-  await page.getByTestId('pot-slider').fill('1');
+  await page.getByTestId('input-slider').fill('1');
   await expect(knob).toHaveAttribute('data-knob', '1.00');
-  await expect(page.getByTestId('pot-value')).toContainText('5.00 V');
-  await page.screenshot({ path: 'shots/pot-slider.png' });
+  await expect(page.getByTestId('input-value')).toContainText('5.00 V');
+  await page.screenshot({ path: 'shots/input-slider.png' });
 });
 
 test('pwm template: pin tooltip shows duty and LED is dimmed', async ({ page }) => {

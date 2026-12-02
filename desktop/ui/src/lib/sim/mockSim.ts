@@ -42,13 +42,15 @@ export class MockSim {
     const comps = (project as { components?: { id: string; component: string }[] })?.components ?? [];
     this.ledIds = comps.filter((c) => c.component === 'led').map((c) => c.id);
   }
-  /** Pushbutton: pressed at >= 0.5. Potentiometer: wiper position 0..1. */
-  setInput(id: string, value: number) {
-    this.inputs[id] = value;
-    if (value >= 0.5) this.pressed.add(id);
-    else this.pressed.delete(id);
+  /** Named input of a part. `pressed` >= 0.5 marks the part pressed. */
+  setPartInput(id: string, input: string, value: number) {
+    this.inputs[id] = { ...this.inputs[id], [input]: value };
+    if (input === 'pressed') {
+      if (value >= 0.5) this.pressed.add(id);
+      else this.pressed.delete(id);
+    }
   }
-  inputs: Record<string, number> = {};
+  inputs: Record<string, Record<string, number>> = {};
   isPressed(id: string) {
     return this.pressed.has(id);
   }

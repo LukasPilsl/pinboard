@@ -1,6 +1,6 @@
 // Live simulation state: the latest `sim-snapshot`, eased LED brightness, held buttons, and the
 // Run/Stop/Reset/speed/template actions the top bar and menus call. One shared instance.
-import { dialogPickHex, onSimSnapshot, simLoadHex, simPause, simReset, simRun, simSetInput, simSetSpeed, simStop, templateLoad } from '../api';
+import { dialogPickHex, onSimSnapshot, simLoadHex, simPause, simReset, simRun, simSetPartInput, simSetSpeed, simStop, templateLoad } from '../api';
 import type { CircuitStore } from '../circuit/store.svelte';
 import { serial } from '../program/serialStore.svelte';
 import type { SimSnapshot } from '../types';
@@ -19,9 +19,8 @@ class SimStore {
   program = $state<string | null>(null);
   /** Eased brightness 0..1 per LED part id. */
   brightness = $state<Record<string, number>>({});
-  pressed = $state<Record<string, boolean>>({});
-  /** Potentiometer wiper positions 0..1 by part id (default 0.5). */
-  knobs = $state<Record<string, number>>({});
+  /** Input values by part id then input name (`pressed`, `position`, ...). Missing: the part module's default. */
+  inputs = $state<Record<string, Record<string, number>>>({});
   private targets: Record<string, number> = {};
   /** Set from Stop until `simStop()` resolves: snapshots from before the stop must not relight LEDs. */
   private stopping = false;
@@ -107,18 +106,11 @@ class SimStore {
     this.speed = v;
     simSetSpeed(v).catch((e) => store.toast(`Could not set speed: ${e}`, 'error', 9000));
   }
-  knob = (partId: string) => this.knobs[partId] ?? 0.5;
-  /** Move a potentiometer wiper (0..1). */
-  setKnob(partId: string, v: number) {
-    const x = Math.min(1, Math.max(0, v));
-    this.knobs = { ...this.knobs, [partId]: x };
-    void simSetInput(partId, x);
-  }
-  /** Momentary pushbutton: press on pointer down, release on pointer up. */
-  press(partId: string, down: boolean) {
-    if (!!this.pressed[partId] === down) return;
-    this.pressed = { ...this.pressed, [partId]: down };
-    void simSetInput(partId, down ? 1 : 0);
+  /** Set a named input of a part (the one engine input path: `sim_set_part_input`). */
+  setInput(partId: string, input: string, value: number) {
+    if (this.inputs[partId]?.[input] === value) return;
+    this.inputs = { ...this.inputs, [partId]: { ...this.inputs[partId], [input]: value } };
+    void simSetPartInput(partId, input, value);
   }
 
   /** Place the template's starter circuit, load its hex for `board`, and toast. */

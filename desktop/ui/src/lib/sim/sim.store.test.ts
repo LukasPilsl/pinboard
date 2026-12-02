@@ -15,7 +15,7 @@ vi.mock('../api', () => ({
   simPause: vi.fn(),
   simReset: vi.fn(),
   simRun: vi.fn(),
-  simSetInput: vi.fn(),
+  simSetPartInput: vi.fn(),
   simSetSpeed: vi.fn(),
   simStop: vi.fn(() => new Promise<void>((resolve) => (h.resolveStop = resolve))),
   templateLoad: vi.fn(),

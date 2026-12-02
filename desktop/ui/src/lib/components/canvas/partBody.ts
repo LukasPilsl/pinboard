@@ -3,6 +3,7 @@
 // so art, selection hitbox and footprint cannot drift apart. Size comes from component.toml
 // `[footprint]`; only the placement of the box relative to the pins is decided here, per behavior.
 import type { ComponentDef } from '../../circuit/types';
+import { registry } from '../../parts/registry';
 
 export interface LocalBody {
   /** Box centre relative to pin 0. */
@@ -12,13 +13,8 @@ export interface LocalBody {
   h: number;
 }
 
-/** Radius (mm) of the potentiometer knob: the grab region and the drawn knob ring. */
-export const POT_KNOB_R = 3.3;
 /** Drawn pin dot radius (mm). */
 export const PIN_DOT_R = 0.62;
-
-/** Pot body hangs below the pin row: its top edge sits 0.9 mm above the pins. */
-const POT_TOP_MARGIN = 0.9;
 
 export function localBody(def: ComponentDef): LocalBody {
   const p0 = def.pins[0];
@@ -28,7 +24,9 @@ export function localBody(def: ComponentDef): LocalBody {
   const h = def.footprint.height_mm;
   const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
   let cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  if (def.behavior.type === 'potentiometer') cy = Math.min(...ys) - POT_TOP_MARGIN + h / 2;
+  // Placement comes from the part's module metadata (`body`), not from its type.
+  const anchor = registry.meta(def).body;
+  if (anchor?.anchor === 'below') cy = Math.min(...ys) - (anchor.margin ?? 0) + h / 2;
   return { cx, cy, w, h };
 }
 

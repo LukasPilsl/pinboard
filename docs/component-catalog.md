@@ -60,7 +60,7 @@ a shared file has found a gap in the registry: stop and report it.
    fits.
 3. Core test: `core/tests/part_<id>.rs` (one file per component, auto-discovered by cargo, uses
    `core/tests/common/mod.rs` helpers: build a circuit on a breadboard, drive pins, solve, assert).
-4. UI art: `desktop/ui/src/lib/parts/<id>.svelte` (see 1.2). Only if the default art for the
+4. UI art: `desktop/ui/src/lib/parts/<id>.svelte` (see 1.2, "How to add a part (UI side)"). Only if the default art for the
    behavior type is not right. Fallback art exists, so a TOML-only part is already placeable.
 5. UI test: `desktop/ui/src/lib/parts/<id>.test.ts`, calling the shared per-component spec
    (hitbox, pins at hole centers, no overflow, rotation). That generic spec is added by branch
@@ -125,28 +125,37 @@ R2, Tauri list: extend the existing `desktop/src-tauri/build.rs` (it already exi
 of a hard-coded array. The `jumper` hide rule becomes a TOML field `hidden = true` in
 `[component]` (optional, default false; core field added in R1). Browser mode already globs.
 
-R3, UI art and interaction:
-- `desktop/ui/src/lib/parts/<id>.svelte`: one art module per component or per behavior type.
-  Standard props: `{ def, pins, mid, props, inputs, outputs, state, hotPin, id }` (the data
-  `PartArt` already computes). A `<script module>` block exports static metadata:
-  `export const part = { icon, interaction }` where `icon` is a lucide component and `interaction`
-  is a descriptor (below).
-- `desktop/ui/src/lib/parts/registry.ts` (written once in R3):
-  `import.meta.glob('./*.svelte', { eager: true })`. Lookup order: component name (`ldr`), then
-  `behavior.type`, then `Fallback.svelte` (the grey box now in PartArt).
-- `PartArt.svelte` shrinks to the wrapper `<g>` (transform, data attributes, legs, tint) plus
-  `<svelte:component this={registry.lookup(def)} .../>`. The current four arts move to
-  `parts/led.svelte`, `resistor.svelte`, `pushbutton.svelte`, `potentiometer.svelte` unchanged.
-- Interaction descriptor, implemented ONCE in `Canvas.svelte` (replaces the `=== 'potentiometer'`
-  special case): `{ input: 'position', gesture: 'drag-angle' | 'drag-linear' | 'press' | 'toggle'
-  | 'step', region: {cx, cy, r}, range: [min, max] }`, plus an inspector widget chosen from the
-  input's kind (slider, checkbox, choice list). A part that needs a gesture outside this set
-  adds it to Canvas in its own PR, as a one-time core UI change owned by the UI manager.
-- Icon: from the art module's `part.icon`; the `ICON` map in `ComponentsPanel.svelte` is deleted.
-- Output channels the UI renders generically from `part_outputs`: scalar (brightness, angle),
-  plus two later channel types added in Wave 3 (K8): `framebuffer` (LCD/OLED/matrix) and `audio`
-  (buzzer frequency). Art modules read them from `outputs`.
-- Hitboxes: use the generic per-component spec from branch `fix/component-hitboxes`.
+R3, UI art and interaction (implemented):
+
+**How to add a part (UI side).** Create `desktop/ui/src/lib/parts/<id>.svelte`, where `<id>` is the
+component name (or the behavior type, to share art between components). Nothing else is edited:
+`registry.ts` finds it with `import.meta.glob('./*.svelte')`. Lookup: component name, behavior type,
+then `Fallback.svelte` (labelled box plus pins; placeable, selectable, wireable). The contract is
+`src/lib/parts/types.ts`:
+
+- Default export (the component body): props `ArtProps = { def, pins, body, props, inputs, outputs, id, layer }`.
+  Draw in the footprint frame (mm, pin 0 at the origin) inside the `body` box (`body.cx/cy/w/h`; art
+  bounds, hit box and footprint are one box). Pin positions come from component data (`pins`); do not
+  draw the leg dots, `PartArt` does. `inputs` are current input values (defaults filled in), `outputs`
+  are simulation outputs (`brightness` 0..1 for LEDs). No hard-coded chrome colours; part illustration
+  colours are fine (see `artStyle.ts`).
+- Optional `<script module>` export `part: PartMeta`:
+  `icon` (lucide component for the palette; default is the category icon),
+  `inputs: InputDef[]` = `{ name, label, min, max, default, gesture, step?, grab?: {r}, format? }`,
+  `halo` (art also renders with `layer: 'halo'` behind the body, e.g. an LED glow),
+  `body: { anchor: 'pins' | 'below', margin? }` (hit box placement; size is `[footprint]`).
+- Gestures, run by the one generic engine in `Canvas.svelte` (`canvas/gestures.ts`):
+  `drag-angle` (knob, dx - dy), `drag-linear` (slider, dx), `press` (momentary, running only),
+  `toggle` and `step` (click, running only). `grab.r` limits the grab to a circle of that radius
+  around the body centre; without it the whole body grabs. Every input is sent through the single path
+  `sim.setInput(part, name, value)` -> `sim_set_part_input`. Drag, step and toggle inputs also get an
+  inspector widget when the part is selected. `name` must match the core model's input name.
+- A gesture outside this set is a one-time change to `gestures.ts` and `Canvas.svelte` (UI manager).
+- Tests: `src/lib/parts/registry.test.ts` proves a dropped module registers with no other edit;
+  per-part checks use the shared hitbox spec.
+
+Still planned (not part of R3): `framebuffer` and `audio` output channels in Wave 3 (K8); `part_outputs`
+beyond `brightness` are read by art modules through `outputs`.
 
 ### 1.3 Refactor tasks (Wave 0, before any component)
 

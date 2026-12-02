@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { Search, Cable, Lightbulb, Zap, CircleDot, Grid3x3, Component as PartIcon, ChevronRight, FileCode } from '@lucide/svelte';
+  import { Search, Cable, Grid3x3, ChevronRight, FileCode } from '@lucide/svelte';
+  import type { Component } from 'svelte';
+  import { categoryIcon, registry } from '../parts/registry';
   import { TEMPLATES } from '../api';
   import type { Armed, CircuitStore } from '../circuit/store.svelte';
 
@@ -15,23 +17,22 @@
     name: string;
     hint: string;
     category: string;
-    icon: typeof Lightbulb;
+    icon: Component<any>;
   }
-  const ICON: Record<string, typeof Lightbulb> = { led: Lightbulb, resistor: Zap, pushbutton: CircleDot, potentiometer: CircleDot };
   const CATEGORY: Record<string, string> = { wiring: 'Wiring', passive: 'Passive', input: 'Input', output: 'Output', breadboard: 'Breadboards' };
 
   // Real parts from component_library(); the jumper is not listed (wires become a tool).
   const items = $derived<Item[]>([
     { kind: 'wire', id: 'wire', name: 'Wire', hint: 'Dupont jumper: click two pins, or drag', category: 'wiring', icon: Cable },
     ...Object.values(store.defs)
-      .filter((d) => d.name !== 'jumper')
+      .filter((d) => !d.hidden && d.name !== 'jumper')
       .map((d) => ({
         kind: 'part' as const,
         id: d.name,
         name: d.display_name,
         hint: d.description.split('.')[0],
         category: d.category,
-        icon: ICON[d.behavior.type] ?? PartIcon,
+        icon: registry.meta(d).icon ?? categoryIcon(d.category),
       })),
     ...store.presets.map((p) => ({
       kind: 'bb' as const,

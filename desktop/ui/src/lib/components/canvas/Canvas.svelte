@@ -9,7 +9,10 @@
   import BoardArt from './BoardArt.svelte';
   import BreadboardArt from './BreadboardArt.svelte';
   import PartArt from './PartArt.svelte';
-  import { POT_KNOB_R, pinHitRadius } from './partBody';
+  import { pinHitRadius } from './partBody';
+  import { registry } from '../../parts/registry';
+  import type { InputDef } from '../../parts/types';
+  import { clampInput, clickValue, dragValue, formatInput, pickInput } from './gestures';
   import WireArt from './WireArt.svelte';
   import { boardPins, pinAt as hitTest, type Pin } from './pins';
   import { fitRect, gridPitch, panBy, toWorld, viewBox, zoomAt, type View } from './viewport';
@@ -406,21 +409,23 @@
       return;
     }
     const hit = e.button === 0 ? pick(wx, wy) : null;
-    if (hit?.kind === 'part' && store.partById(hit.id)?.component === 'potentiometer') {
-      const g = store.geom(store.partById(hit.id)!);
-      // The knob sits at the body centre: grabbing the drawn knob ring turns it, anywhere else moves the part.
-      if (g && Math.hypot(wx - g.centre[0], wy - g.centre[1]) <= POT_KNOB_R) {
+    if (hit?.kind === 'part') {
+      // Generic part gestures: the part module's input descriptors decide what a grab does.
+      const part = store.partById(hit.id)!;
+      const pdef = store.defs[part.component];
+      const g = store.geom(part);
+      const inp = pdef && g ? pickInput(registry.meta(pdef).inputs, g.centre, wx, wy, sim.running) : null;
+      if (inp) {
         store.selection = hit;
-        potDrag = { id: hit.id, from: p, v: sim.knob(hit.id) };
+        const v = sim.inputs[hit.id]?.[inp.name] ?? inp.default;
+        if (inp.gesture === 'press') {
+          held = { id: hit.id, input: inp };
+          sim.setInput(hit.id, inp.name, inp.max);
+        } else if (inp.gesture === 'toggle' || inp.gesture === 'step') {
+          sim.setInput(hit.id, inp.name, clickValue(inp, v));
+        } else inputDrag = { id: hit.id, input: inp, from: p, v };
         return;
       }
-    }
-    if (hit?.kind === 'part' && sim.running && store.partById(hit.id)?.component === 'pushbutton') {
-      // While the simulation runs a pushbutton is momentary: held while the pointer is down.
-      store.selection = hit;
-      held = hit.id;
-      sim.press(hit.id, true);
-      return;
     }
     if (hit?.kind === 'part') {
       store.selection = hit;
@@ -456,8 +461,8 @@
       wireHover = wireTarget(wx, wy);
       if (drawing && !drawing.dragged && Math.hypot(p[0] - downAt[0], p[1] - downAt[1]) > 4) drawing = { ...drawing, dragged: true };
     } else wireHover = null;
-    if (prev && potDrag) {
-      sim.setKnob(potDrag.id, potDrag.v + (p[0] - potDrag.from[0] - (p[1] - potDrag.from[1])) / 150);
+    if (prev && inputDrag) {
+      sim.setInput(inputDrag.id, inputDrag.input.name, dragValue(inputDrag.input, inputDrag.v, p[0] - inputDrag.from[0], p[1] - inputDrag.from[1]));
       return;
     }
     if (prev && drag) {
@@ -499,13 +504,13 @@
     hover = pp || store.armed ? null : hitTest(pins, wx, wy, r);
   }
 
-  let held: string | null = null;
-  let potDrag: { id: string; from: [number, number]; v: number } | null = $state(null);
+  let held: { id: string; input: InputDef } | null = null;
+  let inputDrag: { id: string; input: InputDef; from: [number, number]; v: number } | null = $state(null);
   function onup(e: PointerEvent) {
     pointers.delete(e.pointerId);
-    potDrag = null;
+    inputDrag = null;
     if (held) {
-      sim.press(held, false);
+      sim.setInput(held.id, held.input.name, held.input.min);
       held = null;
     }
     if (drawing?.dragged) {
@@ -619,8 +624,15 @@
     if (!p || !def || !pin) return null;
     return { title: `${p.id}: ${ROLE[pin.name] ?? `pin ${pin.name}`}`, detail: `${def.display_name} in hole ${pin.hole}` };
   });
-  const selPot = $derived(store.selection?.kind === 'part' && store.partById(store.selection.id as string)?.component === 'potentiometer' ? (store.selection.id as string) : null);
-  const potText = (id: string) => `${(sim.knob(id) * 5).toFixed(2)} V (${Math.round(sim.knob(id) * 100)}%)`;
+  // Inspector bar: the selected part's adjustable inputs (drag, step and toggle gestures).
+  const selInputs = $derived.by(() => {
+    if (store.selection?.kind !== 'part') return null;
+    const id = store.selection.id as string;
+    const def = store.defs[store.partById(id)?.component ?? ''];
+    const list = (def ? registry.meta(def).inputs : undefined)?.filter((i) => i.gesture !== 'press') ?? [];
+    return list.length ? { id, list } : null;
+  });
+  const inputOf = (id: string, i: InputDef) => sim.inputs[id]?.[i.name] ?? i.default;
   const hoverLevel = $derived(hover && data ? sim.pinLevel(hover.name, data.id) : null);
   const hoverPinOf = (id: string) => (hoverPin?.part === id ? hoverPin.pin : null);
   const ghostDef = $derived(ghost?.kind === 'part' && ghost.component ? store.defs[ghost.component] : null);
@@ -680,7 +692,7 @@
           {@const g = store.geom(p)}
           {@const def = store.defs[p.component]}
           {#if g && def}
-            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props} lit={!!store.lit[p.id]} brightness={sim.brightness[p.id]} pressed={!!sim.pressed[p.id]} knob={sim.knob(p.id)} hotPin={hoverPinOf(p.id)} />
+            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props}  inputs={sim.inputs[p.id]} outputs={{ brightness: sim.brightness[p.id] ?? (store.lit[p.id] ? 1 : 0) }} hotPin={hoverPinOf(p.id)} />
           {/if}
         {/each}
 
@@ -749,15 +761,21 @@
       <span>{partTip.detail}</span>
     </div>
   {/if}
-  {#if selPot}
-    <div class="potbar" data-testid="pot-bar">
-      <span>{selPot}</span>
-      <input type="range" min="0" max="1" step="0.01" value={sim.knob(selPot)} oninput={(e) => sim.setKnob(selPot, +e.currentTarget.value)} aria-label="Potentiometer position" data-testid="pot-slider" />
-      <b data-testid="pot-value">{potText(selPot)}</b>
+  {#if selInputs}
+    <div class="inputbar" data-testid="input-bar">
+      <span>{selInputs.id}</span>
+      {#each selInputs.list as i (i.name)}
+        {#if i.gesture === 'toggle'}
+          <input type="checkbox" checked={inputOf(selInputs.id, i) >= (i.min + i.max) / 2} onchange={(e) => sim.setInput(selInputs.id, i.name, e.currentTarget.checked ? i.max : i.min)} aria-label={i.label} data-testid="input-toggle" data-input={i.name} />
+        {:else}
+          <input type="range" min={i.min} max={i.max} step={i.step ?? (i.max - i.min) / 100} value={inputOf(selInputs.id, i)} oninput={(e) => sim.setInput(selInputs.id, i.name, clampInput(i, +e.currentTarget.value))} aria-label={i.label} data-testid="input-slider" data-input={i.name} />
+        {/if}
+        <b data-testid="input-value" data-input={i.name}>{formatInput(i, inputOf(selInputs.id, i))}</b>
+      {/each}
     </div>
   {/if}
-  {#if potDrag}
-    <div class="tip" style:left="{mouse[0] + 14}px" style:top="{mouse[1] + 16}px" data-testid="pot-tip"><b>{potDrag.id}</b><span>{potText(potDrag.id)}</span></div>
+  {#if inputDrag}
+    <div class="tip" style:left="{mouse[0] + 14}px" style:top="{mouse[1] + 16}px" data-testid="input-tip"><b>{inputDrag.id}</b><span>{formatInput(inputDrag.input, inputOf(inputDrag.id, inputDrag.input))}</span></div>
   {/if}
   {#if ghost && ghost.note && ghost.state !== 'ok'}
     <div class="tip {ghost.state}" style:left="{place(ghostTipSize, [16, 18]).left}px" style:top="{place(ghostTipSize, [16, 18]).top}px" bind:clientWidth={ghostTipSize.w} bind:clientHeight={ghostTipSize.h} data-testid="ghost-note">
@@ -926,7 +944,7 @@
     color: var(--text-2);
     font-size: 11.5px;
   }
-  .potbar {
+  .inputbar {
     position: absolute;
     left: 50%;
     bottom: 14px;
@@ -942,7 +960,7 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  .potbar b {
+  .inputbar b {
     color: var(--accent);
     min-width: 84px;
   }

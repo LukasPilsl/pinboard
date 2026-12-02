@@ -161,9 +161,9 @@ export const simSerialSend = (usart: number, bytes: number[]) =>
   sim<void>('sim_serial_send', { usart, bytes }, () => mockSim.serialSend(bytes));
 export const simApplySchematic = (schematic: unknown) =>
   sim<void>('sim_apply_schematic', { schematic }, () => mockSim.applySchematic(schematic));
-/** External input of a placed part: pushbutton 1 = pressed, 0 = released. */
-export const simSetInput = (partId: string, value: number) =>
-  sim<void>('sim_set_input', { partId, value }, () => mockSim.setInput(partId, value));
+/** Named input of a placed part (`pressed`, `position`, ...; see the part's `inputs`). */
+export const simSetPartInput = (partId: string, input: string, value: number) =>
+  sim<void>('sim_set_part_input', { partId, input, value }, () => mockSim.setPartInput(partId, input, value));
 
 /** Starter circuit in the circuit store's model (see src-tauri/src/template_cmds.rs). */
 export interface TemplateCircuit {

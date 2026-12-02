@@ -37,6 +37,7 @@ export function mockComponents(): ComponentDef[] {
         display_name: t.component.display_name,
         category: t.component.category,
         description: t.component.description ?? '',
+        hidden: !!t.component.hidden,
         pins: t.pins,
         footprint: { width_mm: t.footprint.width_mm, height_mm: t.footprint.height_mm },
         behavior: t.behavior,

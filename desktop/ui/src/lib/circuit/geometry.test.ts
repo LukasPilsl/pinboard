@@ -22,7 +22,8 @@ import {
 } from './geometry';
 import { mockComponents, mockLayout, mockPresets, mockCircuitCheck, mockPlacementCheck } from './mock';
 import type { BB, Part } from './types';
-import { PIN_DOT_R, POT_KNOB_R, localBody, pinHitRadius } from '../components/canvas/partBody';
+import { PIN_DOT_R, localBody, pinHitRadius } from '../components/canvas/partBody';
+import { registry } from '../parts/registry';
 
 const layouts: Layouts = Object.fromEntries(mockPresets().map((p) => [p.id, mockLayout(p.id)]));
 const defs = Object.fromEntries(mockComponents().map((d) => [d.name, d]));
@@ -156,6 +157,7 @@ describe('part body box (art = hit box = footprint)', () => {
   it('pot knob grab circle is concentric with the body and inside it', () => {
     const def = defs.potentiometer;
     const g = partGeom({ id: 'p', component: 'potentiometer', bb: 0, hole: 'e30', rot: 0, props: {} }, def, bbs, layouts)!;
+    const POT_KNOB_R = registry.meta(def).inputs![0].grab!.r;
     expect(POT_KNOB_R).toBeLessThanOrEqual(Math.min(...g.half));
     // Body hangs below the pin row, not centred on it.
     expect(g.centre[1]).toBeGreaterThan(g.origin[1] + 3);

@@ -36,6 +36,8 @@ export interface ComponentDef {
   display_name: string;
   category: string;
   description: string;
+  /** Not listed in the palette (`hidden = true` in `[component]`). */
+  hidden?: boolean;
   pins: ComponentPinDef[];
   footprint: { width_mm: number; height_mm: number };
   /** `[behavior]` table: type, resistance_ohm, color, ... */
