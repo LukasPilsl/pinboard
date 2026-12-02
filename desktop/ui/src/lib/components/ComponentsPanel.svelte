@@ -16,6 +16,8 @@
     id: string;
     name: string;
     hint: string;
+    /** Full component description for the hint tooltip (empty for breadboards and the wire tool). */
+    description: string;
     category: string;
     icon: Component<any>;
   }
@@ -23,7 +25,7 @@
 
   // Real parts from component_library(); the jumper is not listed (wires become a tool).
   const items = $derived<Item[]>([
-    { kind: 'wire', id: 'wire', name: 'Wire', hint: 'Dupont jumper: click two pins, or drag', category: 'wiring', icon: Cable },
+    { kind: 'wire', id: 'wire', name: 'Wire', hint: 'Dupont jumper: click two pins, or drag', description: '', category: 'wiring', icon: Cable },
     ...Object.values(store.defs)
       .filter((d) => !d.hidden && d.name !== 'jumper')
       .map((d) => ({
@@ -31,6 +33,7 @@
         id: d.name,
         name: d.display_name,
         hint: d.description.split('.')[0],
+        description: d.description,
         category: d.category,
         icon: registry.meta(d).icon ?? categoryIcon(d.category),
       })),
@@ -39,6 +42,7 @@
       id: p.id,
       name: p.name,
       hint: `${p.points} tie points`,
+      description: '',
       category: 'breadboard',
       icon: Grid3x3,
     })),
@@ -149,6 +153,7 @@
               class="item"
               class:armed={isArmed(p)}
               aria-pressed={isArmed(p)}
+              {...{ 'aria-description': p.description || undefined }}
               data-testid={`part-${p.kind}-${p.id}`}
               onpointerdown={(e) => down(e, p)}
               onkeydown={(e) => {
@@ -160,7 +165,7 @@
               }}
             >
               <span class="ico"><p.icon size={17} /></span>
-              <span class="txt"><b>{p.name}</b><small>{p.hint}</small></span>
+              <span class="txt"><b>{p.name}</b><small class="hint" title={p.description || undefined}>{p.hint}</small></span>
             </button>
           </li>
         {/each}
@@ -304,9 +309,16 @@
   small {
     color: var(--text-3);
     font-size: var(--fs-sm);
-    white-space: nowrap;
+    line-height: 1.3;
+  }
+  /* Hint: at most two lines; the full description is in the title tooltip. */
+  small.hint {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
   :global(.chev) {
     color: var(--text-3);
