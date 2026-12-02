@@ -1,0 +1,94 @@
+[component]
+name = "dip-switch-8"
+display_name = "DIP switch 8"
+category = "input"
+description = "Eight independent slide switches in one DIP-16 package. Input swN = 1 closes position N between pins aN and bN. Click a slider in the app to flip it."
+version = "1.0"
+
+[[pins]]
+name = "a1"
+x_mm = 0.00
+y_mm = 0.00
+
+[[pins]]
+name = "a2"
+x_mm = 2.54
+y_mm = 0.00
+
+[[pins]]
+name = "a3"
+x_mm = 5.08
+y_mm = 0.00
+
+[[pins]]
+name = "a4"
+x_mm = 7.62
+y_mm = 0.00
+
+[[pins]]
+name = "a5"
+x_mm = 10.16
+y_mm = 0.00
+
+[[pins]]
+name = "a6"
+x_mm = 12.70
+y_mm = 0.00
+
+[[pins]]
+name = "a7"
+x_mm = 15.24
+y_mm = 0.00
+
+[[pins]]
+name = "a8"
+x_mm = 17.78
+y_mm = 0.00
+
+[[pins]]
+name = "b1"
+x_mm = 0.00
+y_mm = 7.62
+
+[[pins]]
+name = "b2"
+x_mm = 2.54
+y_mm = 7.62
+
+[[pins]]
+name = "b3"
+x_mm = 5.08
+y_mm = 7.62
+
+[[pins]]
+name = "b4"
+x_mm = 7.62
+y_mm = 7.62
+
+[[pins]]
+name = "b5"
+x_mm = 10.16
+y_mm = 7.62
+
+[[pins]]
+name = "b6"
+x_mm = 12.70
+y_mm = 7.62
+
+[[pins]]
+name = "b7"
+x_mm = 15.24
+y_mm = 7.62
+
+[[pins]]
+name = "b8"
+x_mm = 17.78
+y_mm = 7.62
+
+# source: repo layout (2.54 mm grid, DIP-16 row spacing 7.62 mm), not an electrical value.
+[footprint]
+width_mm = 20.32
+height_mm = 10.16
+
+[behavior]
+type = "dip_switch_8"

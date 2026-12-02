@@ -1,0 +1,24 @@
+[component]
+name = "tilt-switch"
+display_name = "Tilt switch"
+category = "input"
+description = "Ball tilt switch with two leads. Input tilt = 1 closes a to b, 0 opens it. Click the part in the app to tip it over."
+version = "1.0"
+
+[[pins]]
+name = "a"
+x_mm = 0.00
+y_mm = 0.00
+
+[[pins]]
+name = "b"
+x_mm = 2.54
+y_mm = 0.00
+
+# source: repo layout (2.54 mm grid, DIP-16 row spacing 7.62 mm), not an electrical value.
+[footprint]
+width_mm = 7.62
+height_mm = 5.08
+
+[behavior]
+type = "tilt_switch"

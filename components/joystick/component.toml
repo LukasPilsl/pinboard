@@ -1,0 +1,40 @@
+[component]
+name = "joystick"
+display_name = "Joystick"
+category = "input"
+description = "Analog thumb joystick module with two 10 kOhm axes and a push button. Pins vrx and vry give 0 V to 5 V (2.5 V centred) and sw pulls to gnd when pressed. Drag the stick in the app."
+version = "1.0"
+
+[[pins]]
+name = "gnd"
+x_mm = 0.00
+y_mm = 0.00
+
+[[pins]]
+name = "vcc"
+x_mm = 2.54
+y_mm = 0.00
+
+[[pins]]
+name = "vrx"
+x_mm = 5.08
+y_mm = 0.00
+
+[[pins]]
+name = "vry"
+x_mm = 7.62
+y_mm = 0.00
+
+[[pins]]
+name = "sw"
+x_mm = 10.16
+y_mm = 0.00
+
+# source: repo layout (2.54 mm grid, DIP-16 row spacing 7.62 mm), not an electrical value.
+[footprint]
+width_mm = 25.4
+height_mm = 25.4
+
+[behavior]
+type = "joystick"
+resistance_ohm = 10000.0

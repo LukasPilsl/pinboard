@@ -1,0 +1,54 @@
+[component]
+name = "keypad-4x4"
+display_name = "Keypad 4x4"
+category = "input"
+description = "Membrane keypad with 16 keys on an 8-pin header. Pressing a key joins its row pin to its column pin. Click and hold keys in the app, several at once if needed."
+version = "1.0"
+
+[[pins]]
+name = "r1"
+x_mm = 0.00
+y_mm = 0.00
+
+[[pins]]
+name = "r2"
+x_mm = 2.54
+y_mm = 0.00
+
+[[pins]]
+name = "r3"
+x_mm = 5.08
+y_mm = 0.00
+
+[[pins]]
+name = "r4"
+x_mm = 7.62
+y_mm = 0.00
+
+[[pins]]
+name = "c1"
+x_mm = 10.16
+y_mm = 0.00
+
+[[pins]]
+name = "c2"
+x_mm = 12.70
+y_mm = 0.00
+
+[[pins]]
+name = "c3"
+x_mm = 15.24
+y_mm = 0.00
+
+[[pins]]
+name = "c4"
+x_mm = 17.78
+y_mm = 0.00
+
+# source: repo layout (2.54 mm grid, DIP-16 row spacing 7.62 mm), not an electrical value.
+[footprint]
+width_mm = 38.1
+height_mm = 44.45
+
+[behavior]
+type = "keypad_4x4"
