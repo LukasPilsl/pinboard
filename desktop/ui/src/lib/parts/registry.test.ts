@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { render } from 'svelte/server';
 import { createServer } from 'vite';
@@ -20,8 +20,14 @@ const def = (name: string, type = name): ComponentDef => ({
 });
 
 describe('part registry', () => {
-  it('registers the shipped parts by file name and keeps Fallback out of the ids', () => {
-    expect(registry.ids).toEqual(['jumper', 'led', 'potentiometer', 'pushbutton', 'resistor']);
+  it('registers every part module in the folder by file name and keeps Fallback out of the ids', () => {
+    const dir = fileURLToPath(new URL('.', import.meta.url));
+    const expected = readdirSync(dir)
+      .filter((f) => f.endsWith('.svelte') && f !== 'Fallback.svelte')
+      .map((f) => f.replace(/\.svelte$/, ''))
+      .sort();
+    expect(expected.length).toBeGreaterThan(0);
+    expect(registry.ids).toEqual(expected);
   });
 
   it('looks up by component name, then behavior type, then Fallback', () => {
