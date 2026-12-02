@@ -1,0 +1,30 @@
+[component]
+name = "ntc-10k"
+display_name = "NTC thermistor 10k"
+category = "input"
+description = "10 kOhm NTC thermistor with beta 3950, 10 kOhm at 25 degrees C. Resistance falls as the temperature slider rises from -20 to 120 degrees C."
+version = "1.0"
+
+[[pins]]
+name = "a"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "b"
+x_mm = 2.54
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), bead leads; not an electrical value.
+[footprint]
+width_mm = 5.08
+height_mm = 5.08
+
+[behavior]
+type = "ntc"
+# source: common 10k NTC bead (MF52 / NTC3950 class) datasheets, R25 = 10 kOhm.
+# UNVERIFIED: needs two datasheet sources
+r25_ohm = 10000.0
+# source: same class of datasheets, B(25/50) = 3950 K; the beta equation gives 33.62 kOhm at 0 C
+# and 3.59 kOhm at 50 C (docs/component-catalog.md section 5). UNVERIFIED: needs two datasheet sources
+beta = 3950.0

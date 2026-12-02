@@ -1,0 +1,34 @@
+[component]
+name = "ldr"
+display_name = "Photoresistor (LDR)"
+category = "input"
+description = "GL5528 class photoresistor, about 10 kOhm at 10 lux and above 1 MOhm in the dark. Resistance falls as the light slider rises (log scale, gamma 0.7)."
+version = "1.0"
+
+[[pins]]
+name = "a"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "b"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), disc diameter 5 mm class; not an electrical value.
+[footprint]
+width_mm = 7.62
+height_mm = 6.35
+
+[behavior]
+type = "ldr"
+# source: GL5528 datasheet (Senba), resistance at 10 lux 10-20 kOhm. Second source not in reference/.
+# UNVERIFIED: needs two datasheet sources
+r10_ohm = 10000.0
+# source: GL5528 datasheet, gamma (10-100 lux) 0.7. UNVERIFIED: needs two datasheet sources
+gamma = 0.7
+# source: GL5528 datasheet, dark resistance 1.0 MOhm min. UNVERIFIED: needs two datasheet sources
+dark_ohm = 1000000.0
+# Model limit for the brightest end of the slider (10000 lux), author's choice.
+# UNVERIFIED: needs two datasheet sources
+bright_ohm = 100.0

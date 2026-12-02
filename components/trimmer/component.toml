@@ -1,0 +1,32 @@
+[component]
+name = "trimmer"
+display_name = "Trimmer potentiometer"
+category = "input"
+description = "Multi-turn PCB trimmer potentiometer, 10 kOhm. Pins a and b are the track ends, wiper is the output. Drag the brass screw to turn it."
+version = "1.0"
+
+[[pins]]
+name = "a"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "wiper"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "b"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), 3296 style body 9.5 x 4.8 mm; not an electrical value.
+[footprint]
+width_mm = 9.53
+height_mm = 4.83
+
+[behavior]
+type = "potentiometer"
+# 10k is the common hobby value, a user choice rather than a datasheet number.
+# UNVERIFIED: needs two sources
+resistance_ohm = 10000.0
