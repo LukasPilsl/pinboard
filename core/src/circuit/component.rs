@@ -26,49 +26,30 @@ impl LedColor {
     }
 }
 
-fn default_max_current_ma() -> f64 {
-    20.0
-}
-fn default_led_series_ohm() -> f64 {
-    1.0
-}
-fn default_true() -> bool {
-    true
-}
-fn default_bounce_ms() -> f64 {
-    0.0
+/// Behavior of a component: the part model `type` plus that model's own keys (`params`).
+/// Unknown keys are rejected by the part model's `parse`, not here (serde cannot combine
+/// `deny_unknown_fields` with `flatten`).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Behavior {
+    #[serde(rename = "type")]
+    pub type_name: String,
+    #[serde(flatten)]
+    pub params: toml::Table,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
-pub enum Behavior {
-    Resistor {
-        resistance_ohm: f64,
-    },
-    Led {
-        color: LedColor,
-        /// Defaults to the color's typical value.
-        forward_voltage_v: Option<f64>,
-        #[serde(default = "default_max_current_ma")]
-        max_current_ma: f64,
-        #[serde(default = "default_led_series_ohm")]
-        series_resistance_ohm: f64,
-    },
-    Pushbutton {
-        #[serde(default = "default_true")]
-        normally_open: bool,
-        #[serde(default = "default_bounce_ms")]
-        bounce_ms: f64,
-    },
-    /// Variable resistor with a wiper: pins `a`, `wiper`, `b`; track `resistance_ohm` end to end.
-    Potentiometer {
-        resistance_ohm: f64,
-    },
-    /// 0 ohm connection between its two pins.
-    Jumper {},
-    /// Reserved for a future scripting option; rejected by validation.
-    /// Extra keys are dropped before deserializing (see `from_toml_str`).
-    Custom {},
+impl Behavior {
+    /// Set a numeric key (instance overrides such as a resistor's value).
+    pub fn set_f64(&mut self, key: &str, v: f64) {
+        self.params.insert(key.into(), toml::Value::Float(v));
+    }
+    /// Set a string key (e.g. an LED color).
+    pub fn set_str(&mut self, key: &str, v: &str) {
+        self.params
+            .insert(key.into(), toml::Value::String(v.into()));
+    }
+    pub fn remove(&mut self, key: &str) {
+        self.params.remove(key);
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -80,6 +61,9 @@ pub struct Meta {
     #[serde(default)]
     pub description: String,
     pub version: String,
+    /// Hide from the palette (wiring helpers such as the jumper).
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -108,12 +92,6 @@ pub struct Component {
     pub behavior: Behavior,
 }
 
-/// Upper bounds keep values inside what the simulator can represent sanely.
-const MAX_RESISTANCE_OHM: f64 = 1e12;
-const MAX_CURRENT_MA: f64 = 10_000.0;
-const MAX_SERIES_RESISTANCE_OHM: f64 = 1e6;
-const MAX_BOUNCE_MS: f64 = 1_000.0;
-
 fn pos(v: f64) -> bool {
     v.is_finite() && v > 0.0
 }
@@ -139,16 +117,28 @@ impl Component {
         &self.component.name
     }
 
-    /// Effective LED forward voltage (explicit value or color default).
+    /// Effective LED forward voltage (explicit value or color default); `None` for non-LEDs.
     pub fn led_forward_voltage_v(&self) -> Option<f64> {
-        match &self.behavior {
-            Behavior::Led {
-                color,
-                forward_voltage_v,
-                ..
-            } => Some(forward_voltage_v.unwrap_or(color.default_forward_voltage_v())),
-            _ => None,
+        if self.behavior.type_name != "led" {
+            return None;
         }
+        super::parts::led::forward_voltage_v(&self.behavior.params)
+    }
+
+    /// The pin always joined to `pin` inside the part (pushbutton a1-a2, jumper a-b).
+    pub fn internal_partner(&self, pin: &str) -> Option<&str> {
+        let i = self.pins.iter().position(|p| p.name == pin)?;
+        let model = super::part::parse(self).ok()?;
+        model.merged_pins().into_iter().find_map(|(a, b)| {
+            let j = if a == i {
+                b
+            } else if b == i {
+                a
+            } else {
+                return None;
+            };
+            self.pins.get(j).map(|p| p.name.as_str())
+        })
     }
 
     pub fn validate(&self) -> Result<(), Vec<String>> {
@@ -178,79 +168,10 @@ impl Component {
         if !pos(self.footprint.width_mm) || !pos(self.footprint.height_mm) {
             e.push("footprint width_mm and height_mm must be positive".into());
         }
-        let names: Vec<&str> = self.pins.iter().map(|p| p.name.as_str()).collect();
-        let n = names.len();
-        let count = |want: usize, what: &str, e: &mut Vec<String>| {
-            if n != want {
-                e.push(format!("{what} needs exactly {want} pins, found {n}"));
-            }
-        };
-        match &self.behavior {
-            Behavior::Resistor { resistance_ohm } => {
-                count(2, "resistor", &mut e);
-                if !pos(*resistance_ohm) {
-                    e.push("resistance_ohm must be positive".into());
-                } else if *resistance_ohm > MAX_RESISTANCE_OHM {
-                    e.push(format!(
-                        "resistance_ohm must be at most {MAX_RESISTANCE_OHM:e}"
-                    ));
-                }
-            }
-            Behavior::Led {
-                forward_voltage_v,
-                max_current_ma,
-                series_resistance_ohm,
-                color,
-            } => {
-                count(2, "led", &mut e);
-                if n == 2 && names != ["anode", "cathode"] {
-                    e.push("led pins must be named 'anode' then 'cathode'".into());
-                }
-                let vf = forward_voltage_v.unwrap_or(color.default_forward_voltage_v());
-                if !(0.5..=5.0).contains(&vf) {
-                    e.push("forward_voltage_v must be within 0.5..=5.0".into());
-                }
-                if !pos(*max_current_ma) {
-                    e.push("max_current_ma must be positive".into());
-                } else if *max_current_ma > MAX_CURRENT_MA {
-                    e.push(format!("max_current_ma must be at most {MAX_CURRENT_MA}"));
-                }
-                if !pos(*series_resistance_ohm) {
-                    e.push("series_resistance_ohm must be positive".into());
-                } else if *series_resistance_ohm > MAX_SERIES_RESISTANCE_OHM {
-                    e.push(format!(
-                        "series_resistance_ohm must be at most {MAX_SERIES_RESISTANCE_OHM:e}"
-                    ));
-                }
-            }
-            Behavior::Pushbutton { bounce_ms, .. } => {
-                // 4 pins: a1-a2 are always connected, b1-b2 are always connected,
-                // pressing joins side a to side b.
-                count(4, "pushbutton", &mut e);
-                if n == 4 && names != ["a1", "a2", "b1", "b2"] {
-                    e.push("pushbutton pins must be named a1, a2, b1, b2".into());
-                }
-                if !bounce_ms.is_finite() || *bounce_ms < 0.0 {
-                    e.push("bounce_ms must be >= 0".into());
-                } else if *bounce_ms > MAX_BOUNCE_MS {
-                    e.push(format!("bounce_ms must be at most {MAX_BOUNCE_MS}"));
-                }
-            }
-            Behavior::Potentiometer { resistance_ohm } => {
-                count(3, "potentiometer", &mut e);
-                if n == 3 && names != ["a", "wiper", "b"] {
-                    e.push("potentiometer pins must be named a, wiper, b".into());
-                }
-                if !pos(*resistance_ohm) {
-                    e.push("resistance_ohm must be positive".into());
-                } else if *resistance_ohm > MAX_RESISTANCE_OHM {
-                    e.push(format!(
-                        "resistance_ohm must be at most {MAX_RESISTANCE_OHM:e}"
-                    ));
-                }
-            }
-            Behavior::Jumper {} => count(2, "jumper", &mut e),
-            Behavior::Custom {} => e.push("behavior type 'custom' is not supported yet".into()),
+        if self.behavior.type_name == "custom" {
+            e.push("behavior type 'custom' is not supported yet".into());
+        } else if let Err(m) = super::part::parse(self) {
+            e.push(m);
         }
         if e.is_empty() {
             Ok(())

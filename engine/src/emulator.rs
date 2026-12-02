@@ -94,15 +94,13 @@ pub enum Command {
         spec: Box<CircuitSpec>,
         extra: Vec<Component>,
     },
-    /// Press or release a pushbutton instance of the circuit.
-    SetButton {
+    /// Set a named input of a part instance (`pressed` of a pushbutton, `position` of a
+    /// potentiometer, ...). The value is coerced into the input's range; unknown ids and
+    /// inputs are ignored. Remembered across circuit rebuilds and resets.
+    SetInput {
         component_id: String,
-        pressed: bool,
-    },
-    /// Move the wiper of a potentiometer instance of the circuit (0..=1).
-    SetPosition {
-        component_id: String,
-        position: f64,
+        input: String,
+        value: f64,
     },
     /// External digital stimulus on an Arduino pin (`None` releases it).
     SetPin {
@@ -166,6 +164,8 @@ pub struct Snapshot {
     pub pwm_duty: Vec<Option<f32>>,
     /// LEDs of the circuit, sorted by id; brightness is averaged over the last slice.
     pub leds: Vec<LedState>,
+    /// Instantaneous output values per part instance (`brightness`, ...), by instance id.
+    pub part_outputs: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f64>>,
     /// Pins over the overcurrent limit (empty without a circuit).
     pub circuit_warnings: Vec<String>,
     /// Nets with a component pin but no path to a source.
@@ -285,8 +285,8 @@ struct Worker {
     spec: Option<CircuitSpec>,
     extra: Vec<Component>,
     live: Option<Live>,
-    buttons: HashMap<String, bool>,
-    positions: HashMap<String, f64>,
+    /// Last value set per (instance id, input name); re-applied when the circuit is rebuilt.
+    inputs: HashMap<(String, String), f64>,
     /// Duty measurement: (cycles in window, per pin (high cycles, edges)) not yet published.
     duty_acc: (u64, Vec<(u64, u32)>),
     snap: Snapshot,
@@ -305,8 +305,7 @@ impl Worker {
             spec: None,
             extra: Vec::new(),
             live: None,
-            buttons: HashMap::new(),
-            positions: HashMap::new(),
+            inputs: HashMap::new(),
             duty_acc: (0, Vec::new()),
             snap: Snapshot::default(),
             speed: 1.0,
@@ -486,29 +485,15 @@ impl Worker {
                 }
                 self.refresh();
             }
-            Command::SetPosition {
+            Command::SetInput {
                 component_id,
-                position,
+                input,
+                value,
             } => {
                 if let Some(l) = &mut self.live {
-                    let _ = l.circuit.set_position(&component_id, position);
+                    let _ = l.circuit.set_input(&component_id, &input, value);
                 }
-                self.positions.insert(component_id, position);
-                if let (Some(l), Some(s)) = (&mut self.live, &self.session) {
-                    if let Some(e) = l.after_chunk(&s.mcu, 0) {
-                        self.snap.circuit_error = Some(e);
-                    }
-                }
-                self.refresh();
-            }
-            Command::SetButton {
-                component_id,
-                pressed,
-            } => {
-                if let Some(l) = &mut self.live {
-                    let _ = l.circuit.set_pressed(&component_id, pressed);
-                }
-                self.buttons.insert(component_id, pressed);
+                self.inputs.insert((component_id, input), value);
                 if let (Some(l), Some(s)) = (&mut self.live, &self.session) {
                     if let Some(e) = l.after_chunk(&s.mcu, 0) {
                         self.snap.circuit_error = Some(e);
@@ -649,11 +634,8 @@ impl Worker {
         };
         match Circuit::build(&s.board, lib, spec) {
             Ok(mut c) => {
-                for (id, p) in &self.buttons {
-                    let _ = c.set_pressed(id, *p);
-                }
-                for (id, p) in &self.positions {
-                    let _ = c.set_position(id, *p);
+                for ((id, input), v) in &self.inputs {
+                    let _ = c.set_input(id, input, *v);
                 }
                 let mut l = Live {
                     circuit: c,
@@ -744,6 +726,11 @@ impl Worker {
                     .collect();
                 leds.sort_by(|a, b| a.id.cmp(&b.id));
                 self.snap.leds = leds;
+                self.snap.part_outputs = st
+                    .part_outputs
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
                 self.snap.circuit_warnings = st.overcurrent.clone();
                 self.snap.floating = st.floating_nets.len();
             }
@@ -1188,9 +1175,10 @@ mod tests {
         w.handle(Command::Run);
         w.slice();
         assert!(level(&w), "released reads high");
-        w.handle(Command::SetButton {
+        w.handle(Command::SetInput {
             component_id: "btn".into(),
-            pressed: true,
+            input: "pressed".into(),
+            value: 1.0,
         });
         w.slice();
         assert!(!level(&w), "pressed reads low");
@@ -1199,9 +1187,10 @@ mod tests {
         pullup(&w);
         w.slice();
         assert!(!level(&w), "still pressed after reset");
-        w.handle(Command::SetButton {
+        w.handle(Command::SetInput {
             component_id: "btn".into(),
-            pressed: false,
+            input: "pressed".into(),
+            value: 0.0,
         });
         w.slice();
         assert!(level(&w));

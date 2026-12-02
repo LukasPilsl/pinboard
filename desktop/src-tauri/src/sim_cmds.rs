@@ -104,22 +104,25 @@ impl Backend {
         Ok(())
     }
 
-    /// External input on a circuit part: a pushbutton is pressed when `value >= 0.5`; a
-    /// potentiometer wiper moves to `value` (0..=1, clamped). The part kind is not known here,
-    /// so both commands are sent and the one that does not match the part is ignored.
-    pub fn sim_set_input(&self, part_id: &str, value: f64) -> Result<(), String> {
+    /// Set a named input of a circuit part (`pressed`, `position`, ...); see `PartModel::inputs`.
+    pub fn sim_set_part_input(&self, part_id: &str, input: &str, value: f64) -> Result<(), String> {
         if !value.is_finite() {
             return Err("input value must be finite".into());
         }
-        self.lock().controller.emu.send(Command::SetButton {
+        self.lock().controller.emu.send(Command::SetInput {
             component_id: part_id.to_string(),
-            pressed: value >= 0.5,
-        });
-        self.lock().controller.emu.send(Command::SetPosition {
-            component_id: part_id.to_string(),
-            position: value.clamp(0.0, 1.0),
+            input: input.to_string(),
+            value,
         });
         Ok(())
+    }
+
+    /// Legacy single-value input: a pushbutton is pressed when `value >= 0.5`; a potentiometer
+    /// wiper moves to `value` (0..=1, clamped). The part kind is not known here, so both inputs
+    /// are sent and the one the part does not have is ignored.
+    pub fn sim_set_input(&self, part_id: &str, value: f64) -> Result<(), String> {
+        self.sim_set_part_input(part_id, "pressed", f64::from(u8::from(value >= 0.5)))?;
+        self.sim_set_part_input(part_id, "position", value.clamp(0.0, 1.0))
     }
 
     pub fn sim_run(&self) {
@@ -255,6 +258,16 @@ pub fn sim_load_hex(b: State<Backend>, path: String, board: Option<String>) -> R
 #[tauri::command]
 pub fn sim_set_input(b: State<Backend>, part_id: String, value: f64) -> Result<(), String> {
     b.sim_set_input(&part_id, value)
+}
+
+#[tauri::command]
+pub fn sim_set_part_input(
+    b: State<Backend>,
+    part_id: String,
+    input: String,
+    value: f64,
+) -> Result<(), String> {
+    b.sim_set_part_input(&part_id, &input, value)
 }
 #[tauri::command]
 pub fn sim_run(b: State<Backend>) {

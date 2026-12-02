@@ -1,10 +1,10 @@
 //! Circuit: board pins + breadboard + components -> nets -> DC solve -> MCU pin levels.
-use super::behavior::{kind_of, Kind};
 use super::breadboard::{de_breadboards, BreadboardSpec, Hole};
 use super::component_loader::ComponentLibrary;
 use super::netlist::{
     board_pin_names, Leg, Netlist, NetlistError, NetlistSpec, Node, PinRef, Wire,
 };
+use super::part::{self, Inputs, Outputs, PartModel};
 use super::solver::{solve, Element, SolveError, SolverOptions};
 use crate::board::Board;
 use crate::mcu::bus::PinBus;
@@ -67,6 +67,11 @@ pub enum CircuitError {
         b: String,
     },
     UnknownInstance(String),
+    /// The instance exists but has no such input.
+    UnknownInput {
+        id: String,
+        input: String,
+    },
 }
 
 impl std::fmt::Display for CircuitError {
@@ -81,6 +86,9 @@ impl std::fmt::Display for CircuitError {
             CircuitError::UnsupportedBehavior { id, reason } => write!(f, "{id}: {reason}"),
             CircuitError::ShortCircuit { a, b } => write!(f, "short circuit between {a} and {b}"),
             CircuitError::UnknownInstance(c) => write!(f, "unknown instance {c}"),
+            CircuitError::UnknownInput { id, input } => {
+                write!(f, "{id} has no input {input}")
+            }
         }
     }
 }
@@ -99,8 +107,10 @@ pub struct CircuitState {
     pub net_voltages: Vec<Option<f64>>,
     /// Current per component instance in mA (a->b, anode->cathode); jumpers report 0.
     pub component_ma: HashMap<String, f64>,
-    /// LED brightness 0..=1 = clamp(I / max_current_ma).
+    /// Brightness 0..=1 of every part with a `brightness` output (LEDs).
     pub led_brightness: HashMap<String, f64>,
+    /// Output values per component instance (only parts that have outputs).
+    pub part_outputs: HashMap<String, Outputs>,
     /// Current each MCU pin sources into the circuit, mA (negative = sinks), by pin name.
     pub mcu_pin_ma: Vec<(String, f64)>,
     /// Pins with |current| above `SolverOptions::overcurrent_ma`.
@@ -112,11 +122,9 @@ pub struct CircuitState {
 
 struct Part {
     id: String,
-    kind: Kind,
+    model: Box<dyn PartModel>,
     nets: Vec<usize>,
-    pressed: bool,
-    /// Potentiometer wiper, 0..=1.
-    position: f64,
+    inputs: Inputs,
 }
 
 struct McuPin {
@@ -173,7 +181,7 @@ impl Circuit {
             }
         }
         let mut ids = BTreeSet::new();
-        let mut kinds = Vec::new();
+        let mut models = Vec::new();
         for pc in &spec.components {
             if !ids.insert(pc.id.clone()) {
                 return Err(CircuitError::DuplicateId(pc.id.clone()));
@@ -181,7 +189,7 @@ impl Circuit {
             let comp = lib
                 .get(&pc.component)
                 .ok_or_else(|| CircuitError::UnknownComponent(pc.component.clone()))?;
-            let kind = kind_of(comp).map_err(|reason| CircuitError::UnsupportedBehavior {
+            let model = part::parse(comp).map_err(|reason| CircuitError::UnsupportedBehavior {
                 id: pc.id.clone(),
                 reason,
             })?;
@@ -192,7 +200,7 @@ impl Circuit {
                 }
                 .into());
             }
-            if !matches!(kind, Kind::Jumper) && pc.holes.iter().any(|h| h.0 != pc.holes[0].0) {
+            if !model.spans_breadboards() && pc.holes.iter().any(|h| h.0 != pc.holes[0].0) {
                 return Err(CircuitError::LegsOnDifferentBreadboards(pc.id.clone()));
             }
             for (p, (bb, hole)) in comp.pins.iter().zip(&pc.holes) {
@@ -202,7 +210,7 @@ impl Circuit {
                     hole: *hole,
                 });
             }
-            kinds.push((pc, comp, kind));
+            models.push((pc, comp, model));
         }
         let netlist = ns.build()?;
         let nets = netlist.nets();
@@ -214,22 +222,26 @@ impl Circuit {
         }
         let mut class: Vec<usize> = (0..nets.len()).collect();
         let mut parts = Vec::new();
-        for (pc, comp, kind) in kinds {
+        for (pc, comp, model) in models {
             let pnets: Vec<usize> = comp
                 .pins
                 .iter()
                 .map(|p| node_net[&Node::Pin(PinRef::new(&pc.id, &p.name))])
                 .collect();
-            for (i, j) in kind.merged_pins() {
+            for (i, j) in model.merged_pins() {
                 let (a, b) = (find(&mut class, pnets[i]), find(&mut class, pnets[j]));
                 class[a] = b;
             }
+            let inputs = model
+                .inputs()
+                .iter()
+                .map(|s| (s.name.to_string(), s.default))
+                .collect();
             parts.push(Part {
                 id: pc.id.clone(),
-                kind,
+                model,
                 nets: pnets,
-                pressed: false,
-                position: 0.5,
+                inputs,
             });
         }
         let mut rails = Vec::new();
@@ -295,37 +307,40 @@ impl Circuit {
         self.state.as_ref()
     }
 
-    /// Press or release a pushbutton instance; the next `update` re-solves.
-    pub fn set_pressed(&mut self, id: &str, pressed: bool) -> Result<(), CircuitError> {
+    /// Set an input of a placed part (value is coerced into the input's range); the next
+    /// `update` re-solves.
+    pub fn set_input(&mut self, id: &str, input: &str, value: f64) -> Result<(), CircuitError> {
         let p = self
             .parts
             .iter_mut()
-            .find(|p| p.id == id && matches!(p.kind, Kind::Button { .. }))
+            .find(|p| p.id == id)
             .ok_or_else(|| CircuitError::UnknownInstance(id.into()))?;
-        if p.pressed != pressed {
-            p.pressed = pressed;
+        let spec = p
+            .model
+            .inputs()
+            .iter()
+            .find(|s| s.name == input)
+            .ok_or_else(|| CircuitError::UnknownInput {
+                id: id.into(),
+                input: input.into(),
+            })?;
+        let v = spec.sanitize(value);
+        if p.inputs.insert(input.to_string(), v) != Some(v) {
             self.dirty = true;
         }
         Ok(())
     }
 
-    /// Set a potentiometer wiper (0 = at pin a, 1 = at pin b, clamped); the next `update` re-solves.
+    /// Press or release a pushbutton instance (`pressed` input).
+    pub fn set_pressed(&mut self, id: &str, pressed: bool) -> Result<(), CircuitError> {
+        self.set_input(id, "pressed", f64::from(u8::from(pressed)))
+            .map_err(|_| CircuitError::UnknownInstance(id.into()))
+    }
+
+    /// Set a potentiometer wiper (`position` input; 0 = at pin a, 1 = at pin b, clamped).
     pub fn set_position(&mut self, id: &str, position: f64) -> Result<(), CircuitError> {
-        let p = self
-            .parts
-            .iter_mut()
-            .find(|p| p.id == id && matches!(p.kind, Kind::Pot { .. }))
-            .ok_or_else(|| CircuitError::UnknownInstance(id.into()))?;
-        let position = if position.is_finite() {
-            position.clamp(0.0, 1.0)
-        } else {
-            0.5
-        };
-        if p.position != position {
-            p.position = position;
-            self.dirty = true;
-        }
-        Ok(())
+        self.set_input(id, "position", position)
+            .map_err(|_| CircuitError::UnknownInstance(id.into()))
     }
 
     /// Voltage of a node (e.g. a board pin) in a state.
@@ -359,26 +374,19 @@ impl Circuit {
             .iter()
             .map(|&(n, v)| (node(self.class[n]), v))
             .collect();
-        enum Tag {
-            Part(usize),
-            Pin(usize),
-            Skip,
-        }
         let mut elements: Vec<Element> = Vec::new();
-        let mut tags: Vec<Tag> = Vec::new();
-        for (i, p) in self.parts.iter().enumerate() {
+        // Per part: dense nodes per pin and the index of its first element (reported current).
+        let mut part_nodes: Vec<Vec<usize>> = Vec::new();
+        let mut first_el: Vec<Option<usize>> = Vec::new();
+        for p in &self.parts {
             let ns: Vec<usize> = p.nets.iter().map(|&n| node(self.class[n])).collect();
-            for (k, e) in p
-                .kind
-                .elements(&ns, p.pressed, p.position, o)
-                .into_iter()
-                .enumerate()
-            {
-                elements.push(e);
-                // A potentiometer reports the a-wiper segment only.
-                tags.push(if k == 0 { Tag::Part(i) } else { Tag::Skip });
-            }
+            let before = elements.len();
+            p.model.stamp(&ns, &p.inputs, o, &mut elements);
+            first_el.push((elements.len() > before).then_some(before));
+            part_nodes.push(ns);
         }
+        // (element index, MCU pin index)
+        let mut pin_els: Vec<(usize, usize)> = Vec::new();
         for (i, p) in self.pins.iter().enumerate() {
             let Some(pin) = pins.pin(p.index) else {
                 continue;
@@ -401,7 +409,7 @@ impl Circuit {
                 volts,
                 ohm,
             });
-            tags.push(Tag::Pin(i));
+            pin_els.push((elements.len() - 1, i));
         }
         let sol = solve(dense.len(), &fixed, &elements, o)?;
         let mut st = CircuitState {
@@ -416,9 +424,16 @@ impl Circuit {
                 }
             }
         }
-        for p in &self.parts {
-            if matches!(p.kind, Kind::Jumper) {
-                st.component_ma.insert(p.id.clone(), 0.0);
+        for (i, p) in self.parts.iter().enumerate() {
+            let ma = first_el[i].map_or(0.0, |k| sol.currents[k] * 1e3);
+            st.component_ma.insert(p.id.clone(), ma);
+            let mut out = Outputs::new();
+            p.model.outputs(ma, &part_nodes[i], &sol, &mut out);
+            if let Some(&b) = out.get("brightness") {
+                st.led_brightness.insert(p.id.clone(), b);
+            }
+            if !out.is_empty() {
+                st.part_outputs.insert(p.id.clone(), out);
             }
             for &n in &p.nets {
                 if let Some(&d) = dense.get(&self.class[n]) {
@@ -430,26 +445,13 @@ impl Circuit {
         }
         st.floating_nets.sort_unstable();
         st.floating_nets.dedup();
-        for (tag, &amps) in tags.iter().zip(&sol.currents) {
-            let ma = amps * 1e3;
-            match *tag {
-                Tag::Part(i) => {
-                    let p = &self.parts[i];
-                    st.component_ma.insert(p.id.clone(), ma);
-                    if let Kind::Led { max_ma, .. } = p.kind {
-                        let b = if max_ma > 0.0 { ma / max_ma } else { 0.0 };
-                        st.led_brightness.insert(p.id.clone(), b.clamp(0.0, 1.0));
-                    }
-                }
-                Tag::Skip => {}
-                Tag::Pin(i) => {
-                    let name = self.pins[i].name.clone();
-                    if ma.abs() > o.overcurrent_ma {
-                        st.overcurrent.push(name.clone());
-                    }
-                    st.mcu_pin_ma.push((name, ma));
-                }
+        for &(k, i) in &pin_els {
+            let ma = sol.currents[k] * 1e3;
+            let name = self.pins[i].name.clone();
+            if ma.abs() > o.overcurrent_ma {
+                st.overcurrent.push(name.clone());
             }
+            st.mcu_pin_ma.push((name, ma));
         }
         Ok(st)
     }

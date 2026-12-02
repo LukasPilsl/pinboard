@@ -8,7 +8,7 @@ use pinboard_core::circuit::breadboard::{
     Breadboard, BreadboardId, BreadboardPreset, BreadboardSpec, Hole,
 };
 use pinboard_core::circuit::circuit::{Circuit, CircuitSpec, PlacedComponent};
-use pinboard_core::circuit::component::{Behavior, Component, LedColor};
+use pinboard_core::circuit::component::{Component, LedColor};
 use pinboard_core::circuit::component_loader::ComponentLibrary;
 use pinboard_core::circuit::grid::{GridError, GridPos, Workspace, PITCH_MM};
 use pinboard_core::circuit::netlist::{Node, PinRef, Wire};
@@ -20,19 +20,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 /// Projects with more components or wires than this are refused on load.
 pub const MAX_ITEMS: usize = 10_000;
-
-/// The pin joined to `pin` inside its part: pushbutton a1-a2 and b1-b2, jumper a-b.
-fn internal_partner(b: &Behavior, pin: &str) -> Option<&'static str> {
-    match (b, pin) {
-        (Behavior::Pushbutton { .. }, "a1") => Some("a2"),
-        (Behavior::Pushbutton { .. }, "a2") => Some("a1"),
-        (Behavior::Pushbutton { .. }, "b1") => Some("b2"),
-        (Behavior::Pushbutton { .. }, "b2") => Some("b1"),
-        (Behavior::Jumper {}, "a") => Some("b"),
-        (Behavior::Jumper {}, "b") => Some("a"),
-        _ => None,
-    }
-}
 
 /// Breadboard size catalogue (old name of `BreadboardPreset`; serialized names are unchanged).
 pub type BreadboardKind = BreadboardPreset;
@@ -97,23 +84,20 @@ impl PlacedPart {
     fn instance(&self, base: &Component) -> Result<(String, Option<Component>), String> {
         let mut c = base.clone();
         let mut tag = None;
-        match (&mut c.behavior, self.resistance_ohm, self.color) {
-            (Behavior::Resistor { resistance_ohm }, Some(r), _) => {
-                *resistance_ohm = r;
+        match (
+            c.behavior.type_name.as_str(),
+            self.resistance_ohm,
+            self.color,
+        ) {
+            ("resistor", Some(r), _) => {
+                c.behavior.set_f64("resistance_ohm", r);
                 tag = Some(format!("{r}ohm"));
             }
-            (
-                Behavior::Led {
-                    color,
-                    forward_voltage_v,
-                    ..
-                },
-                _,
-                Some(col),
-            ) => {
-                *color = col;
-                *forward_voltage_v = None;
-                tag = Some(format!("{col:?}").to_lowercase());
+            ("led", _, Some(col)) => {
+                let name = format!("{col:?}").to_lowercase();
+                c.behavior.set_str("color", &name);
+                c.behavior.remove("forward_voltage_v");
+                tag = Some(name);
             }
             _ => {}
         }
@@ -538,7 +522,7 @@ impl Project {
             let partner_connected = self
                 .part(&r.component)
                 .and_then(|p| lib.get(&p.component))
-                .and_then(|d| internal_partner(&d.behavior, &r.pin))
+                .and_then(|d| d.internal_partner(&r.pin))
                 .is_some_and(|q| joined.contains(&(r.component.clone(), q.to_string())));
             if !partner_connected {
                 out.push(format!(
@@ -1054,6 +1038,25 @@ mod tests {
         pins.set_mcu(d13, true, false, false);
         let st = c.solve(&pins).unwrap();
         assert!(st.led_brightness["led1"] < 0.01);
+    }
+
+    #[test]
+    fn saved_sample_with_overrides_still_loads() {
+        // A project file as saved before the part registry: instance overrides by field name.
+        let saved = r#"{"board":"uno","components":[
+            {"id":"led1","component":"led","origin":[0,{"Strip":{"col":"b","row":10}}],"color":"blue"},
+            {"id":"r1","component":"resistor","origin":[0,{"Strip":{"col":"c","row":11}}],"resistance_ohm":330.0}]}"#;
+        let p: Project = serde_json::from_str(saved).unwrap();
+        let l = lib();
+        let spec = p.to_circuit_spec(&l).unwrap();
+        assert_eq!(spec.components[0].component, "led@blue");
+        assert_eq!(spec.components[1].component, "resistor@330ohm");
+        let inst = p.instance_library(&l);
+        let led = inst.get("led@blue").unwrap();
+        assert_eq!(led.behavior.params["color"].as_str(), Some("blue"));
+        assert_eq!(led.led_forward_voltage_v(), Some(3.0));
+        let r = inst.get("resistor@330ohm").unwrap();
+        assert_eq!(r.behavior.params["resistance_ohm"].as_float(), Some(330.0));
     }
 
     #[test]

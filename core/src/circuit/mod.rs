@@ -1,6 +1,5 @@
 //! Circuit layer (GUI-free): breadboard model, net calculation, grid placement, components,
 //! and the DC solver that couples them to MCU pins.
-pub mod behavior;
 pub mod breadboard;
 #[allow(clippy::module_inception)]
 pub mod circuit;
@@ -8,6 +7,8 @@ pub mod component;
 pub mod component_loader;
 pub mod grid;
 pub mod netlist;
+pub mod part;
+pub mod parts;
 pub mod solver;
 
 pub use breadboard::{

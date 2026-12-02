@@ -59,15 +59,17 @@ impl Controller {
             return;
         }
         if let Some(old) = self.pressed.take() {
-            self.emu.send(Command::SetButton {
+            self.emu.send(Command::SetInput {
                 component_id: old,
-                pressed: false,
+                input: "pressed".into(),
+                value: 0.0,
             });
         }
         if let Some(id) = pressed {
-            self.emu.send(Command::SetButton {
+            self.emu.send(Command::SetInput {
                 component_id: id.to_string(),
-                pressed: true,
+                input: "pressed".into(),
+                value: 1.0,
             });
             self.pressed = Some(id.to_string());
         }

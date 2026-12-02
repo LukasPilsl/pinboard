@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
+    gen_component_list();
     stage_discovery();
     tauri_build::build()
 }
@@ -72,4 +73,28 @@ fn stage_discovery() {
                 .expect("chmod sidecar");
         }
     }
+}
+
+/// Writes `$OUT_DIR/components_gen.rs` with `COMPONENT_TOMLS`, one `include_str!` per
+/// `components/*/component.toml`, so adding a component folder needs no Rust edit.
+fn gen_component_list() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let dir = manifest.join("../../components");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .expect("read components dir")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path().join("component.toml"))
+        .filter(|p| p.is_file())
+        .collect();
+    files.sort();
+    let mut src = String::from("pub const COMPONENT_TOMLS: &[&str] = &[\n");
+    for f in files {
+        let f = f.canonicalize().expect("canonical component path");
+        println!("cargo:rerun-if-changed={}", f.display());
+        src.push_str(&format!("    include_str!({:?}),\n", f.to_str().unwrap()));
+    }
+    src.push_str("];\n");
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("components_gen.rs");
+    std::fs::write(out, src).expect("write components_gen.rs");
 }

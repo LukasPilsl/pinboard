@@ -1,5 +1,6 @@
-use pinboard_core::circuit::component::{Behavior, Component, LedColor};
+use pinboard_core::circuit::component::Component;
 use pinboard_core::circuit::component_loader::ComponentLibrary;
+use pinboard_core::circuit::part;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -26,14 +27,22 @@ fn err(s: &str) -> String {
 #[test]
 fn shipped_components_load() {
     let lib = ComponentLibrary::scan(dir()).unwrap();
-    assert_eq!(lib.len(), 5);
-    for n in ["led", "pushbutton", "resistor", "jumper", "potentiometer"] {
-        assert!(lib.get(n).is_some(), "{n}");
+    let mut folders: Vec<String> = fs::read_dir(dir())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().join("component.toml").is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    folders.sort();
+    let names: Vec<&str> = lib.names().collect();
+    assert_eq!(names, folders);
+    for n in &names {
+        let t = &lib.get(n).unwrap().behavior.type_name;
+        assert!(part::find(t).is_some(), "{n}: part type {t} not registered");
     }
-    assert!(matches!(
-        lib.get("resistor").unwrap().behavior,
-        Behavior::Resistor { resistance_ohm } if resistance_ohm == 220.0
-    ));
+    let r = &lib.get("resistor").unwrap().behavior;
+    assert_eq!(r.type_name, "resistor");
+    assert_eq!(r.params["resistance_ohm"].as_float(), Some(220.0));
 }
 
 #[test]
@@ -75,11 +84,11 @@ fn led_colors_and_defaults() {
     let l = led("forward_voltage_v=6.0", "red");
     assert!(l.unwrap_err().contains("0.5..=5.0"));
     let b = led("", "blue").unwrap();
-    assert!(matches!(
-        b.behavior,
-        Behavior::Led { color: LedColor::Blue, max_current_ma, series_resistance_ohm, .. }
-            if max_current_ma == 20.0 && series_resistance_ohm == 1.0
-    ));
+    assert_eq!(b.behavior.type_name, "led");
+    assert_eq!(b.behavior.params["color"].as_str(), Some("blue"));
+    // Defaults are applied by the model; the TOML keys stay as written.
+    assert!(!b.behavior.params.contains_key("max_current_ma"));
+    assert_eq!(b.led_forward_voltage_v(), Some(3.0));
 }
 
 fn tmp(tag: &str) -> PathBuf {
