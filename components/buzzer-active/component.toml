@@ -1,0 +1,29 @@
+[component]
+name = "buzzer-active"
+display_name = "Active buzzer"
+category = "output"
+description = "5 V active piezo buzzer with built-in oscillator that sounds whenever it is powered. Polarity matters: plus to the positive side."
+version = "1.0"
+
+[[pins]]
+name = "plus"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "minus"
+x_mm = 7.62
+y_mm = 0.0
+
+# source: 12 mm round buzzer, 7.62 mm lead pitch (common module size); layout on the 2.54 mm grid.
+[footprint]
+width_mm = 12.7
+height_mm = 12.7
+
+[behavior]
+type = "buzzer_active"
+# 5 V / 150 ohm = 33 mA, in the ~30 mA class of 5 V active buzzers (docs/component-catalog.md
+# proposes ~100 ohm, which gives 50 mA). UNVERIFIED: needs two datasheet sources
+resistance_ohm = 150.0
+# source: docs/component-catalog.md known answer (sounds above 2 V). UNVERIFIED: needs two datasheet sources
+min_voltage_v = 2.0

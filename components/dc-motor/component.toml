@@ -1,0 +1,30 @@
+[component]
+name = "dc-motor"
+display_name = "DC motor"
+category = "output"
+description = "Small hobby DC motor, 3 to 6 V class. Speed follows the voltage across it and reverses with polarity."
+version = "1.0"
+
+[[pins]]
+name = "a"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "b"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: 130-size hobby motor can (about 15 x 20 mm), terminals at the top end; 2.54 mm grid.
+[footprint]
+width_mm = 15.24
+height_mm = 20.32
+
+[behavior]
+type = "dc_motor"
+# source: docs/component-catalog.md (5 V across 20 ohm gives 250 mA). UNVERIFIED: needs two datasheet sources
+resistance_ohm = 20.0
+# UNVERIFIED: needs two datasheet sources (typical 130 motor 3 to 6 V)
+rated_voltage_v = 6.0
+# UNVERIFIED: needs two datasheet sources (typical 130 motor, order of magnitude only)
+no_load_rpm = 10000.0
