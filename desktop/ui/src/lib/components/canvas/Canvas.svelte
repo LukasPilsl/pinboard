@@ -33,6 +33,7 @@
   } from '../../circuit/geometry';
   import type { CircuitStore } from '../../circuit/store.svelte';
   import { sim } from '../../sim/sim.svelte';
+  import { mergeOutputs } from '../../sim/outputs';
   import type { BB } from '../../circuit/types';
   import {
     WIRE_COLORS,
@@ -692,7 +693,7 @@
           {@const g = store.geom(p)}
           {@const def = store.defs[p.component]}
           {#if g && def}
-            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props}  inputs={sim.inputs[p.id]} outputs={{ brightness: sim.brightness[p.id] ?? (store.lit[p.id] ? 1 : 0) }} hotPin={hoverPinOf(p.id)} />
+            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props}  inputs={sim.inputs[p.id]} outputs={mergeOutputs(sim.partOutputs, p.id, sim.brightness[p.id], !!store.lit[p.id])} hotPin={hoverPinOf(p.id)} />
           {/if}
         {/each}
 

@@ -3,6 +3,7 @@ use crate::state::{Backend, ACTIVITY_HOLD, SNAPSHOT_INTERVAL, SPEED_MAX, SPEED_M
 use pinboard_engine::emulator::Command;
 use pinboard_engine::state::board_toml;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -63,6 +64,25 @@ pub struct SimSnapshot {
     pub error: Option<String>,
     pub circuit_error: Option<String>,
     pub mcycles_per_s: f64,
+    /// Per-part named outputs (`speed`, `rpm`, `sounding`, `brightness_1`, ...) by part id.
+    /// Parts without outputs are omitted; non-finite values are dropped (JSON has no NaN).
+    pub part_outputs: BTreeMap<String, BTreeMap<String, f64>>,
+}
+
+/// Engine part outputs -> snapshot field: drops non-finite values and parts left empty.
+pub fn part_outputs_dto(
+    src: &BTreeMap<String, BTreeMap<String, f64>>,
+) -> BTreeMap<String, BTreeMap<String, f64>> {
+    src.iter()
+        .filter_map(|(id, o)| {
+            let o: BTreeMap<String, f64> = o
+                .iter()
+                .filter(|(_, v)| v.is_finite())
+                .map(|(k, v)| (k.clone(), *v))
+                .collect();
+            (!o.is_empty()).then(|| (id.clone(), o))
+        })
+        .collect()
 }
 
 impl Backend {
@@ -230,6 +250,7 @@ impl Backend {
             error: s.error,
             circuit_error: s.circuit_error.or_else(|| g.controller.build_error.clone()),
             mcycles_per_s: s.mcycles_per_s,
+            part_outputs: part_outputs_dto(&s.part_outputs),
         })
     }
 }
@@ -408,6 +429,56 @@ mod tests {
             cycles(&b)
         );
         b.sim_stop();
+    }
+
+    #[test]
+    fn part_outputs_dto_drops_empty_and_non_finite() {
+        let mut src = BTreeMap::new();
+        src.insert(
+            "m1".to_string(),
+            BTreeMap::from([("rpm".to_string(), 120.0), ("bad".to_string(), f64::NAN)]),
+        );
+        src.insert(
+            "x".to_string(),
+            BTreeMap::from([("bad".to_string(), f64::INFINITY)]),
+        );
+        src.insert("empty".to_string(), BTreeMap::new());
+        let d = part_outputs_dto(&src);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d["m1"], BTreeMap::from([("rpm".to_string(), 120.0)]));
+    }
+
+    /// A circuit with an LED yields `part_outputs` in the serialized snapshot.
+    #[test]
+    fn snapshot_serializes_part_outputs_for_led() {
+        use pinboard_core::board::Board;
+        use pinboard_engine::project::Project;
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        let hex = b.data_dir.join("firmware/out/blink_uno.hex");
+        b.sim_load_hex(hex.to_str().unwrap(), Some("uno")).unwrap();
+        let board = Board::load(board_toml(&b.data_dir, "uno")).unwrap();
+        let mut p = Project::default_for("uno", &board);
+        pinboard_engine::quickstart::place_blink_demo(&mut p, &b.lib).unwrap();
+        b.sim_apply_schematic(serde_json::to_value(&p).unwrap())
+            .unwrap();
+        b.sim_set_speed(0.01).unwrap();
+        b.sim_run();
+        let start = Instant::now();
+        let mut now = start;
+        let mut json = None;
+        while json.is_none() && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+            now += Duration::from_millis(40);
+            if let Some(s) = b.poll_snapshot(now) {
+                if s.part_outputs.contains_key("led1") {
+                    json = Some(serde_json::to_value(&s).unwrap());
+                }
+            }
+        }
+        b.sim_stop();
+        let json = json.expect("no snapshot carried part_outputs for led1");
+        assert!(json["part_outputs"]["led1"]["brightness"].is_number());
     }
 
     #[test]

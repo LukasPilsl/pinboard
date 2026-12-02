@@ -71,4 +71,22 @@ describe('sim store stop', () => {
     expect(sim.snap?.cycles).toBe(500);
     expect(internals.targets).toEqual({ led1: 1 });
   });
+
+  it('stores part_outputs from snapshots and clears them on stop and when unloaded', async () => {
+    const { sim } = await import('./sim.svelte');
+    sim.start();
+    h.onSnapshot!({ ...snap(1000, 0), part_outputs: { m1: { rpm: 120 } } });
+    expect(sim.partOutputs).toEqual({ m1: { rpm: 120 } });
+    h.onSnapshot!(snap(2000, 0)); // field omitted -> empty
+    expect(sim.partOutputs).toEqual({});
+    h.onSnapshot!({ ...snap(3000, 0), part_outputs: { m1: { rpm: 5 } } });
+    const stopped = sim.stop();
+    expect(sim.partOutputs).toEqual({});
+    h.onSnapshot!({ ...snap(3100, 0), part_outputs: { m1: { rpm: 5 } } }); // stale, ignored
+    expect(sim.partOutputs).toEqual({});
+    h.resolveStop!();
+    await stopped;
+    h.onSnapshot!({ ...snap(0, 0), loaded: false, part_outputs: { m1: { rpm: 5 } } });
+    expect(sim.partOutputs).toEqual({});
+  });
 });

@@ -46,6 +46,7 @@
   data-component={def.name}
   data-lit={lit}
   data-level={level.toFixed(2)}
+  data-outputs={JSON.stringify(outputs)}
   data-pressed={pressed}
   opacity={state ? 0.78 : 1}
   transform={`translate(${origin[0]} ${origin[1]}) rotate(${turns * 90})`}

@@ -49,6 +49,8 @@ export interface SimSnapshot {
   error: string | null;
   circuit_error: string | null;
   mcycles_per_s: number;
+  /** Named outputs per part id (`rpm`, `sounding`, ...); parts without outputs are omitted. */
+  part_outputs?: Record<string, Record<string, number>>;
 }
 
 export const SPEED_MIN = 0.01;

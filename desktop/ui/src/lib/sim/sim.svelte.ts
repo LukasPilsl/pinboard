@@ -5,6 +5,7 @@ import type { CircuitStore } from '../circuit/store.svelte';
 import { serial } from '../program/serialStore.svelte';
 import type { SimSnapshot } from '../types';
 import { ease } from './ease';
+import type { PartOutputs } from './outputs';
 import { describeLevel, pinIndex } from './pinmap';
 
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -21,6 +22,8 @@ class SimStore {
   brightness = $state<Record<string, number>>({});
   /** Input values by part id then input name (`pressed`, `position`, ...). Missing: the part module's default. */
   inputs = $state<Record<string, Record<string, number>>>({});
+  /** Latest engine `part_outputs` by part id then output name; empty when stopped. */
+  partOutputs = $state<PartOutputs>({});
   private targets: Record<string, number> = {};
   /** Set from Stop until `simStop()` resolves: snapshots from before the stop must not relight LEDs. */
   private stopping = false;
@@ -68,6 +71,7 @@ class SimStore {
       // A still-running (cycles > 0) snapshot that was emitted before Stop would repaint the LEDs and clock.
       if (this.stopping && s.cycles > 0) return;
       this.snap = s;
+      this.partOutputs = s.loaded ? (s.part_outputs ?? {}) : {};
       this.targets = Object.fromEntries(s.leds.map((l) => [l.id, l.brightness]));
     });
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(this.frame);
@@ -95,6 +99,7 @@ class SimStore {
     this.stopping = true;
     this.targets = {};
     this.brightness = {};
+    this.partOutputs = {};
     try {
       await simStop();
     } finally {

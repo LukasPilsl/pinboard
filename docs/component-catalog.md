@@ -137,7 +137,7 @@ then `Fallback.svelte` (labelled box plus pins; placeable, selectable, wireable)
   Draw in the footprint frame (mm, pin 0 at the origin) inside the `body` box (`body.cx/cy/w/h`; art
   bounds, hit box and footprint are one box). Pin positions come from component data (`pins`); do not
   draw the leg dots, `PartArt` does. `inputs` are current input values (defaults filled in), `outputs`
-  are simulation outputs (`brightness` 0..1 for LEDs). No hard-coded chrome colours; part illustration
+  are simulation outputs (`brightness` 0..1 for LEDs, plus any named `part_outputs` entry such as `rpm`). No hard-coded chrome colours; part illustration
   colours are fine (see `artStyle.ts`).
 - Optional `<script module>` export `part: PartMeta`:
   `icon` (lucide component for the palette; default is the category icon),
@@ -154,8 +154,13 @@ then `Fallback.svelte` (labelled box plus pins; placeable, selectable, wireable)
 - Tests: `src/lib/parts/registry.test.ts` proves a dropped module registers with no other edit;
   per-part checks use the shared hitbox spec.
 
-Still planned (not part of R3): `framebuffer` and `audio` output channels in Wave 3 (K8); `part_outputs`
-beyond `brightness` are read by art modules through `outputs`.
+Output plumbing: the Tauri `sim-snapshot` carries `part_outputs: {part id: {name: f64}}` (parts without
+outputs omitted), the sim store keeps it in `sim.partOutputs` (cleared on Stop and when nothing is loaded), and
+`Canvas.svelte` gives each art `outputs = mergeOutputs(...)` (`sim/outputs.ts`): the part's entry plus `brightness`,
+where the eased LED brightness wins when known. Art modules just read `outputs.<name>` (e.g. `outputs.rpm`); no
+per-part workaround is needed. `PartArt` mirrors the object into `data-outputs` on the part group for tests.
+
+Still planned (not part of R3): `framebuffer` and `audio` output channels in Wave 3 (K8).
 
 ### 1.3 Refactor tasks (Wave 0, before any component)
 

@@ -16,6 +16,8 @@ export class MockSim {
   simSeconds = 0;
   program = '';
   ledIds: string[] = [];
+  /** Per-part named outputs the snapshots carry (tests set it; reset clears it like the engine's). */
+  partOutputs: Record<string, Record<string, number>> = {};
   private pressed = new Set<string>();
   private listeners = new Set<(s: SimSnapshot) => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -34,6 +36,7 @@ export class MockSim {
     this.simSeconds = 0;
     this.nextHello = 0;
     this.serialPending = [];
+    this.partOutputs = {};
   }
   reset() {
     this.resetState();
@@ -108,6 +111,7 @@ export class MockSim {
       error: null,
       circuit_error: null,
       mcycles_per_s: this.running ? Math.min(16 * this.speed, this.maxMcycles) : 0,
+      part_outputs: this.partOutputs,
     };
   }
   emit() {
