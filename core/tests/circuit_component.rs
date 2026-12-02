@@ -46,6 +46,39 @@ fn shipped_components_load() {
 }
 
 #[test]
+fn every_shipped_part_rejects_unknown_behavior_keys() {
+    let mut checked = Vec::new();
+    for entry in fs::read_dir(dir()).unwrap().filter_map(|e| e.ok()) {
+        let path = entry.path().join("component.toml");
+        if !path.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let src = fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            src.matches("[behavior]\n").count(),
+            1,
+            "{name}: expected exactly one [behavior] header"
+        );
+        let patched = src.replacen("[behavior]\n", "[behavior]\nbogus_key = 1\n", 1);
+        let e = match Component::from_toml_str(&patched) {
+            Ok(_) => panic!("{name}: unknown [behavior] key was accepted"),
+            Err(e) => e,
+        };
+        assert!(
+            e.contains("unknown field") && e.contains("bogus_key"),
+            "{name}: expected unknown-field error, got: {e}"
+        );
+        checked.push(name);
+    }
+    assert!(
+        !checked.is_empty(),
+        "no shipped components found in {}",
+        dir()
+    );
+}
+
+#[test]
 fn invalid_cases() {
     let ok = res(&two(), "type='resistor'\nresistance_ohm=100.0");
     assert!(Component::from_toml_str(&ok).is_ok());
