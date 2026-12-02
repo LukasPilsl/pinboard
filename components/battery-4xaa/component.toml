@@ -1,0 +1,29 @@
+[component]
+name = "battery-4xaa"
+display_name = "4 x AA battery pack"
+category = "power"
+description = "Four AA cells in series in a holder, 6 V floating source with small internal resistance. Plus is the higher terminal."
+version = "1.0"
+
+[[pins]]
+name = "plus"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "minus"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), not an electrical value.
+[footprint]
+width_mm = 30.48
+height_mm = 33.02
+
+[behavior]
+type = "battery"
+# source: 4 x 1.5 V alkaline LR6 nominal (IEC 60086).
+voltage_v = 6.0
+# source: about 0.15 ohm per fresh alkaline AA (Energizer E91 datasheet figure, quoted from memory, not in reference/), four in series.
+# UNVERIFIED: needs two datasheet sources
+internal_resistance_ohm = 0.6

@@ -1,0 +1,29 @@
+[component]
+name = "battery-9v"
+display_name = "9 V battery"
+category = "power"
+description = "9 V battery with snap terminals, a floating source that needs no shared ground. Plus is the higher terminal."
+version = "1.0"
+
+[[pins]]
+name = "plus"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "minus"
+x_mm = 12.7
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), not an electrical value.
+[footprint]
+width_mm = 27.94
+height_mm = 17.78
+
+[behavior]
+type = "battery"
+# source: nominal PP3 / 6LR61 alkaline voltage 9 V (IEC 60086).
+voltage_v = 9.0
+# source: public figures for a fresh 9 V alkaline of about 1 to 2 ohm (Energizer 522 and Duracell MN1604 datasheets, quoted from memory, not in reference/).
+# UNVERIFIED: needs two datasheet sources
+internal_resistance_ohm = 1.5

@@ -85,6 +85,17 @@ pub enum Element {
         ohm: f64,
         supply: Option<Supply>,
     },
+    /// Floating voltage source (battery, bench supply): `volts` between `pos` and `neg` behind
+    /// `ohm`, stamped as its Norton equivalent, so it needs no extra unknown and works between any
+    /// two nodes. A cluster of nodes without a rail or MCU pin that holds a battery is "referenced
+    /// to the battery": the first battery's `neg` is shifted to 0 V in the result and the nodes
+    /// are not reported floating. Current is positive out of `pos` into the circuit.
+    Battery {
+        pos: usize,
+        neg: usize,
+        volts: f64,
+        ohm: f64,
+    },
     /// Voltage source `volts` behind `ohm`, attached to `node`.
     Thevenin {
         node: usize,
@@ -158,6 +169,21 @@ pub struct Solution {
     /// Node has no conductive path (>= 0.1 uS) to a fixed or source node.
     pub floating: Vec<bool>,
     pub iterations: usize,
+}
+
+/// A battery is "overloaded" when its internal resistor drops more than this fraction of its EMF.
+pub const OVERLOAD_FRACTION: f64 = 0.25;
+
+/// True when `e` is a `Battery` whose internal drop at `current` (amperes, `Solution::currents`)
+/// exceeds `OVERLOAD_FRACTION` of its open-circuit voltage: shorted, or fighting a stiffer source
+/// (e.g. a 9 V battery on the 5 V rail). A 1 mV allowance keeps an unloaded 0 V supply quiet.
+pub fn battery_overloaded(e: &Element, current: f64) -> bool {
+    match *e {
+        Element::Battery { volts, ohm, .. } => {
+            current.abs() * ohm > OVERLOAD_FRACTION * volts.abs() + 1e-3
+        }
+        _ => false,
+    }
 }
 
 const GMIN: f64 = 1e-12;
@@ -392,6 +418,18 @@ pub fn solve(
                     },
                 )
             }
+            Element::Battery {
+                pos,
+                neg,
+                volts,
+                ohm,
+            } => (
+                vec![*pos, *neg],
+                P {
+                    v: finite(*volts, "battery voltage")?,
+                    ..P::g(cond(*ohm)?)
+                },
+            ),
             Element::Thevenin { node, volts, ohm } => (
                 vec![*node],
                 P {
@@ -421,7 +459,7 @@ pub fn solve(
                 control: SwitchControl::Closed(c),
                 ..
             } => u8::from(*c),
-            Element::Source { supply: None, .. } => ON,
+            Element::Source { supply: None, .. } | Element::Battery { .. } => ON,
             _ => OFF,
         })
         .collect();
@@ -459,6 +497,7 @@ pub fn solve(
                         sys.branch(node, reference, g, -g * pv);
                     }
                 }
+                Element::Battery { pos, neg, .. } => sys.branch(pos, neg, g, -g * pv),
                 Element::Thevenin { node, .. } => {
                     sys.entry(node, node, g);
                     if known[node].is_none() {
@@ -561,6 +600,7 @@ pub fn solve(
                     (0.0, None)
                 }
             }
+            Element::Battery { pos, neg, .. } => ((pv + v[neg] - v[pos]) * g, Some((pos, neg))),
             Element::Thevenin { node, .. } => ((pv - v[node]) * g, Some((node, n))),
             Element::Unstable { a, b } => (v[a] - v[b], None),
         };
@@ -573,7 +613,26 @@ pub fn solve(
         }
     }
     let src = find(&mut parent, n);
-    let floating = (0..n).map(|i| find(&mut parent, i) != src).collect();
+    let mut floating: Vec<bool> = (0..n).map(|i| find(&mut parent, i) != src).collect();
+    // Battery-referenced islands: no rail or pin inside, so the node voltages only know each other.
+    // Put the first battery's minus at 0 V (a shift changes no branch current) and call it referenced.
+    let mut shifted: Vec<usize> = Vec::new();
+    for e in elements {
+        let Element::Battery { neg, .. } = *e else {
+            continue;
+        };
+        let root = find(&mut parent, neg);
+        if root != src && !shifted.contains(&root) {
+            shifted.push(root);
+            let off = v[neg];
+            for i in 0..n {
+                if find(&mut parent, i) == root {
+                    v[i] -= off;
+                    floating[i] = false;
+                }
+            }
+        }
+    }
     Ok(Solution {
         voltages: v,
         currents,

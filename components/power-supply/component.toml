@@ -1,0 +1,28 @@
+[component]
+name = "power-supply"
+display_name = "Bench power supply"
+category = "power"
+description = "Bench power supply with an adjustable output from 0 to 12 V on plus and minus terminals. Drag the knob to set the voltage."
+version = "1.0"
+
+[[pins]]
+name = "plus"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "minus"
+x_mm = 7.62
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), not an electrical value.
+[footprint]
+width_mm = 38.1
+height_mm = 25.4
+
+[behavior]
+type = "power_supply"
+# source: design choice, adjustable 0 to 12 V like common hobby bench supplies; no current limit.
+max_voltage_v = 12.0
+# source: design choice, a regulated bench supply is a stiff source. UNVERIFIED: needs two sources
+output_ohm = 0.05

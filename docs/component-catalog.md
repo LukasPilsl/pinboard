@@ -321,6 +321,17 @@ needs a follow-up before the parts that use it): current-controlled switch (rela
 across solves, multi-input switches (DIP8, keypad), `flame-sensor`, `sound-sensor` (need a comparator
 output, `Source` covers only their analog pin), RGB, bar and 7-segment (pure part work on `Led`/`Diode`).
 
+### K2 status (branch `feat/solver-k2-batteries`)
+
+Done: `Element::Battery` (floating Norton source between any two nets, island reference, overload flag
+`CircuitState::overloaded_sources`; see circuit.md). Parts: `battery-9v`, `battery-2xaa`, `battery-4xaa`,
+`battery-coin-cr2032` (type `battery`) and `power-supply` (type `power_supply`, input `voltage`), with UI art
+`battery.svelte` and `power-supply.svelte`. Oracles: 9 V / 1.5 ohm into 1 kohm = 8.9865 mA; series 3 V + 1.5 V into
+100 ohm = 44.8 mA; Millman 3 V/0.3 with 6 V/0.6 into 100 ohm = 3.992 V; 9 V divider 2k/1k reads 2.9985 V on A0.
+Existing parts unchanged (1000 random circuits, identical on main and branch). Not done: current limit on the
+supply, battery discharge or capacity, polarity-reversed protection, regulator and L293D/ULN2003 follow-ups
+(they can now use `Battery` for a real VS rail).
+
 ## 3. Waves
 
 Rule: a wave starts when its prerequisites are merged. Inside a wave, tasks that do not share a

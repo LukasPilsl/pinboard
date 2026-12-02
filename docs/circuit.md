@@ -34,6 +34,22 @@ component's pin order. `build_with` takes `SolverOptions`.
     `temperature` slider 0..1 = -40..125 degC, default 25).
   - Bad values (NaN, non-positive resistance, node out of range) give `InvalidValue`; state flip-flops give
     `NoConvergence` after `max_iterations`; neither panics and no NaN leaves the solver.
+- K2 floating source: `Battery { pos, neg, volts, ohm }` is a voltage source between any two nets behind a series
+  resistance, stamped as its Norton equivalent (no extra unknown, so the matrix stays as before). Rules:
+  - Minus on board GND (or any rail): the battery rides on that reference, nothing special.
+  - No rail or MCU pin in the island (battery plus its load only): the island is referenced to the battery,
+    the first battery's minus reads 0 V and the nets are not reported floating. A lone battery is fine: plus
+    reads its voltage, minus 0 V, no load current.
+  - A resistor island with no source stays floating (`net_voltages` = `None`), as before.
+  - Parallel and series batteries just add as Thevenin sources; a battery whose internal drop exceeds 25 percent
+    of its voltage (shorted, charged by a stiffer source, or fighting a USB 5 V rail) is listed in
+    `CircuitState::overloaded_sources` (`solver::battery_overloaded`). The result stays finite, no error.
+  - Pin over-voltage is not modelled: a 9 V net on an analog pin reads 9 V on the pin bus (the ADC clamps to 1023);
+    there are no pin protection diodes.
+  - Part type `battery` (`voltage_v`, `internal_resistance_ohm`; pins `plus`, `minus`; output `volts`) serves
+    `battery-9v` (9 V, 1.5 ohm), `battery-2xaa` (3 V, 0.3 ohm), `battery-4xaa` (6 V, 0.6 ohm),
+    `battery-coin-cr2032` (3 V, 15 ohm). Part type `power_supply` (`max_voltage_v` 12, `output_ohm` 0.05; input
+    `voltage` slider 0..1 = 0..12 V, default 5 V) serves `power-supply`. Internal resistances are UNVERIFIED.
 - Every node gets 1e-12 S to ground, so floating subnets give 0 V instead of a singular matrix.
 
 ## Outputs (`CircuitState`)

@@ -69,6 +69,8 @@ for (const theme of ['light', 'dark'] as const) {
     await zoomTo(page, await holeAt(page, bb, 'e12'), 22);
 
     // Drag the LED from the panel onto b10 (drop snaps to the hole).
+    // The palette is longer than the viewport and may be scrolled: bring the item into view first.
+    await page.getByTestId('part-part-led').scrollIntoViewIfNeeded();
     const led = (await page.getByTestId('part-part-led').boundingBox())!;
     await page.mouse.move(led.x + 40, led.y + 20);
     await page.mouse.down();

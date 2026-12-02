@@ -1,0 +1,29 @@
+[component]
+name = "battery-coin-cr2032"
+display_name = "CR2032 coin cell"
+category = "power"
+description = "CR2032 lithium coin cell in a holder, 3 V floating source with a high internal resistance that sags under load."
+version = "1.0"
+
+[[pins]]
+name = "plus"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "minus"
+x_mm = 10.16
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), not an electrical value.
+[footprint]
+width_mm = 20.32
+height_mm = 20.32
+
+[behavior]
+type = "battery"
+# source: CR2032 nominal 3 V (IEC 60086; Panasonic and Energizer datasheets).
+voltage_v = 3.0
+# source: public figures of roughly 10 to 20 ohm for a fresh CR2032 (Energizer ECR2032 pulse data, quoted from memory, not in reference/), 15 ohm chosen.
+# UNVERIFIED: needs two datasheet sources
+internal_resistance_ohm = 15.0

@@ -5,7 +5,7 @@ use super::netlist::{
     board_pin_names, Leg, Netlist, NetlistError, NetlistSpec, Node, PinRef, Wire,
 };
 use super::part::{self, Inputs, Outputs, PartModel};
-use super::solver::{solve, Element, SolveError, SolverOptions};
+use super::solver::{battery_overloaded, solve, Element, SolveError, SolverOptions};
 use crate::board::Board;
 use crate::mcu::bus::PinBus;
 use crate::mcu::Mcu;
@@ -117,6 +117,9 @@ pub struct CircuitState {
     pub overcurrent: Vec<String>,
     /// Nets touching a component pin with no conductive path to a source.
     pub floating_nets: Vec<usize>,
+    /// Batteries and supplies whose internal drop exceeds a quarter of their voltage (shorted, or
+    /// fighting a stiffer source such as the 5 V rail), by instance id.
+    pub overloaded_sources: Vec<String>,
     pub iterations: usize,
 }
 
@@ -378,11 +381,13 @@ impl Circuit {
         // Per part: dense nodes per pin and the index of its first element (reported current).
         let mut part_nodes: Vec<Vec<usize>> = Vec::new();
         let mut first_el: Vec<Option<usize>> = Vec::new();
+        let mut el_range: Vec<(usize, usize)> = Vec::new();
         for p in &self.parts {
             let ns: Vec<usize> = p.nets.iter().map(|&n| node(self.class[n])).collect();
             let before = elements.len();
             p.model.stamp(&ns, &p.inputs, o, &mut elements);
             first_el.push((elements.len() > before).then_some(before));
+            el_range.push((before, elements.len()));
             part_nodes.push(ns);
         }
         // (element index, MCU pin index)
@@ -441,6 +446,12 @@ impl Circuit {
                         st.floating_nets.push(n);
                     }
                 }
+            }
+        }
+        for (i, p) in self.parts.iter().enumerate() {
+            let (a, b) = el_range[i];
+            if (a..b).any(|k| battery_overloaded(&elements[k], sol.currents[k])) {
+                st.overloaded_sources.push(p.id.clone());
             }
         }
         st.floating_nets.sort_unstable();
