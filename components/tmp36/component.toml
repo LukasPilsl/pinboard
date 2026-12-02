@@ -20,10 +20,13 @@ name = "gnd"
 x_mm = 5.08
 y_mm = 0.0
 
+# source: repo layout (2.54 mm grid), not an electrical value.
 [footprint]
 width_mm = 7.62
 height_mm = 5.08
 
 [behavior]
 type = "tmp36"
+# source: output_ohm 50 ohm as used in docs/circuit.md (Thevenin). No datasheet in reference/.
+# UNVERIFIED: needs two datasheet sources
 output_ohm = 50.0

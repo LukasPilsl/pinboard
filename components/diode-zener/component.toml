@@ -2,7 +2,7 @@
 name = "diode-zener"
 display_name = "Zener diode"
 category = "passive"
-description = "Zener diode, 5.1 V by default. Clamps the reverse voltage at breakdown_voltage_v; forward it acts like a silicon diode."
+description = "Zener diode, 5V1 by default. Clamps the reverse voltage at breakdown_voltage_v; forward it acts like a silicon diode."
 version = "1.0"
 
 [[pins]]
@@ -15,13 +15,21 @@ name = "cathode"
 x_mm = 10.16
 y_mm = 0.0
 
+# source: repo layout (2.54 mm grid), not an electrical value.
 [footprint]
 width_mm = 12.7
 height_mm = 2.54
 
 [behavior]
 type = "diode"
+# source: silicon forward drop from docs/component-catalog.md (diode, 0.7 V). No datasheet in reference/.
+# UNVERIFIED: needs two datasheet sources
 forward_voltage_v = 0.7
+# source: none in reference/. UNVERIFIED: needs two datasheet sources
 series_resistance_ohm = 1.0
+# source: nominal 5V1 of a BZX55C5V1-class part (name only, no value from reference/).
+# UNVERIFIED: needs two datasheet sources
 breakdown_voltage_v = 5.1
+# source: none in reference/. Likely optimistic; a BZX55C5V1-class part is typically tens of ohms at 5 mA (unverified).
+# UNVERIFIED: needs two datasheet sources
 breakdown_resistance_ohm = 1.0

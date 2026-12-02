@@ -2,7 +2,7 @@
 name = "diode"
 display_name = "Diode"
 category = "passive"
-description = "Silicon signal diode (1N4148 class). Conducts anode to cathode with about 0.66 V drop at 5 mA, blocks reverse."
+description = "Silicon signal diode, 1N4148 class. Conducts anode to cathode with about 0.66 V drop at 5 mA, blocks reverse."
 version = "1.0"
 
 [[pins]]
@@ -15,6 +15,7 @@ name = "cathode"
 x_mm = 10.16
 y_mm = 0.0
 
+# source: repo layout (2.54 mm grid), not an electrical value.
 [footprint]
 width_mm = 12.7
 height_mm = 2.54
@@ -22,5 +23,8 @@ height_mm = 2.54
 [behavior]
 type = "diode"
 # Piecewise-linear fit of a 1N4148 (Shockley Is 2.52 nA, n 1.752): 0.66 V at 5 mA.
+# source: the Shockley parameters above (author's fit). No datasheet in reference/.
+# UNVERIFIED: needs two datasheet sources
 forward_voltage_v = 0.62
+# source: same fit as above. UNVERIFIED: needs two datasheet sources
 series_resistance_ohm = 8.0

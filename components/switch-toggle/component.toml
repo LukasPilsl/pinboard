@@ -15,6 +15,7 @@ name = "b"
 x_mm = 5.08
 y_mm = 0.0
 
+# source: repo layout (2.54 mm grid), not an electrical value.
 [footprint]
 width_mm = 7.62
 height_mm = 5.08

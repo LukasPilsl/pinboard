@@ -104,7 +104,9 @@ pub enum SwitchControl {
     /// Fixed by the owning part (e.g. from a user input).
     Closed(bool),
     /// Closes when V(pos) - V(neg) rises above `close_above`, opens when it falls below
-    /// `open_below`, and keeps its state in between (hysteresis within one solve; starts open).
+    /// `open_below`, and keeps its state in between (hysteresis within one solve). The state starts
+    /// OFF (open) on every solve and does not persist across solves, so a switch whose voltage sits
+    /// in the dead band between `open_below` and `close_above` is open. No shipped part uses this variant.
     Voltage {
         pos: usize,
         neg: usize,

@@ -23,7 +23,9 @@ component's pin order. `build_with` takes `SolverOptions`.
     `forward_voltage_v`, `series_resistance_ohm`, `breakdown_voltage_v`, `breakdown_resistance_ohm`) serves
     `diode`, `diode-schottky` and `diode-zener`. Not exponential: it matches Shockley within 10 percent from 1 mA up.
   - `Switch { a, b, on_ohm, off_ohm, control }`: `SwitchControl::Closed(bool)` (set by the part from an input)
-    or `Voltage { pos, neg, close_above, open_below }` (hysteresis band, starts open each solve). Part type
+    or `Voltage { pos, neg, close_above, open_below }` (hysteresis band). The hysteresis state starts OFF (open)
+    on every solve and does not persist across solves, so a switch in its dead band is open. No shipped part
+    uses `Voltage`. Part type
     `switch`: two pins `a`,`b` = SPST, three pins `com`,`a`,`b` = SPDT; input `position` 0/1
     (`set_input(id, "position", v)`). Resistances default to the button values.
   - `Source { node, reference, volts, ohm, supply: Option<Supply> }`: Thevenin source measured against another

@@ -2,7 +2,7 @@
 name = "diode-schottky"
 display_name = "Schottky diode"
 category = "passive"
-description = "Schottky diode (1N5819 class). Low forward drop of about 0.3 V, blocks reverse."
+description = "Schottky diode, 1N5819 class. Low forward drop of about 0.3 V, blocks reverse."
 version = "1.0"
 
 [[pins]]
@@ -15,11 +15,15 @@ name = "cathode"
 x_mm = 10.16
 y_mm = 0.0
 
+# source: repo layout (2.54 mm grid), not an electrical value.
 [footprint]
 width_mm = 12.7
 height_mm = 2.54
 
 [behavior]
 type = "diode"
+# source: class value from docs/component-catalog.md (diode-schottky, vf 0.3). No datasheet in reference/.
+# UNVERIFIED: needs two datasheet sources
 forward_voltage_v = 0.3
+# source: none in reference/. UNVERIFIED: needs two datasheet sources
 series_resistance_ohm = 1.0
