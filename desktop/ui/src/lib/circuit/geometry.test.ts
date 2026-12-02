@@ -15,12 +15,14 @@ import {
   partPinNear,
   resistorBands,
   rotCell,
+  rotVec,
   rotatedBB,
   unrotCell,
   type Layouts,
 } from './geometry';
 import { mockComponents, mockLayout, mockPresets, mockCircuitCheck, mockPlacementCheck } from './mock';
 import type { BB, Part } from './types';
+import { PIN_DOT_R, POT_KNOB_R, localBody, pinHitRadius } from '../components/canvas/partBody';
 
 const layouts: Layouts = Object.fromEntries(mockPresets().map((p) => [p.id, mockLayout(p.id)]));
 const defs = Object.fromEntries(mockComponents().map((d) => [d.name, d]));
@@ -115,6 +117,53 @@ describe('workspace snapping', () => {
     const r = rotatedBB(bb(0, 30, 10), full);
     expect(r.rot).toBe(1);
     expect([r.x + 9, r.y + 32]).toEqual([30 + 32, 10 + 9]);
+  });
+});
+
+describe('part body box (art = hit box = footprint)', () => {
+  const bbs: BB[] = [{ id: 0, preset: 'full', x: 30, y: 0, rot: 0 }];
+  const anchors = ['e30', 'f30', 'd30', 'g30', 'c30', 'h30', 'b30', 'i30'];
+  for (const def of Object.values(defs)) {
+    it(`${def.name}: box, pins and rotation agree`, () => {
+      const body = localBody(def);
+      expect([body.w, body.h]).toEqual([def.footprint.width_mm, def.footprint.height_mm]);
+      for (const rot of [0, 1, 2, 3]) {
+        const g = anchors.map((a) => partGeom({ id: 'x', component: def.name, bb: 0, hole: a, rot, props: {} }, def, bbs, layouts)).find(Boolean)!;
+        expect(g).toBeTruthy();
+        // Pins sit at the rotated toml offsets.
+        def.pins.forEach((p, i) => {
+          const [dx, dy] = rotVec(p.x_mm - def.pins[0].x_mm, p.y_mm - def.pins[0].y_mm, rot);
+          expect(g.pins[i].x - g.origin[0]).toBeCloseTo(dx, 1);
+          expect(g.pins[i].y - g.origin[1]).toBeCloseTo(dy, 1);
+          // Every drawn pin dot lies inside the hit box.
+          expect(Math.abs(g.pins[i].x - g.centre[0])).toBeLessThanOrEqual(g.half[0] - PIN_DOT_R + 1e-6);
+          expect(Math.abs(g.pins[i].y - g.centre[1])).toBeLessThanOrEqual(g.half[1] - PIN_DOT_R + 1e-6);
+        });
+        // Box is the footprint, rotated, centred on the local body centre.
+        const [ox, oy] = rotVec(body.cx, body.cy, rot);
+        expect(g.centre[0] - g.origin[0]).toBeCloseTo(ox);
+        expect(g.centre[1] - g.origin[1]).toBeCloseTo(oy);
+        const odd = rot % 2 === 1;
+        expect(g.half).toEqual([(odd ? body.h : body.w) / 2, (odd ? body.w : body.h) / 2]);
+        // Just inside each edge hits, just outside misses.
+        const e = 0.05;
+        expect(partContains(g, g.centre[0] + g.half[0] - e, g.centre[1])).toBe(true);
+        expect(partContains(g, g.centre[0] + g.half[0] + e, g.centre[1])).toBe(false);
+        expect(partContains(g, g.centre[0], g.centre[1] - g.half[1] - e)).toBe(false);
+      }
+    });
+  }
+  it('pot knob grab circle is concentric with the body and inside it', () => {
+    const def = defs.potentiometer;
+    const g = partGeom({ id: 'p', component: 'potentiometer', bb: 0, hole: 'e30', rot: 0, props: {} }, def, bbs, layouts)!;
+    expect(POT_KNOB_R).toBeLessThanOrEqual(Math.min(...g.half));
+    // Body hangs below the pin row, not centred on it.
+    expect(g.centre[1]).toBeGreaterThan(g.origin[1] + 3);
+    expect(g.pins.every((p) => Math.abs(p.y - g.origin[1]) < 1e-9)).toBe(true);
+  });
+  it('pin hit radius is at least 10 px at every zoom', () => {
+    for (const k of [0.5, 1, 3, 10, 100]) expect(pinHitRadius(k) * k).toBeGreaterThanOrEqual(10 - 1e-9);
+    expect(pinHitRadius(400)).toBeCloseTo(1.27);
   });
 });
 

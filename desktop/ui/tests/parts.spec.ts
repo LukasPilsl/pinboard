@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const BASE = `http://localhost:${process.env.PB_PORT ?? '4173'}`;
+const BASE = process.env.PB_BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 
 /** Screen position of a hole, from the canvas view and the store (world mm). */
 async function holeAt(page: Page, bb: number, hole: string) {

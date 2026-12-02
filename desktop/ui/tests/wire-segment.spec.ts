@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const BASE = process.env.BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
+const BASE = process.env.PB_BASE ?? process.env.BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 type Pt = [number, number];
 
 async function view(page: Page) {

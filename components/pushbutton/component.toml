@@ -26,8 +26,8 @@ x_mm = 5.08
 y_mm = 7.62
 
 [footprint]
-width_mm = 6.0
-height_mm = 8.0
+width_mm = 6.4
+height_mm = 9.0
 
 [behavior]
 type = "pushbutton"

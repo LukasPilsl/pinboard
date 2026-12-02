@@ -9,6 +9,7 @@
   import BoardArt from './BoardArt.svelte';
   import BreadboardArt from './BreadboardArt.svelte';
   import PartArt from './PartArt.svelte';
+  import { POT_KNOB_R, pinHitRadius } from './partBody';
   import WireArt from './WireArt.svelte';
   import { boardPins, pinAt as hitTest, type Pin } from './pins';
   import { fitRect, gridPitch, panBy, toWorld, viewBox, zoomAt, type View } from './viewport';
@@ -407,8 +408,8 @@
     const hit = e.button === 0 ? pick(wx, wy) : null;
     if (hit?.kind === 'part' && store.partById(hit.id)?.component === 'potentiometer') {
       const g = store.geom(store.partById(hit.id)!);
-      // The knob sits at the body centre: grabbing it turns it, anywhere else moves the part.
-      if (g && Math.hypot(wx - g.centre[0], wy - g.centre[1]) <= 3.6) {
+      // The knob sits at the body centre: grabbing the drawn knob ring turns it, anywhere else moves the part.
+      if (g && Math.hypot(wx - g.centre[0], wy - g.centre[1]) <= POT_KNOB_R) {
         store.selection = hit;
         potDrag = { id: hit.id, from: p, v: sim.knob(hit.id) };
         return;
@@ -492,7 +493,7 @@
     const sh = !store.armed && !drawing ? handleHit(wx, wy) : null;
     const sc = sh?.kind === 'wseg' ? (segmentMoveAxis(sh.base, sh.index) === 'x' ? 'ew-resize' : 'ns-resize') : sh?.kind === 'wmid' ? (sh.axis === 'x' ? 'ew-resize' : 'ns-resize') : null;
     if (sc !== segCursor) segCursor = sc;
-    const r = Math.max(1.27, 8 / view.k);
+    const r = pinHitRadius(view.k);
     const pp = store.armed ? null : partPinAt(wx, wy, r);
     hoverPin = pp ? { part: pp.part, pin: pp.name } : null;
     hover = pp || store.armed ? null : hitTest(pins, wx, wy, r);

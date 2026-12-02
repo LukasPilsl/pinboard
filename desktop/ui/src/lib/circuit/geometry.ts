@@ -2,6 +2,7 @@
 // engine/src/placement.rs and core's breadboard model; the hole data itself comes from the
 // `breadboard_layout` command (never re-derived here).
 import type { BB, ComponentDef, Layout, LayoutHole, Part } from './types';
+import { localBody } from '../components/canvas/partBody';
 
 export const PITCH = 2.54;
 export type Layouts = Record<string, Layout>;
@@ -277,18 +278,18 @@ export function partGeom(part: Part, def: ComponentDef, bbs: BB[], layouts: Layo
     return { name: def.pins[i].name, hole: h.id, x, y };
   });
   const turns = (part.rot + bb.rot) % 4;
-  const xs = pins.map((p) => p.x);
-  const ys = pins.map((p) => p.y);
-  const centre: [number, number] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  // Body box: the footprint at the body offset from partBody.ts, rotated with the part (no padding,
+  // so the hit box is exactly the drawn body).
+  const body = localBody(def);
+  const [ox, oy] = rotVec(body.cx, body.cy, turns);
+  const origin: [number, number] = [pins[0].x, pins[0].y];
   const odd = turns % 2 === 1;
-  const fw = odd ? def.footprint.height_mm : def.footprint.width_mm;
-  const fh = odd ? def.footprint.width_mm : def.footprint.height_mm;
   return {
     pins,
-    origin: [pins[0].x, pins[0].y],
+    origin,
     turns,
-    centre,
-    half: [Math.max(fw / 2, PITCH * 0.6), Math.max(fh / 2, PITCH * 0.6)],
+    centre: [origin[0] + ox, origin[1] + oy],
+    half: [(odd ? body.h : body.w) / 2, (odd ? body.w : body.h) / 2],
   };
 }
 

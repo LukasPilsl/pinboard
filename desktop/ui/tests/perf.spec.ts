@@ -1,7 +1,7 @@
 import { test } from '@playwright/test';
 
 // Frame-time probe, opt-in: PERF=1 npx playwright test perf. Pans and wheel-zooms at fixed zooms, records rAF intervals.
-const BASE = process.env.BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
+const BASE = process.env.PB_BASE ?? process.env.BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 const q = (a: number[], p: number) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))];
 
 for (const board of ['uno', 'mega2560']) {

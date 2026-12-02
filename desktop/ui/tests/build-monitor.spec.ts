@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const BASE = `http://localhost:${process.env.PB_PORT ?? '4173'}`;
+const BASE = process.env.PB_BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 
 test('Build mode serial monitor drawer shows output and offers a send box', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('pinboard.theme', 'dark'));

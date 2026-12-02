@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const BASE = `http://localhost:${process.env.PB_PORT ?? '4173'}`;
+const BASE = process.env.PB_BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 
 async function start(page: Page, theme: 'light' | 'dark') {
   await page.addInitScript((t) => localStorage.setItem('pinboard.theme', t), theme);

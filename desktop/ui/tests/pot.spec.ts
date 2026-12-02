@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Browser mode: potentiometer template, knob drag, and PWM duty in the pin tooltip.
-const BASE = `http://localhost:${process.env.PB_PORT ?? '4173'}`;
+const BASE = process.env.PB_BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 
 async function open(page: Page) {
   await page.addInitScript(() => {
