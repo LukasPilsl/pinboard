@@ -252,6 +252,8 @@ struct Session {
 struct Live {
     circuit: Circuit,
     acc: HashMap<String, f64>,
+    /// Cycle-weighted sums of every part output (per-segment brightness of displays, ...).
+    out_acc: HashMap<String, HashMap<String, f64>>,
     acc_cycles: u64,
 }
 
@@ -270,6 +272,22 @@ impl Live {
                     Some(a) => *a += b * cycles as f64,
                     None => {
                         self.acc.insert(id.clone(), b * cycles as f64);
+                    }
+                }
+            }
+        }
+        if let Some(st) = self.circuit.state() {
+            for (id, outs) in &st.part_outputs {
+                if !self.out_acc.contains_key(id) {
+                    self.out_acc.insert(id.clone(), HashMap::new());
+                }
+                let m = self.out_acc.get_mut(id).expect("just inserted");
+                for (name, v) in outs {
+                    match m.get_mut(name) {
+                        Some(a) => *a += v * cycles as f64,
+                        None => {
+                            m.insert(name.clone(), v * cycles as f64);
+                        }
                     }
                 }
             }
@@ -640,6 +658,7 @@ impl Worker {
                 let mut l = Live {
                     circuit: c,
                     acc: HashMap::new(),
+                    out_acc: HashMap::new(),
                     acc_cycles: 0,
                 };
                 self.snap.circuit_error = l.after_chunk(&s.mcu, 0);
@@ -726,15 +745,29 @@ impl Worker {
                     .collect();
                 leds.sort_by(|a, b| a.id.cmp(&b.id));
                 self.snap.leds = leds;
+                // Time-weighted over the slice (so multiplexed displays read as a steady duty);
+                // an output with no accumulated time keeps its instantaneous value.
                 self.snap.part_outputs = st
                     .part_outputs
                     .iter()
-                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .map(|(k, v)| {
+                        let avg = |name: &String, inst: f64| match l.out_acc.get(k) {
+                            Some(m) if l.acc_cycles > 0 => {
+                                m.get(name).map_or(inst, |a| a / l.acc_cycles as f64)
+                            }
+                            _ => inst,
+                        };
+                        (
+                            k.clone(),
+                            v.iter().map(|(n, &x)| (n.clone(), avg(n, x))).collect(),
+                        )
+                    })
                     .collect();
                 self.snap.circuit_warnings = st.overcurrent.clone();
                 self.snap.floating = st.floating_nets.len();
             }
             l.acc.clear();
+            l.out_acc.clear();
             l.acc_cycles = 0;
         }
         for (i, h) in s.handles.usarts.iter().enumerate() {
@@ -1148,6 +1181,175 @@ mod tests {
         }
         let avg = sum / n as f32;
         assert!(avg > 0.1 && avg < 0.9, "avg {avg}");
+    }
+
+    /// Single digit, driven by a pin that is high for 25 % of each slice: the published value is
+    /// exactly 0.25 of the full-scale segment brightness, whatever the chunk sizes.
+    #[test]
+    fn part_outputs_are_averaged_over_the_slice() {
+        let digit: Vec<(char, u32)> = (30..40).map(|r| ('b', r)).collect();
+        let spec = CircuitSpec {
+            breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
+            wires: vec![
+                wire(bp("D13"), hole('a', 10)),
+                wire(bp("GND"), hole('a', 32)),
+            ],
+            components: vec![
+                PlacedComponent {
+                    id: "d1".into(),
+                    component: "seven-segment".into(),
+                    holes: digit.iter().map(|&(c, r)| (0, Hole::strip(c, r))).collect(),
+                },
+                PlacedComponent {
+                    id: "r1".into(),
+                    component: "resistor".into(),
+                    holes: vec![(0, Hole::strip('c', 10)), (0, Hole::strip('c', 36))],
+                },
+            ],
+        };
+        let mut w = Worker::new(Arc::new(Mutex::new(Snapshot::default())));
+        w.handle(Command::SetCircuit {
+            spec: Box::new(spec),
+            extra: vec![],
+        });
+        w.handle(Command::Load {
+            board_toml: root().join("boards/uno/board.toml"),
+            hex: ":02000000FFCF30\n:00000001FF\n".into(),
+        });
+        assert!(w.snap.circuit_error.is_none(), "{:?}", w.snap.circuit_error);
+        let chunk = |w: &mut Worker, hi: bool, n: u64| {
+            let s = w.session.as_ref().unwrap();
+            s.mcu.with_pins(|p| p.set_mcu(13, true, hi, false));
+            w.live.as_mut().unwrap().after_chunk(&s.mcu, n);
+        };
+        // Full-scale value (instantaneous, no time accumulated yet).
+        chunk(&mut w, true, 0);
+        let full = w
+            .live
+            .as_ref()
+            .unwrap()
+            .circuit
+            .state()
+            .unwrap()
+            .part_outputs["d1"]["seg_a"];
+        assert!(full > 0.5, "full {full}");
+        for round in 0..3 {
+            // 25 % high (2500 cycles), 75 % low (7500 cycles), uneven chunks, ending low.
+            chunk(&mut w, true, 1000);
+            chunk(&mut w, false, 3000);
+            chunk(&mut w, true, 1500);
+            chunk(&mut w, false, 4500);
+            w.refresh();
+            let v = w.snap.part_outputs["d1"]["seg_a"];
+            assert!(
+                (v - 0.25 * full).abs() < 1e-9,
+                "round {round}: {v} vs {}",
+                0.25 * full
+            );
+        }
+        // No chunks since the last publish: falls back to the instantaneous (low) value.
+        w.refresh();
+        assert!(w.snap.part_outputs["d1"]["seg_a"].abs() < 1e-6);
+        // Ends high with no time accumulated: instantaneous full value.
+        chunk(&mut w, true, 0);
+        w.refresh();
+        assert!((w.snap.part_outputs["d1"]["seg_a"] - full).abs() < 1e-9);
+        // Zero-cycle chunks only: still the instantaneous value, no division by zero.
+        chunk(&mut w, false, 0);
+        chunk(&mut w, true, 0);
+        w.refresh();
+        assert!((w.snap.part_outputs["d1"]["seg_a"] - full).abs() < 1e-9);
+    }
+
+    /// Four-digit multiplexed display: each digit lit for its own share of the slice; the
+    /// published value per digit is its time share, and the accumulators clear between slices.
+    #[test]
+    fn multiplexed_digits_average_to_their_duty() {
+        let holes: Vec<(char, u32)> = (30..42).map(|r| ('b', r)).collect();
+        let spec = CircuitSpec {
+            breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
+            wires: vec![
+                wire(bp("D13"), hole('a', 10)),
+                wire(bp("D2"), hole('a', 41)),
+                wire(bp("D3"), hole('a', 38)),
+                wire(bp("D4"), hole('a', 37)),
+                wire(bp("D5"), hole('a', 35)),
+            ],
+            components: vec![
+                PlacedComponent {
+                    id: "disp".into(),
+                    component: "seven-segment-4digit".into(),
+                    holes: holes.iter().map(|&(c, r)| (0, Hole::strip(c, r))).collect(),
+                },
+                PlacedComponent {
+                    id: "r1".into(),
+                    component: "resistor".into(),
+                    holes: vec![(0, Hole::strip('c', 10)), (0, Hole::strip('c', 40))],
+                },
+            ],
+        };
+        let mut w = Worker::new(Arc::new(Mutex::new(Snapshot::default())));
+        w.handle(Command::SetCircuit {
+            spec: Box::new(spec),
+            extra: vec![],
+        });
+        w.handle(Command::Load {
+            board_toml: root().join("boards/uno/board.toml"),
+            hex: ":02000000FFCF30\n:00000001FF\n".into(),
+        });
+        assert!(w.snap.circuit_error.is_none(), "{:?}", w.snap.circuit_error);
+        // Select digit `active` (its pin low, the others high) and credit `n` cycles.
+        let step = |w: &mut Worker, active: usize, n: u64| {
+            let s = w.session.as_ref().unwrap();
+            s.mcu.with_pins(|p| {
+                p.set_mcu(13, true, true, false);
+                for (k, pin) in [2u8, 3, 4, 5].iter().enumerate() {
+                    p.set_mcu(*pin, true, k != active, false);
+                }
+            });
+            w.live.as_mut().unwrap().after_chunk(&s.mcu, n);
+        };
+        step(&mut w, 0, 0);
+        let full = w
+            .live
+            .as_ref()
+            .unwrap()
+            .circuit
+            .state()
+            .unwrap()
+            .part_outputs["disp"]["d1_a"];
+        assert!(full > 0.0, "full {full}");
+        // Equal time per digit: each digit averages to a quarter of full scale.
+        for _ in 0..10 {
+            for k in 0..4 {
+                step(&mut w, k, 500);
+            }
+        }
+        w.refresh();
+        let o = &w.snap.part_outputs["disp"];
+        for k in 1..=4 {
+            let v = o[&format!("d{k}_a")];
+            assert!(
+                (v - 0.25 * full).abs() < 1e-9,
+                "d{k}_a {v} vs {}",
+                0.25 * full
+            );
+            for sg in ["b", "c", "d", "e", "f", "g", "dp"] {
+                let key = format!("d{k}_{sg}");
+                assert!(o[&key].abs() < 1e-6, "{key} {}", o[&key]);
+            }
+        }
+        // Unequal time: digit 1 for 4000 of 16000 cycles, digit 2 for 12000 of 16000.
+        // Passing here also shows the accumulators were cleared by the previous publish.
+        for _ in 0..4 {
+            step(&mut w, 0, 1000);
+            step(&mut w, 1, 3000);
+        }
+        w.refresh();
+        let o = &w.snap.part_outputs["disp"];
+        assert!((o["d1_a"] - 0.25 * full).abs() < 1e-9, "d1_a {}", o["d1_a"]);
+        assert!((o["d2_a"] - 0.75 * full).abs() < 1e-9, "d2_a {}", o["d2_a"]);
+        assert!(o["d3_a"].abs() < 1e-6, "d3_a {}", o["d3_a"]);
     }
 
     #[test]

@@ -1,0 +1,78 @@
+[component]
+name = "seven-segment-4digit"
+display_name = "4-Digit 7-Segment Display"
+category = "output"
+description = "Four-digit red 7-segment display, common cathode, multiplexed. Digit height is 0.56 inch. Segments a-g and dp are shared by all digits: pull one of d1 to d4 low to light that digit."
+version = "1.0"
+
+# 12-pin package: pins 1-6 along the bottom (e d dp c g d4), pins 7-12 back along the top (b d3 d2 f a d1).
+[[pins]]
+name = "e"
+x_mm = 0.0
+y_mm = 15.24
+
+[[pins]]
+name = "d"
+x_mm = 2.54
+y_mm = 15.24
+
+[[pins]]
+name = "dp"
+x_mm = 5.08
+y_mm = 15.24
+
+[[pins]]
+name = "c"
+x_mm = 7.62
+y_mm = 15.24
+
+[[pins]]
+name = "g"
+x_mm = 10.16
+y_mm = 15.24
+
+[[pins]]
+name = "d4"
+x_mm = 12.7
+y_mm = 15.24
+
+[[pins]]
+name = "b"
+x_mm = 12.7
+y_mm = 0.0
+
+[[pins]]
+name = "d3"
+x_mm = 10.16
+y_mm = 0.0
+
+[[pins]]
+name = "d2"
+x_mm = 7.62
+y_mm = 0.0
+
+[[pins]]
+name = "f"
+x_mm = 5.08
+y_mm = 0.0
+
+[[pins]]
+name = "a"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "d1"
+x_mm = 0.0
+y_mm = 0.0
+
+[footprint]
+width_mm = 40.0
+height_mm = 19.0
+
+[behavior]
+type = "seven_segment_4digit"
+common = "cathode"
+color = "red"
+max_current_ma = 20.0
+series_resistance_ohm = 1.0

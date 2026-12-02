@@ -240,7 +240,7 @@ inspector (resistance, color, temperature), the mechanism `resistor@330ohm` alre
 | `led-rgb` | RGB LED (common cathode / anode props) | r, g, b, common | E: 3 diodes with per-channel vf (R 2.0, G/B 3.0) | PWM color | dome with mixed color from 3 brightness outputs | K1, outputs map | S | 1 | 1 |
 | `led-bar10` | 10-segment LED bar | a1..a10, k1..k10 | E: 10 diodes | | 10 bars | K1 | S | 1 | 1 |
 | `seven-segment` | 7-seg (common cathode/anode, 1 digit) | a-g, dp, com | E: 8 diodes | | digit art | K1 | S | 1 | 1 |
-| `seven-segment-4` | 4-digit 7-seg | a-g, dp, d1-d4 | E: multiplexed; persistence from brightness easing | multiplex libs | 4 digits | K1 | M | 3 | 3 |
+| `seven-segment-4digit` | 4-digit 7-seg | a-g, dp, d1-d4 | E: multiplexed; persistence from brightness easing | multiplex libs | 4 digits | K1 | M | 3 | 3 |
 | `buzzer-active` | Active buzzer | plus, minus | E: ~100 ohm load, tone when V>2 V | | disc, sound waves when on | K8 audio channel (or visual only first) | S | 1 | 1 |
 | `buzzer-passive` | Passive buzzer / piezo | plus, minus | E+B: measures pin toggle frequency (`tone()`) | tone | audio via WebAudio at measured frequency | K5 edge log; K8 audio | M | 1 | 3 |
 | `motor-dc` | DC motor (3-6 V) | a, b | E: R_arm + speed output ~ V (back-EMF later) | current drawn; MCU pin overload warning | spinning shaft art | K1; K3 for flyback realism | S | 2 | 1 |
@@ -361,7 +361,7 @@ unchanged, blink e2e still passes.
 - Needs K5 only: `neopixel`, `dht11`, `dht22`.
 - Needs K5 and K8: `lcd-hd44780-16x2`, `lcd-i2c-16x2` (after `lcd-hd44780-16x2` merges), `ir-receiver`,
   `buzzer-passive` (after K8 audio, moved here from Wave 2).
-- Remaining: `seven-segment-4`, `matrix-8x8-raw`.
+- Remaining: `seven-segment-4digit`, `matrix-8x8-raw`.
 
 Dependency summary:
 

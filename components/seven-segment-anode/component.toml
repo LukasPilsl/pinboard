@@ -1,0 +1,67 @@
+[component]
+name = "seven-segment-anode"
+display_name = "7-Segment Display (common anode)"
+category = "output"
+description = "Single-digit red 7-segment display, common anode. Digit height is 0.56 inch. Each of the eight segments is its own LED: tie com1 or com2 to 5 V and pull a segment pin low through a resistor to light it."
+version = "1.0"
+
+[[pins]]
+name = "e"
+x_mm = 0.0
+y_mm = 15.24
+
+[[pins]]
+name = "d"
+x_mm = 2.54
+y_mm = 15.24
+
+[[pins]]
+name = "com1"
+x_mm = 5.08
+y_mm = 15.24
+
+[[pins]]
+name = "c"
+x_mm = 7.62
+y_mm = 15.24
+
+[[pins]]
+name = "dp"
+x_mm = 10.16
+y_mm = 15.24
+
+[[pins]]
+name = "b"
+x_mm = 10.16
+y_mm = 0.0
+
+[[pins]]
+name = "a"
+x_mm = 7.62
+y_mm = 0.0
+
+[[pins]]
+name = "com2"
+x_mm = 5.08
+y_mm = 0.0
+
+[[pins]]
+name = "f"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "g"
+x_mm = 0.0
+y_mm = 0.0
+
+[footprint]
+width_mm = 12.7
+height_mm = 19.0
+
+[behavior]
+type = "seven_segment"
+common = "anode"
+color = "red"
+max_current_ma = 20.0
+series_resistance_ohm = 1.0

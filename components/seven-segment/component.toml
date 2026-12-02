@@ -1,0 +1,69 @@
+[component]
+name = "seven-segment"
+display_name = "7-Segment Display"
+category = "output"
+description = "Single-digit red 7-segment display, common cathode. Digit height is 0.56 inch. Each of the eight segments is its own LED: drive a-g and dp high through a resistor each and tie com1 or com2 to ground."
+version = "1.0"
+
+# Pin order follows the usual 10-pin package: pins 1-5 along the bottom (e d com c dp), pins 6-10
+# back along the top (b a com f g). The two commons are one pin.
+[[pins]]
+name = "e"
+x_mm = 0.0
+y_mm = 15.24
+
+[[pins]]
+name = "d"
+x_mm = 2.54
+y_mm = 15.24
+
+[[pins]]
+name = "com1"
+x_mm = 5.08
+y_mm = 15.24
+
+[[pins]]
+name = "c"
+x_mm = 7.62
+y_mm = 15.24
+
+[[pins]]
+name = "dp"
+x_mm = 10.16
+y_mm = 15.24
+
+[[pins]]
+name = "b"
+x_mm = 10.16
+y_mm = 0.0
+
+[[pins]]
+name = "a"
+x_mm = 7.62
+y_mm = 0.0
+
+[[pins]]
+name = "com2"
+x_mm = 5.08
+y_mm = 0.0
+
+[[pins]]
+name = "f"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "g"
+x_mm = 0.0
+y_mm = 0.0
+
+[footprint]
+width_mm = 12.7
+height_mm = 19.0
+
+[behavior]
+type = "seven_segment"
+common = "cathode"
+color = "red"
+max_current_ma = 20.0
+series_resistance_ohm = 1.0
