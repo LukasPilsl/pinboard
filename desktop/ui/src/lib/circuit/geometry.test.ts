@@ -17,13 +17,16 @@ import {
   rotCell,
   rotVec,
   rotatedBB,
+  rotationTarget,
+  firstFit,
   unrotCell,
   type Layouts,
 } from './geometry';
 import { mockComponents, mockLayout, mockPresets, mockCircuitCheck, mockPlacementCheck } from './mock';
-import type { BB, Part } from './types';
+import type { BB, ComponentDef, Layout, Part } from './types';
 import { PIN_DOT_R, localBody, pinHitRadius } from '../components/canvas/partBody';
 import { registry } from '../parts/registry';
+import { CircuitStore } from './store.svelte';
 
 const layouts: Layouts = Object.fromEntries(mockPresets().map((p) => [p.id, mockLayout(p.id)]));
 const defs = Object.fromEntries(mockComponents().map((d) => [d.name, d]));
@@ -121,6 +124,20 @@ describe('workspace snapping', () => {
   });
 });
 
+/** Independent oracle (plain grid arithmetic, no app code): can every pin of `def` at `rot` land on a distinct hole? */
+function gridFits(l: Layout, def: ComponentDef, rot: number): boolean {
+  const cells = new Set(l.holes.map((h) => `${h.x},${h.y}`));
+  const offs = def.pins.map((p) => {
+    let [x, y] = [Math.round((p.x_mm - def.pins[0].x_mm) / PITCH), Math.round((p.y_mm - def.pins[0].y_mm) / PITCH)];
+    for (let i = 0; i < rot; i++) [x, y] = [-y, x];
+    return [x, y];
+  });
+  return l.holes.some((h) => {
+    const at = offs.map(([dx, dy]) => `${h.x + dx},${h.y + dy}`);
+    return new Set(at).size === at.length && at.every((c) => cells.has(c));
+  });
+}
+
 describe('part body box (art = hit box = footprint)', () => {
   const bbs: BB[] = [{ id: 0, preset: 'full', x: 30, y: 0, rot: 0 }];
   const anchors = ['e30', 'f30', 'd30', 'g30', 'c30', 'h30', 'b30', 'i30'];
@@ -128,8 +145,24 @@ describe('part body box (art = hit box = footprint)', () => {
     it(`${def.name}: box, pins and rotation agree`, () => {
       const body = localBody(def);
       expect([body.w, body.h]).toEqual([def.footprint.width_mm, def.footprint.height_mm]);
+      // Placement rule (data-driven): a rotation is checked in full when the app can place the part at it, and the
+      // app must refuse it cleanly when it cannot. An independent grid oracle decides which is right.
+      expect(firstFit(full, def, 0, anchors), `${def.name} must be placeable at rot 0`).not.toBeNull();
       for (const rot of [0, 1, 2, 3]) {
-        const g = anchors.map((a) => partGeom({ id: 'x', component: def.name, bb: 0, hole: a, rot, props: {} }, def, bbs, layouts)).find(Boolean)!;
+        const at = firstFit(full, def, rot, anchors);
+        expect(at !== null, `${def.name} rot ${rot}: app placement agrees with the grid oracle`).toBe(gridFits(full, def, rot));
+        if (at === null) {
+          // Refused rotation. With a placeable predecessor, Rotate from it must be refused; with none, the app must not
+          // place the part at this rotation at any anchor.
+          const prev = firstFit(full, def, (rot + 3) % 4, anchors);
+          if (prev !== null) {
+            expect(rotationTarget(full, def, prev, (rot + 3) % 4, new Set()), `${def.name} rot ${rot} refused by rotate`).toBeNull();
+          } else {
+            expect(firstFit(full, def, rot), `${def.name} rot ${rot} not placed at any anchor`).toBeNull();
+          }
+          continue;
+        }
+        const g = partGeom({ id: 'x', component: def.name, bb: 0, hole: at, rot, props: {} }, def, bbs, layouts)!;
         expect(g).toBeTruthy();
         // Pins sit at the rotated toml offsets.
         def.pins.forEach((p, i) => {
@@ -199,6 +232,79 @@ describe('hit testing and part geometry', () => {
     expect(Math.abs(g1.pins[1].x - g1.pins[0].x)).toBeCloseTo(0);
     expect(Math.abs(g1.pins[1].y - g1.pins[0].y)).toBeCloseTo(4 * PITCH);
     expect(partGeom({ ...part, bb: 9 }, defs.resistor, bbs, layouts)).toBeNull();
+  });
+});
+
+describe('rotation respects occupancy', () => {
+  const def = defs.resistor;
+  const rot1Footprint = (anchor: string) => {
+    const r = legHoles(full, def, anchor, 1);
+    if (!('holes' in r)) throw new Error(`rot 1 footprint at ${anchor}: ${r.error}`);
+    return r.holes.map((h) => h.id);
+  };
+
+  it('rotationTarget is null when the rotated footprint is occupied', () => {
+    expect(rotationTarget(full, def, 'e30', 0, new Set())).not.toBeNull();
+    const occupied = new Set(rot1Footprint('e30'));
+    expect(occupied.size).toBe(2);
+    expect(rotationTarget(full, def, 'e30', 0, occupied)).toBeNull();
+  });
+
+  it('the store refuses Rotate on that part and leaves it unchanged', () => {
+    const s = new CircuitStore();
+    s.layouts = layouts;
+    s.defs = defs;
+    s.bbs = [{ id: 0, preset: 'full', x: 30, y: 0, rot: 0 }];
+    // r1 at e30 (rot 0) would need g30 at rot 1; r2 at g30 (rot 0) occupies it.
+    s.parts = [
+      { id: 'r1', component: 'resistor', bb: 0, hole: 'e30', rot: 0, props: {} },
+      { id: 'r2', component: 'resistor', bb: 0, hole: 'g30', rot: 0, props: {} },
+    ];
+    expect(rot1Footprint('e30')).toContain('g30');
+    const before = JSON.stringify(s.partById('r1'));
+    expect(s.rotatePart('r1')).toBe(false);
+    expect(JSON.stringify(s.partById('r1'))).toBe(before);
+    expect(s.toasts.at(-1)?.text).toContain('no room to rotate');
+  });
+});
+
+describe('wires follow parts through rotation', () => {
+  it('after Rotate every part-pin wire end sits on the rotated pin', () => {
+    const anchors = ['e30', 'f30', 'd30', 'g30', 'c30', 'h30', 'b30', 'i30'];
+    const ends = layouts.full.holes.slice(-8); // far-away holes for the other end of each wire
+    let rotations = 0;
+    let moved = 0;
+    for (const def of Object.values(defs)) {
+      const at = firstFit(full, def, 0, anchors);
+      expect(at, `${def.name} must be placeable at rot 0`).not.toBeNull();
+      const s = new CircuitStore();
+      s.layouts = layouts;
+      s.defs = defs;
+      s.bbs = [{ id: 0, preset: 'full', x: 30, y: 0, rot: 0 }];
+      s.parts = [{ id: 'p', component: def.name, bb: 0, hole: at!, rot: 0, props: {} }];
+      const pinNames = s.geom(s.partById('p')!)!.pins.map((p) => p.name);
+      s.wires = pinNames.map((pin, i) => ({
+        id: `w${i}`,
+        a: { kind: 'part', part: 'p', pin },
+        b: { kind: 'hole', bb: 0, hole: ends[i % ends.length].id },
+        color: 'red',
+        colorSet: true,
+        via: [],
+        mid: null,
+      }));
+      for (let turn = 0; turn < 3; turn++) {
+        const before = s.wires.map((w) => s.endMm(w.a));
+        if (s.rotatePart('p')) rotations++;
+        const g = s.geom(s.partById('p')!)!;
+        s.wires.forEach((w, i) => {
+          const pin = g.pins.find((x) => x.name === (w.a as { pin: string }).pin)!;
+          expect(s.endMm(w.a), `${def.name} turn ${turn} wire ${w.id} follows pin ${pin.name}`).toEqual([pin.x, pin.y]);
+          if (before[i] && (before[i]![0] !== pin.x || before[i]![1] !== pin.y)) moved++;
+        });
+      }
+    }
+    expect(rotations, 'some part rotated').toBeGreaterThan(0);
+    expect(moved, 'some wire end moved with its pin').toBeGreaterThan(0);
   });
 });
 

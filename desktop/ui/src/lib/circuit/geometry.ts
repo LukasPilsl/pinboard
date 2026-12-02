@@ -129,6 +129,33 @@ export function checkPlacement(
   return { ok: !error, holes: holes.map((h) => h.id), error, warning, strip };
 }
 
+/**
+ * Where a part goes when rotated one quarter turn (the Rotate button): same anchor first, then pivoting about
+ * the span centre. Returns the new anchor hole id, or null when the app refuses ("no room to rotate").
+ */
+export function rotationTarget(l: Layout, def: ComponentDef, hole: string, rot: number, occupied: ReadonlySet<string>): { rot: number; hole: string } | null {
+  const next = (rot + 1) % 4;
+  const a = holeById(l, hole);
+  const tries = [a];
+  if (a) {
+    const offs = legOffsets(def, rot);
+    const far = offs[offs.length - 1];
+    const nx = legOffsets(def, next);
+    const nfar = nx[nx.length - 1];
+    tries.push(holeAtCell(l, Math.round(a.x + far[0] / 2 - nfar[0] / 2), Math.round(a.y + far[1] / 2 - nfar[1] / 2)));
+  }
+  for (const t of tries) if (t && checkPlacement(l, def, t.id, next, occupied).ok) return { rot: next, hole: t.id };
+  return null;
+}
+
+/** First hole where the part can be placed at `rot` on an empty breadboard (`prefer` ids are tried first), or null. */
+export function firstFit(l: Layout, def: ComponentDef, rot: number, prefer: readonly string[] = []): string | null {
+  const none: ReadonlySet<string> = new Set();
+  for (const id of prefer) if (holeById(l, id) && checkPlacement(l, def, id, rot, none).ok) return id;
+  for (const h of l.holes) if (checkPlacement(l, def, h.id, rot, none).ok) return h.id;
+  return null;
+}
+
 // ---- breadboard placement on the workspace grid ----
 
 export interface Rect {

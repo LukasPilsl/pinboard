@@ -6,12 +6,11 @@ import {
   boardRect,
   checkPlacement,
   freeSpot,
-  holeAtCell,
   holeById,
   holeWorld,
-  legOffsets,
   partGeom,
   rotatedBB,
+  rotationTarget,
   type Layouts,
   type PartGeom,
   type Rect,
@@ -267,28 +266,11 @@ export class CircuitStore {
     const b = p && this.bbById(p.bb);
     const def = p && this.defs[p.component];
     if (!p || !b || !def) return false;
-    const rot = (p.rot + 1) % 4;
-    // Try the same anchor first, then pivot around the part centre (anchor moves to keep it in place).
-    const l = this.layouts[b.preset];
-    const occ = this.occupied(p.bb, id);
-    const tries = [holeById(l, p.hole)];
-    const a = tries[0];
-    if (a) {
-      const offs = legOffsets(def, p.rot);
-      const far = offs[offs.length - 1];
-      const nx = legOffsets(def, rot);
-      const nfar = nx[nx.length - 1];
-      // keep the span centre fixed
-      const cx = a.x + far[0] / 2 - nfar[0] / 2;
-      const cy = a.y + far[1] / 2 - nfar[1] / 2;
-      tries.push(holeAtCell(l, Math.round(cx), Math.round(cy)));
-    }
-    for (const t of tries) {
-      if (t && checkPlacement(l, def, t.id, rot, occ).ok) {
-        this.checkpoint();
-        this.parts = this.parts.map((x) => (x.id === id ? { ...x, rot, hole: t.id } : x));
-        return true;
-      }
+    const t = rotationTarget(this.layouts[b.preset], def, p.hole, p.rot, this.occupied(p.bb, id));
+    if (t) {
+      this.checkpoint();
+      this.parts = this.parts.map((x) => (x.id === id ? { ...x, rot: t.rot, hole: t.hole } : x));
+      return true;
     }
     this.toast('There is no room to rotate here.', 'warn');
     return false;

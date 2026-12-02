@@ -3,7 +3,15 @@ import { readdirSync } from 'node:fs';
 
 // Every component in components/*: art bounds = hit box = footprint, pin targets sit on the drawn pins,
 // clicks just outside do not select, and the interactive parts work at zoom 0.5, 1 and 3 (px per mm)
-// for all four rotations. Hit testing is geometric (store.geom), so the art is compared with it.
+// for every rotation the app can place. Hit testing is geometric (store.geom), so the art is compared with it.
+//
+// Rules (data-driven, no per-part lists; a new component needs no edit here):
+//  - Rotation: a rotation is tested in full when the app places the part at it. It is decided by the app's real
+//    placement (store.addPart on every hole) and cross-checked against an independent grid oracle (pins on distinct
+//    holes). A rotation the grid cannot hold must be refused: no hole accepts it and Rotate leaves the part unchanged
+//    with the 'no room to rotate' message.
+//  - Pin hover: a probe on a pin hits that pin; a probe radius+1 px outside it hits nothing or the nearest other pin
+//    (the app picks the nearest pin within max(1.27 mm, 10 px)). Expectations come from the real pin positions.
 const BASE = process.env.PB_BASE ?? `http://localhost:${process.env.PB_PORT ?? '4173'}`;
 const names = readdirSync('../../components', { withFileTypes: true })
   .filter((d) => d.isDirectory())
@@ -12,7 +20,8 @@ const ZOOMS = [0.5, 1, 3];
 const ANCHORS = ['e30', 'f30', 'd30', 'g30', 'c30', 'h30', 'b30', 'i30'];
 
 type P = [number, number];
-const sleep = (page: Page, ms: number) => page.waitForTimeout(ms);
+/** One macrotask tick: Svelte has flushed its microtask updates and the canvas attributes are current. */
+const settle = (page: Page) => page.evaluate(() => new Promise<void>((r) => setTimeout(r, 0)));
 
 async function open(page: Page) {
   await page.addInitScript(() => {
@@ -22,8 +31,11 @@ async function open(page: Page) {
   await page.goto(BASE);
   await page.getByTestId('board-uno').click();
   await page.getByTestId('board-art').waitFor();
-  await page.waitForFunction(() => (window as any).__pinboard?.ready && (window as any).__pinboard.boardPins.length > 0);
-  await sleep(page, 300);
+  // Ready = store loaded with defs, layouts and the board pins that the placement and hover probes need.
+  await page.waitForFunction(() => {
+    const s = (window as any).__pinboard;
+    return !!s?.ready && s.boardPins.length > 0 && Object.keys(s.defs).length > 0 && Object.keys(s.layouts).length > 0;
+  });
   await page.getByTestId('menu-button').click();
   await page.getByText('Templates').first().hover();
   await page.getByTestId('menu-template-blink_classic').click();
@@ -36,23 +48,80 @@ async function open(page: Page) {
   });
 }
 
-/** Place `name` with `rot` on the first anchor that fits; returns the part id. */
-async function place(page: Page, name: string, rot: number) {
-  const id = await page.evaluate(
-    async ([n, r, anchors]) => {
+/** Independent oracle (grid arithmetic from the component def only): can every pin land on a distinct hole? */
+const GRID_FITS = `(l, def, rot) => {
+  const cells = new Set(l.holes.map((h) => h.x + ',' + h.y));
+  const offs = def.pins.map((p) => {
+    let x = Math.round((p.x_mm - def.pins[0].x_mm) / 2.54), y = Math.round((p.y_mm - def.pins[0].y_mm) / 2.54);
+    for (let i = 0; i < rot; i++) [x, y] = [-y, x];
+    return [x, y];
+  });
+  return l.holes.some((h) => {
+    const at = offs.map(([dx, dy]) => (h.x + dx) + ',' + (h.y + dy));
+    return new Set(at).size === at.length && at.every((c) => cells.has(c));
+  });
+}`;
+
+/** Try `name` at `rot` on the preferred anchors, then on every hole of the first breadboard, through the real app path. */
+const TRY_PLACE = `async (s, n, r, anchors) => {
+  s.parts = [];
+  const ids = [...anchors, ...s.layouts[s.bbs[0].preset].holes.map((h) => h.id)];
+  for (const a of ids) {
+    const p = await s.addPart(n, 0, a, r);
+    if (p) return p.id;
+  }
+  return null;
+}`;
+
+/**
+ * Place `name` with `rot` where the app allows it and return the part id, or null when the rotation cannot be placed.
+ * The app's answer must agree with the grid oracle; null also asserts that Rotate refuses cleanly.
+ */
+async function place(page: Page, name: string, rot: number): Promise<string | null> {
+  const r = await page.evaluate(
+    async ([n, r, anchors, gridSrc, tryPlace]) => {
       const s = (window as any).__pinboard;
-      s.parts = [];
-      for (const a of anchors as string[]) {
-        const p = await s.addPart(n, 0, a, r);
-        if (p) return p.id as string;
+      const gridFits = (0, eval)(gridSrc as string);
+      const tryP = (0, eval)(tryPlace as string);
+      const fits = gridFits(s.layouts[s.bbs[0].preset], s.defs[n as string], r as number) as boolean;
+      const id = (await tryP(s, n, r, anchors)) as string | null;
+      let refusal: { rotated: boolean; unchanged: boolean; toast: string } | null = null;
+      let prevPlaced = false;
+      if (!id) {
+        // Rotate from the previous rotation (when that rotation is placeable) must be refused with the 'no room' message.
+        const prev = (await tryP(s, n, ((r as number) + 3) % 4, anchors)) as string | null;
+        prevPlaced = prev !== null;
+        if (prev) {
+          const before = JSON.stringify(s.partById(prev));
+          const rotated = s.rotatePart(prev) as boolean;
+          refusal = { rotated, unchanged: JSON.stringify(s.partById(prev)) === before, toast: s.toasts[s.toasts.length - 1]?.text ?? '' };
+        }
+        s.parts = [];
       }
-      return null;
+      return { id, fits, prevPlaced, refusal };
     },
-    [name, rot, ANCHORS] as const,
+    [name, rot, ANCHORS, GRID_FITS, TRY_PLACE] as const,
   );
+  expect(r.id !== null, `${name} rot ${rot}: app placement agrees with the grid oracle`).toBe(r.fits);
+  if (r.id === null) {
+    if (r.prevPlaced) {
+      // A predecessor exists: the refusal is always checked.
+      expect(r.refusal, `${name} rot ${rot}: predecessor was placed, so Rotate was tried`).not.toBeNull();
+      expect(r.refusal!.rotated, `${name} rot ${rot}: Rotate refuses`).toBe(false);
+      expect(r.refusal!.unchanged, `${name} rot ${rot}: refused Rotate leaves the part unchanged`).toBe(true);
+      expect(r.refusal!.toast, `${name} rot ${rot}: refusal message`).toContain('no room to rotate');
+    } else {
+      // No predecessor to rotate from: the app must not place the part at this rotation at any anchor or hole.
+      expect(r.id, `${name} rot ${rot}: not placed at any anchor`).toBeNull();
+    }
+  }
+  return r.id;
+}
+const mustPlace = async (page: Page, name: string, rot: number) => {
+  const id = await place(page, name, rot);
   expect(id, `${name} rot ${rot} fits somewhere`).toBeTruthy();
   return id!;
-}
+};
 
 const view = async (page: Page) => {
   const c = page.getByTestId('canvas');
@@ -63,6 +132,7 @@ const toScreen = async (page: Page, mm: P): Promise<P> => {
   const v = await view(page);
   return [v.ox + mm[0] * v.k, v.oy + mm[1] * v.k];
 };
+const scr = (v: { ox: number; oy: number; k: number }, mm: P): P => [v.ox + mm[0] * v.k, v.oy + mm[1] * v.k];
 const geom = (page: Page, id: string) =>
   page.evaluate((pid) => {
     const s = (window as any).__pinboard;
@@ -76,17 +146,17 @@ async function zoomTo(page: Page, at: P, target: number) {
   for (let i = 0; i < 60 && Math.abs(Math.log((await zoom()) / target)) > 0.03; i++) {
     const f = Math.log(target / (await zoom()));
     await page.mouse.wheel(0, -Math.max(-400, Math.min(400, f / 0.0018)));
-    await sleep(page, 30);
+    await settle(page);
   }
 }
 
 /** Zoom to `k` around the part and return its screen frame. */
 async function frame(page: Page, id: string, k: number) {
   await page.getByRole('button', { name: 'Fit to view' }).click();
-  await sleep(page, 150);
+  await settle(page);
   const g0 = await geom(page, id);
   await zoomTo(page, await toScreen(page, g0.centre), k);
-  await sleep(page, 100);
+  await settle(page);
   const g = await geom(page, id);
   const v = await view(page);
   const c = await toScreen(page, g.centre);
@@ -108,6 +178,11 @@ for (const name of names) {
     await open(page);
     for (const rot of [0, 1, 2, 3]) {
       const id = await place(page, name, rot);
+      if (!id) {
+        // Refused rotation: asserted in place(). Rotation 0 must always be placeable, or the part gets no frame tests.
+        expect(rot, `${name} must place at rot 0`).not.toBe(0);
+        continue;
+      }
       for (const k of ZOOMS) {
         const f = await frame(page, id, k);
         const tag = `${name} rot ${rot} zoom ${k}`;
@@ -124,27 +199,51 @@ for (const name of names) {
         expect(Math.abs(art.y0 - (f.c[1] - f.hy)), `${tag} art top`).toBeLessThanOrEqual(tol);
         expect(Math.abs(art.y1 - (f.c[1] + f.hy)), `${tag} art bottom`).toBeLessThanOrEqual(tol);
 
-        // 2. Drawn pin dots are centred on the pin positions.
-        for (const d of await page.locator(`[data-part="${id}"] [data-testid="pin-dot"]`).all()) {
-          const pn = (await d.getAttribute('data-pin'))!;
-          const b = (await d.boundingBox())!;
-          const want = await toScreen(page, [f.pin(pn).x, f.pin(pn).y]);
-          expect(Math.abs(b.x + b.width / 2 - want[0]), `${tag} pin ${pn} x`).toBeLessThanOrEqual(1);
-          expect(Math.abs(b.y + b.height / 2 - want[1]), `${tag} pin ${pn} y`).toBeLessThanOrEqual(1);
+        // 2. Drawn pin dots are centred on the pin positions (one page round-trip for all dots).
+        const dots = await page.evaluate(
+          (pid) =>
+            [...document.querySelectorAll<HTMLElement>(`[data-part="${pid}"] [data-testid="pin-dot"]`)].map((e) => {
+              const r = e.getBoundingClientRect();
+              return { pn: e.dataset.pin!, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+            }),
+          id,
+        );
+        for (const d of dots) {
+          const want = scr(f.v, [f.pin(d.pn).x, f.pin(d.pn).y]);
+          expect(Math.abs(d.x - want[0]), `${tag} pin ${d.pn} x`).toBeLessThanOrEqual(1);
+          expect(Math.abs(d.y - want[1]), `${tag} pin ${d.pn} y`).toBeLessThanOrEqual(1);
         }
 
-        // 3. Pin hover target: centre and 9 px away both resolve to the nearest pin (>= 10 px reach).
-        for (const p of f.g.pins) {
-          const at = await toScreen(page, [p.x, p.y]);
-          // Step away from the part centre so the point cannot be nearer another pin.
-          const dx = at[0] - f.c[0];
-          const dy = at[1] - f.c[1];
-          const n = Math.hypot(dx, dy) || 1;
-          for (const reach of [0, 9]) {
-            await page.mouse.move(at[0] + (dx / n) * reach, at[1] + (dy / n) * reach);
-            await page.mouse.move(at[0] + (dx / n) * reach + 0.01, at[1] + (dy / n) * reach);
-            const hot = page.locator(`[data-part="${id}"] [data-testid="pin-hot"]`);
-            if (reach === 0 || f.g.pins.length === 1 || k >= 1) await expect(hot, `${tag} hover ${p.name} @${reach}px`).toHaveAttribute('data-pin', p.name);
+        // 3. Pin hover target. The app picks the nearest pin within max(1.27 mm, 10 px). Probes step away from the
+        //    part centre: on the pin (must hit it), 9 px out and radius+1 px out (expectation computed from the real
+        //    pin positions: the nearest pin within the radius, or nothing). Nothing is skipped on dense rows.
+        const radiusPx = Math.max(1.27 * f.v.k, 10);
+        const pinPx = f.g.pins.map((q) => ({ name: q.name, at: scr(f.v, [q.x, q.y]) }));
+        const expectedAt = (pt: P): (string | null)[] => {
+          const d = pinPx.map((q) => ({ name: q.name, d: Math.hypot(q.at[0] - pt[0], q.at[1] - pt[1]) })).sort((u, w) => u.d - w.d);
+          const ok: (string | null)[] = [];
+          if (d[0].d <= radiusPx + 0.05) ok.push(d[0].name);
+          if (d[0].d > radiusPx - 0.05) ok.push(null); // on the boundary either answer is fine
+          if (d[1] && d[1].d - d[0].d < 0.05 && d[1].d <= radiusPx + 0.05) ok.push(d[1].name); // tie
+          return ok;
+        };
+        for (const p of pinPx) {
+          let dx = p.at[0] - f.c[0];
+          let dy = p.at[1] - f.c[1];
+          let n = Math.hypot(dx, dy);
+          if (n < 1e-6) [dx, dy, n] = [1, 0, 1];
+          for (const reach of [0, 9, radiusPx + 1]) {
+            const pt: P = [p.at[0] + (dx / n) * reach, p.at[1] + (dy / n) * reach];
+            await page.mouse.move(pt[0], pt[1]);
+            const got = await page.evaluate(
+              (pid) =>
+                new Promise<string | null>((res) =>
+                  setTimeout(() => res(document.querySelector<HTMLElement>(`[data-part="${pid}"] [data-testid="pin-hot"]`)?.dataset.pin ?? null), 0),
+                ),
+              id,
+            );
+            const want = reach === 0 ? [p.name] : expectedAt(pt);
+            expect(want, `${tag} hover ${p.name} @${Math.round(reach)}px hit ${got}`).toContain(got);
           }
         }
 
@@ -186,7 +285,7 @@ for (const name of names) {
 test('potentiometer: knob ring turns the knob, rest of the body moves the part, at every zoom and rotation', async ({ page }) => {
   await open(page);
   for (const rot of [0, 1, 2, 3]) {
-    const id = await place(page, 'potentiometer', rot);
+    const id = await mustPlace(page, 'potentiometer', rot);
     for (const k of ZOOMS) {
       const f = await frame(page, id, k);
       const R = 3.3 * f.v.k;
@@ -223,7 +322,7 @@ test('pushbutton: press and release while running, at every zoom and rotation', 
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await page.getByRole('button', { name: 'Stop' }).waitFor();
   for (const rot of [0, 1, 2, 3]) {
-    const id = await place(page, 'pushbutton', rot);
+    const id = await mustPlace(page, 'pushbutton', rot);
     for (const k of ZOOMS) {
       const f = await frame(page, id, k);
       const tag = `button rot ${rot} zoom ${k}`;
