@@ -254,7 +254,7 @@
     if (np) store.setWireVia(d.id, np.slice(1, -1), d.ctx);
   }
   function ondblclick(e: MouseEvent) {
-    if ((e.target as HTMLElement).closest('.zoom, .wirepicker')) return;
+    if ((e.target as HTMLElement).closest('.zoom, .wirepicker, .inputbar')) return;
     const [wx, wy] = toWorld(view, ...local(e));
     const hit = handleHit(wx, wy);
     if (hit?.kind === 'wvia' && selWire) {
@@ -357,7 +357,7 @@
   }
 
   function ondown(e: PointerEvent) {
-    if ((e.target as HTMLElement).closest('.zoom, .wirepicker')) return;
+    if ((e.target as HTMLElement).closest('.zoom, .wirepicker, .inputbar')) return;
     el.setPointerCapture(e.pointerId);
     const p = local(e);
     pointers.set(e.pointerId, p);
