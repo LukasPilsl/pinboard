@@ -46,7 +46,6 @@
     z-index: 30;
     width: 244px;
     background: var(--surface);
-    border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-pop);
     color: var(--text);
@@ -55,9 +54,8 @@
     display: flex;
     align-items: center;
     gap: var(--sp-2);
-    height: 36px;
-    padding: 0 var(--sp-1) 0 var(--sp-3);
-    border-bottom: 1px solid var(--border);
+    height: 40px;
+    padding: var(--sp-1) var(--sp-1) 0 var(--sp-3);
     color: var(--text-2);
   }
   h2 {
@@ -73,11 +71,11 @@
     justify-content: center;
     width: var(--ctl-h);
     height: var(--ctl-h);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     color: var(--text-2);
   }
   .x:hover {
-    background: var(--surface-hover);
+    background: var(--field);
     color: var(--text);
   }
   .body {

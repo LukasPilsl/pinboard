@@ -908,8 +908,7 @@
     padding: 5px 7px;
     border-radius: var(--radius-pill);
     background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-md);
+    box-shadow: var(--shadow-pop);
   }
   .partpicker {
     transform: translateX(-50%);
@@ -917,9 +916,9 @@
   .partpicker select {
     font: inherit;
     font-size: 12px;
-    background: var(--surface);
+    background: var(--field);
     color: var(--text);
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: var(--radius-sm);
     padding: 2px 4px;
   }
@@ -934,8 +933,8 @@
     border-color: rgba(255, 255, 255, 0.45);
   }
   .sw.on {
-    outline: 2px solid var(--accent);
-    outline-offset: 1.5px;
+    outline: var(--focus-w) solid var(--accent);
+    outline-offset: var(--focus-gap);
   }
   .tip {
     position: absolute;
@@ -944,20 +943,19 @@
     flex-direction: column;
     gap: 2px;
     padding: 7px 10px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-md);
+    box-shadow: var(--shadow-pop);
     font-size: 12.5px;
     color: var(--text);
     white-space: nowrap;
     max-width: 360px;
   }
   .tip.warn {
-    border-color: #e8a23a;
+    box-shadow: var(--shadow-pop), inset 2px 0 0 var(--warn);
   }
   .tip.bad {
-    border-color: var(--danger);
+    box-shadow: var(--shadow-pop), inset 2px 0 0 var(--danger);
   }
   .tip span {
     color: var(--text-2);
@@ -972,10 +970,9 @@
     align-items: center;
     gap: 10px;
     padding: 7px 12px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-lg);
     background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-md);
+    box-shadow: var(--shadow-pop);
     font-size: 12px;
     color: var(--text-2);
   }
@@ -997,8 +994,7 @@
     padding: 3px;
     border-radius: var(--radius-pill);
     background: var(--surface);
-    border: 1px solid var(--border);
-    box-shadow: var(--shadow-sm);
+    box-shadow: var(--shadow-pop);
     font-size: 12px;
     color: var(--text-2);
   }

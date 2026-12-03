@@ -75,7 +75,7 @@
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
     height: var(--topbar-h);
-    padding: 0 var(--sp-2);
+    padding: 0 var(--sp-3);
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     position: relative;
@@ -84,7 +84,8 @@
   .left {
     display: flex;
     align-items: center;
-    gap: var(--sp-2);
+    align-self: stretch;
+    gap: var(--sp-3);
   }
   .right {
     display: flex;
@@ -95,12 +96,7 @@
   .group {
     display: flex;
     align-items: center;
-    gap: 2px;
-  }
-  .right .group {
-    padding: 2px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    gap: var(--sp-1);
   }
   .div {
     width: 1px;

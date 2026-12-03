@@ -88,21 +88,23 @@ The status bar shows the speed the engine really achieves (`mcycles_per_s / boar
 Tauri's default `titleBarStyle: Visible` sets `NSWindowStyleMaskFullSizeContentView`, so the WKWebView is 32 px taller than the area below the titlebar and the page viewport came out 32 px short (blank band). `tauri.conf.json` sets `"titleBarStyle": "Transparent"` (full-size content off). Self-test step 1 asserts the webview viewport equals the window inner size. The window width can be smaller than 1280 on small screens (clamped to the screen).
 
 
-## Visual system (professional, flat)
+## Visual system (professional, calm, not boxy)
 
 Goal: a mature engineering tool (Linear/VS Code/KiCad), not a marketing page. Everything lives in `src/styles/tokens.css`; components use tokens only (no hex in component CSS except brand art, canvas part palettes and the Monaco theme, which needs literal colours and mirrors the tokens).
 
-- **Surfaces:** neutral cool grey. `--bg` (app chrome), `--surface` (panels, bars, dialogs), `--surface-2` (inputs, recessed areas), `--surface-hover`, `--canvas`. Separation is by 1px `--border` / `--border-strong`, not shadows.
+- **Surfaces:** neutral cool grey. `--bg` (app chrome), `--surface` (panels, bars, dialogs), `--surface-2` (inputs, recessed areas), `--surface-hover`, `--canvas`. Tonal separation first: `--surface-sunken` for wells, `--field` / `--field-hover` as the fill of borderless controls (buttons, inputs, search, selects, board select). Hairline `--border` only where regions meet (top bar/canvas, sidebar/canvas, status bar, program drawer). No outlined control inside another outlined container.
 - **Accent:** one teal from the logo: `--accent` (`#00757b` light, `#35b8bd` dark), `--accent-hover`, `--accent-soft`, `--accent-text`. Used for selection, focus ring, primary buttons, slider fill. No purple or indigo anywhere.
 - **Signal:** `--signal` = logo amber `#ffb000`, only for the LED and the active-run indicator.
 - **Semantic only where meaning exists:** `--success` (Run, ok), `--warn`, `--danger`.
-- **Shape and space:** radii 4/6/8 (`--radius-sm/md/lg`, cards 8 max), spacing `--sp-1..5` (4/8/12/16/24), control height `--ctl-h` 28px, top bar 44px, status bar 24px.
+- **Shape and space:** radii 6 / 8 / 12 (`--radius-sm` small items, `--radius-md` controls, `--radius-lg` cards, popovers, dialogs; `--radius-pill` only for true pills: toast chip, toggle track, status chips), spacing `--sp-1..5` (4/8/12/16/24), control height `--ctl-h` 32px, top bar 48px, status bar 28px, panel padding 12-16px.
+- **Segmented controls (no box-in-box):** Build | Program and every tab strip (program file tabs, Output/Problems/Monitor/Plotter, serial drawer) are plain text tabs on a borderless track with a 2px `--accent` underline for the active tab. `ModeSwitch` slides one indicator with `transform` (`--dur` 140ms); variable-width strips scale the underline in. Never wrap tabs in a bordered container or give the active tab a border.
+- **Controls:** borderless with a `--field` fill, `--field-hover` on hover, 2px accent focus outline; icon buttons have no border (hover tint only). Components panel items are flat rows (hover `--field`, armed `--accent-soft`), search is a filled rounded field with the shortcut as a subtle keycap.
 - **Type:** Inter 12-13px UI (`--fs-xs/sm/md/lg`), tabular numerals for sim time, speed and MHz, mono via `--font-mono`.
 - **Icons:** lucide only, 16px at stroke 1.75.
-- **Elevation:** none for panels. One subtle `--shadow-pop` for floating menus, flyouts, toasts, dialogs. `--shadow-sm/md` and `--radius-pill` remain as flat aliases for `Canvas.svelte`.
-- **Motion:** no lift, scale or slide animations; menus and toasts appear instantly. Focus is a 2px accent outline.
+- **Elevation:** none for panels. One `--shadow-pop` (hairline ring plus a soft drop, so no border is needed) for floating menus, flyouts, toasts, dialogs, canvas widgets and card hover. `--shadow-sm/md` and `--radius-pill` remain as aliases for `Canvas.svelte` (its floating widgets become pills through the token).
+- **Motion:** no lift or scale; only the tab-indicator slide and 140ms hover/colour fades (all disabled by `prefers-reduced-motion`). Focus is a 2px accent outline.
 - **No gradients** in chrome (the speed-slider fill is a solid pseudo-element). The only gradients left are the shaded board/part illustrations in `BoardArt`/`PartArt`/`BreadboardArt` (the real-hardware rendering of the canvas, not UI chrome).
-- **Start screen:** logo lockup, two flat bordered board cards drawn in the real board colours (`PALETTES`, `CARD_ART` in `artStyle.ts`), recents list, no hero.
+- **Start screen:** logo lockup, two borderless board cards on tonal surface drawn in the real board colours (`PALETTES`, `CARD_ART` in `artStyle.ts`), recents list, no hero.
 - **Program mode** maps its `--p-*` variables onto the same tokens, so it follows the theme.
 
 `tokens.test.ts` checks WCAG AA contrast of text, accent, semantic and hover/soft surface pairs in both themes, that the Run button text passes on `--success`, and that tokens carry no gradient or purple.

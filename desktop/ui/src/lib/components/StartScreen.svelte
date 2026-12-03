@@ -115,7 +115,6 @@
     width: min(576px, 100%);
     padding: var(--sp-3) var(--sp-4);
     background: var(--surface);
-    border: 1px solid var(--border);
     border-radius: var(--radius-lg);
   }
   .recent {
@@ -146,7 +145,8 @@
   li {
     display: flex;
     align-items: center;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
+    transition: background var(--dur) var(--ease);
   }
   li:hover {
     background: var(--surface-hover);
@@ -200,7 +200,7 @@
     color: var(--text-2);
   }
   .rm:hover {
-    background: var(--surface-2);
+    background: var(--field);
     color: var(--danger);
   }
 </style>

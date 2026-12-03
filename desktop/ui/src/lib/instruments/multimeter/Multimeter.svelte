@@ -105,8 +105,7 @@
   .lcd {
     position: relative;
     padding: var(--sp-3);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
+    background: var(--surface-sunken);
     border-radius: var(--radius-md);
   }
   .digits {
@@ -182,12 +181,11 @@
     align-items: center;
     justify-content: center;
     flex: none;
-    width: 40px;
+    width: 44px;
     height: 24px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-pill);
     background: var(--pc);
-    border: 1px solid var(--border-strong);
-    color: #ffffff;
+    color: var(--probe-ink);
     touch-action: none;
   }
   .chip.minus,
@@ -233,7 +231,7 @@
     color: var(--text-2);
   }
   .rm:hover {
-    background: var(--surface-hover);
+    background: var(--field-hover);
     color: var(--text);
   }
   .hint {
@@ -244,14 +242,15 @@
   .clear {
     align-self: flex-start;
     height: var(--ctl-h);
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    padding: 0 var(--sp-3);
+    border-radius: var(--radius-md);
+    background: var(--field);
     color: var(--text-2);
     font-size: var(--fs-md);
+    transition: background var(--dur) var(--ease);
   }
   .clear:hover {
-    background: var(--surface-hover);
+    background: var(--field-hover);
     color: var(--text);
   }
 </style>

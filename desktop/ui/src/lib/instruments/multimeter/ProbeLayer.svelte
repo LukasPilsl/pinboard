@@ -58,7 +58,7 @@
     --pc: var(--probe-black);
   }
   .stick-o {
-    stroke: #ffffff;
+    stroke: var(--probe-ink);
     stroke-opacity: 0.85;
     stroke-width: 9;
     stroke-linecap: round;
@@ -76,12 +76,12 @@
   }
   .cap {
     fill: var(--pc);
-    stroke: #ffffff;
+    stroke: var(--probe-ink);
     stroke-opacity: 0.85;
     stroke-width: 2;
   }
   .sign {
-    fill: #ffffff;
+    fill: var(--probe-ink);
     font: 700 15px var(--font);
     text-anchor: middle;
     dominant-baseline: central;

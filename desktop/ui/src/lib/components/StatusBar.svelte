@@ -42,8 +42,9 @@
     background: none;
     border: 0;
     padding: 0 6px;
-    height: 18px;
+    height: 20px;
     border-radius: var(--radius-sm);
+    transition: background var(--dur) var(--ease);
     font: inherit;
     color: inherit;
     cursor: pointer;

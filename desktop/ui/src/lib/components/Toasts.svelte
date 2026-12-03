@@ -58,18 +58,11 @@
     gap: var(--sp-2);
     max-width: 520px;
     padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     background: var(--surface);
-    border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-pop);
     font-size: var(--fs-md);
     line-height: 1.4;
-  }
-  .toast.warn {
-    border-color: var(--warn);
-  }
-  .toast.error {
-    border-color: var(--danger);
   }
   .ic {
     display: grid;
@@ -88,8 +81,8 @@
   button {
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     border-radius: var(--radius-sm);
     color: var(--text-3);
   }
@@ -104,8 +97,7 @@
     width: 340px;
     z-index: 35;
     background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-pop);
   }
   .results header {
@@ -138,7 +130,7 @@
     display: flex;
     gap: var(--sp-2);
     padding: 6px var(--sp-2);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     background: var(--surface-2);
     font-size: var(--fs-sm);
     line-height: 1.4;
@@ -167,9 +159,8 @@
     align-items: center;
     gap: var(--sp-2);
     padding: 6px var(--sp-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-pill);
     background: var(--surface);
-    border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-pop);
     font-size: var(--fs-sm);
     color: var(--success);

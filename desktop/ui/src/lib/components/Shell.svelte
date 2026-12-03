@@ -103,7 +103,7 @@
   {#if mode === 'program'}
     <ProgramMode onleave={() => (mode = 'build')} />
   {:else}
-    <div class="body">
+    <div class="body" id="mode-panel" role="tabpanel" aria-labelledby="mode-tab-build">
       <InstrumentRail />
       <ComponentsPanel {store} ontemplate={loadTemplate} />
       <div class="stage">

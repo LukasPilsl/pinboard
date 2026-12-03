@@ -38,15 +38,14 @@
     flex-direction: column;
     gap: var(--sp-3);
     width: 280px;
-    padding: var(--sp-3);
+    padding: var(--sp-3) var(--sp-3) var(--sp-4);
     background: var(--surface);
-    border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     text-align: left;
+    transition: box-shadow var(--dur) var(--ease);
   }
   .card:hover {
-    border-color: var(--accent);
-    background: var(--surface-2);
+    box-shadow: var(--shadow-pop);
   }
   .art {
     display: grid;
@@ -54,7 +53,6 @@
     height: 140px;
     border-radius: var(--radius-md);
     background: var(--canvas);
-    border: 1px solid var(--border);
   }
   svg {
     width: 82%;

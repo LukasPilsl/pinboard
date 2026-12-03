@@ -44,8 +44,7 @@
     align-items: center;
     gap: var(--sp-1);
     padding: var(--sp-2) 0;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
+    background: var(--surface-2);
   }
   .rb {
     display: inline-flex;
@@ -53,15 +52,27 @@
     justify-content: center;
     width: var(--ctl-h);
     height: var(--ctl-h);
-    border-radius: var(--radius-sm);
+    position: relative;
+    border-radius: var(--radius-md);
     color: var(--text-2);
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
   }
   .rb:hover {
-    background: var(--surface-hover);
+    background: var(--field);
     color: var(--text);
   }
+  /* open instrument: accent bar on the rail's left edge, the same language as the 2 px tab underline */
   .rb.on {
-    background: var(--accent-soft);
     color: var(--accent);
+  }
+  .rb.on::before {
+    content: '';
+    position: absolute;
+    left: -3px;
+    top: 8px;
+    bottom: 8px;
+    width: 2px;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
   }
 </style>

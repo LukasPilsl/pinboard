@@ -1,49 +1,34 @@
 <script lang="ts">
   import { Wrench, Code } from '@lucide/svelte';
+  import { tablist } from '../a11y/tablist';
 
   let { mode = $bindable('build') }: { mode?: 'build' | 'program' } = $props();
 </script>
 
-<div class="seg" role="tablist" aria-label="Mode" data-mode={mode}>
-  <span class="thumb"></span>
-  <button role="tab" aria-selected={mode === 'build'} onclick={() => (mode = 'build')}><Wrench size={14} />Build</button>
-  <button role="tab" aria-selected={mode === 'program'} onclick={() => (mode = 'program')}><Code size={14} />Program</button>
+<!-- Text tabs on a borderless track; one 2 px accent underline slides between them (transform only). -->
+<div class="tabs" role="tablist" aria-label="Mode" data-mode={mode} use:tablist>
+  <button role="tab" id="mode-tab-build" aria-controls="mode-panel" tabindex={mode === 'build' ? 0 : -1} aria-selected={mode === 'build'} onclick={() => (mode = 'build')}><Wrench size={14} />Build</button>
+  <button role="tab" id="mode-tab-program" aria-controls="mode-panel" tabindex={mode === 'program' ? 0 : -1} aria-selected={mode === 'program'} onclick={() => (mode = 'program')}><Code size={14} />Program</button>
+  <span class="ind" aria-hidden="true"></span>
 </div>
 
 <style>
-  .seg {
+  .tabs {
     position: relative;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    padding: 2px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-  }
-  .thumb {
-    position: absolute;
-    top: 2px;
-    bottom: 2px;
-    left: 2px;
-    width: calc(50% - 2px);
-    background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-  }
-  .seg[data-mode='program'] .thumb {
-    left: 50%;
+    align-self: stretch;
   }
   button {
-    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 24px;
-    padding: 0 12px;
+    padding: 0 var(--sp-3);
     font-size: var(--fs-md);
     font-weight: 500;
     color: var(--text-2);
+    transition: color var(--dur) var(--ease);
   }
   button:hover {
     color: var(--text);
@@ -51,5 +36,22 @@
   button[aria-selected='true'] {
     color: var(--text);
     font-weight: 600;
+  }
+  button:focus-visible {
+    border-radius: var(--radius-md);
+  }
+  .ind {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 50%;
+    height: 2px;
+    padding: 0 var(--sp-3);
+    background: var(--accent);
+    background-clip: content-box;
+    transition: transform var(--dur) var(--ease);
+  }
+  .tabs[data-mode='program'] .ind {
+    transform: translateX(100%);
   }
 </style>

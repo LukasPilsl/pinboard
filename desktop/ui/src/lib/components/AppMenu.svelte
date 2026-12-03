@@ -78,8 +78,9 @@
     gap: 4px;
     height: var(--ctl-h);
     padding: 0 6px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     color: var(--text-3);
+    transition: background var(--dur) var(--ease);
   }
   .trigger:hover,
   .trigger.open {
@@ -90,10 +91,9 @@
     top: calc(100% + 4px);
     left: 0;
     width: 248px;
-    padding: var(--sp-1);
+    padding: var(--sp-2);
     background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-pop);
     z-index: 50;
   }
@@ -104,8 +104,9 @@
     width: 100%;
     height: var(--ctl-h);
     padding: 0 var(--sp-2);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     text-align: left;
+    transition: background var(--dur) var(--ease);
     color: var(--text);
   }
   .menu button:hover {
@@ -159,13 +160,12 @@
   .flyout {
     display: none;
     position: absolute;
-    top: -5px;
+    top: -9px;
     left: calc(100% + 2px);
     width: 200px;
-    padding: var(--sp-1);
+    padding: var(--sp-2);
     background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-pop);
   }
   /* bridge the gap so the flyout stays open while moving the pointer */

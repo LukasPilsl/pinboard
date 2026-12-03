@@ -196,7 +196,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp-2);
-    padding: var(--sp-3) var(--sp-2);
+    padding: var(--sp-4) var(--sp-3);
     background: var(--surface);
     border-right: 1px solid var(--border);
     overflow-y: auto;
@@ -223,15 +223,18 @@
     gap: 8px;
     height: var(--ctl-h);
     padding: 0 var(--sp-2);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
+    background: var(--field);
     border-radius: var(--radius-md);
     color: var(--text-3);
     user-select: text;
+    transition: background var(--dur) var(--ease);
   }
-  .search:focus-within {
-    background: var(--surface);
-    border-color: var(--accent);
+  .search:hover {
+    background: var(--field-hover);
+  }
+  .search:has(input:focus-visible) {
+    outline: var(--focus-w) solid var(--accent);
+    outline-offset: var(--focus-gap);
   }
   input {
     flex: 1;
@@ -251,7 +254,6 @@
     padding: 0 5px;
     border-radius: var(--radius-sm);
     background: var(--surface);
-    border: 1px solid var(--border);
     color: var(--text-3);
   }
   ul {
@@ -268,16 +270,16 @@
     gap: var(--sp-2);
     width: 100%;
     padding: 6px var(--sp-2);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     text-align: left;
     touch-action: none;
+    transition: background var(--dur) var(--ease);
   }
   .item:hover {
-    background: var(--surface-hover);
+    background: var(--field);
   }
   .item.armed {
     background: var(--accent-soft);
-    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .ico {
     display: grid;
@@ -285,16 +287,9 @@
     flex: none;
     width: 28px;
     height: 28px;
-    border-radius: var(--radius-sm);
-    background: var(--accent-soft);
     color: var(--accent);
   }
-  .item.armed .ico {
-    background: var(--accent);
-    color: var(--accent-text);
-  }
   .ico.alt {
-    background: var(--surface-2);
     color: var(--text-2);
   }
   .txt {
@@ -335,8 +330,7 @@
     width: 260px;
     padding: var(--sp-2);
     background: var(--surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-pop);
   }
   .fly h3 {

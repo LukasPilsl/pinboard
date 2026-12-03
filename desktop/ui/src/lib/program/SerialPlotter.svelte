@@ -5,7 +5,9 @@
   import { serial } from './serialStore.svelte';
   import { theme } from '../theme.svelte';
 
-  const COLORS = ['#00a3a8', '#e8a33d', '#4a8fe0', '#6fbf4a', '#ef6b5b', '#2cc4d8', '#c9a227', '#9aa7ad'];
+  // Series colours are the --plot-1..8 tokens (themed, contrast-checked against the plot background).
+  const PLOT_COLORS = 8;
+  const plotVar = (i: number) => `--plot-${(i % PLOT_COLORS) + 1}`;
   let host: HTMLDivElement;
   let chart: uPlot | null = null;
   let shape = '';
@@ -13,7 +15,7 @@
   const hasRows = $derived((serial.version, serial.plot.viewLen > 0));
 
   function cssVar(n: string) {
-    return getComputedStyle(host).getPropertyValue(n).trim() || '#888';
+    return getComputedStyle(host).getPropertyValue(n).trim() || getComputedStyle(host).color;
   }
 
   function build(width: number, height: number) {
@@ -29,7 +31,7 @@
         cursor: { drag: { x: false, y: false } },
         scales: { x: { time: false } },
         axes: [axis, { ...axis, size: 48 }],
-        series: [{}, ...p.series.map((s, i) => ({ label: s.name, stroke: COLORS[i % COLORS.length], width: 1.6, spanGaps: false, show: s.visible }))],
+        series: [{}, ...p.series.map((s, i) => ({ label: s.name, stroke: cssVar(plotVar(i)), width: 1.6, spanGaps: false, show: s.visible }))],
       },
       data(),
       host,
@@ -97,7 +99,7 @@
     {#each serial.plot.series as s, i}
       <li>
         <button class="leg" class:off={!s.visible} aria-pressed={s.visible} title="Show or hide {s.name}" onclick={() => toggleSeries(i)}>
-          <i style:background={COLORS[i % COLORS.length]}></i>{s.name}
+          <i style:background="var({plotVar(i)})"></i>{s.name}
         </button>
       </li>
     {/each}
@@ -119,8 +121,8 @@
   .chart { flex: 1; min-width: 0; padding: 8px 4px 0 0; }
   .tools { display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 10px 0; }
   .tools button {
-    font-size: 12px; padding: 4px 10px; border: 1px solid var(--p-border); border-radius: 5px;
-    background: transparent; color: var(--p-text); cursor: pointer;
+    font-size: 12px; padding: 5px 12px; border: 0; border-radius: var(--radius-md);
+    background: var(--field); color: var(--p-text); cursor: pointer;
   }
   .tools button:disabled { opacity: 0.5; cursor: default; }
   .leg { display: flex; align-items: center; gap: 8px; background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
@@ -130,7 +132,7 @@
     color: var(--p-text); border-left: 1px solid var(--p-border);
   }
   li { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-  i { width: 10px; height: 10px; border-radius: 2px; }
+  i { width: 10px; height: 10px; border-radius: var(--radius-sm); }
   .hint { color: var(--p-text-dim); max-width: 180px; }
   code { font-family: var(--mono); }
 </style>

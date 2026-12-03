@@ -59,21 +59,21 @@
   .setup {
     margin-top: 10px;
     padding: 12px 14px;
-    border: 1px solid var(--p-warn);
-    border-radius: 6px;
+    background: var(--field);
+    border-radius: var(--radius-lg);
     font: 12.5px/1.5 var(--p-font);
     max-width: 640px;
   }
   .setup strong { color: var(--p-warn); }
   .setup p { margin: 4px 0; }
-  code { font-family: var(--mono); background: var(--p-chip); padding: 2px 6px; border-radius: 4px; }
+  code { font-family: var(--mono); background: var(--p-chip); padding: 2px 6px; border-radius: var(--radius-sm); }
   .cmd { display: flex; align-items: center; gap: 6px; }
   .cmd button { display: grid; place-items: center; padding: 4px; color: var(--p-text-dim); }
   .recheck {
     margin-top: 6px;
     padding: 4px 14px;
-    border: 1px solid var(--p-teal);
-    border-radius: 999px;
+    background: var(--accent-soft);
+    border-radius: var(--radius-pill);
     color: var(--p-teal);
     font-weight: 600;
   }

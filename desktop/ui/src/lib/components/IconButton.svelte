@@ -28,13 +28,14 @@
     height: var(--ctl-h);
     min-width: var(--ctl-h);
     padding: 0 6px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     color: var(--text-2);
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
     font-size: var(--fs-md);
     font-weight: 500;
   }
   .has-text {
-    padding: 0 10px;
+    padding: 0 var(--sp-3);
   }
   .ib:hover:not(:disabled) {
     background: var(--surface-hover);

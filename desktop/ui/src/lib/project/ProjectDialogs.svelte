@@ -162,7 +162,6 @@
     padding: var(--sp-5);
     background: var(--surface);
     color: var(--text);
-    border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-pop);
     user-select: text;
@@ -204,17 +203,17 @@
     height: var(--ctl-h);
     width: 100%;
     padding: 0 var(--sp-2);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    outline: none;
+    background: var(--field);
+    border: 0;
+    border-radius: var(--radius-md);
+    transition: background var(--dur) var(--ease);
   }
-  input:focus {
-    border-color: var(--accent);
-    outline: 1px solid var(--accent);
+  input:hover {
+    background: var(--field-hover);
   }
   input.bad {
-    border-color: var(--danger);
+    outline: var(--focus-w) solid var(--danger);
+    outline-offset: var(--focus-gap);
   }
   .msg {
     min-height: 16px;
@@ -274,7 +273,7 @@
     gap: 6px;
     height: var(--ctl-h);
     padding: 0 var(--sp-3);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     font-weight: 600;
     white-space: nowrap;
   }
@@ -289,11 +288,11 @@
     opacity: 0.6;
   }
   .ghost {
-    border: 1px solid var(--border);
+    background: var(--field);
     color: var(--text);
   }
   .ghost:hover {
-    background: var(--surface-hover);
+    background: var(--field-hover);
   }
   .ghost.danger:hover {
     color: var(--danger);

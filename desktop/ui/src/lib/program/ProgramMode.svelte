@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tablist } from '../a11y/tablist';
   import { onDestroy, onMount } from 'svelte';
   import { Check, ArrowRight, ChevronDown, Plus, Files, Terminal, Cable, ChartSpline, Trash2, ArrowDownToLine, X } from '@lucide/svelte';
   import { projectCurrent, setProgramModeEnabled, inTauri } from '../api';
@@ -153,7 +154,7 @@
 
 <svelte:window onkeydown={onkey} onbeforeunload={(e) => { if (hasUnsavedWork(files)) { e.preventDefault(); e.returnValue = ''; } }} />
 
-<div class="program" data-testid="program-mode">
+<div class="program" id="mode-panel" role="tabpanel" aria-labelledby="mode-tab-program" data-testid="program-mode">
   <div class="toolbar">
     <button class="round" title="Verify" aria-label="Verify" disabled={view.greyed || build.running} onclick={verify} data-testid="verify"><Check size={18} strokeWidth={2.6} /></button>
     <button class="round" title="Upload" aria-label="Upload" disabled={view.greyed || build.running} onclick={upload} data-testid="upload"><ArrowRight size={18} strokeWidth={2.6} /></button>
@@ -189,9 +190,9 @@
     {/if}
 
     <div class="main">
-      <div class="tabs" role="tablist">
-        {#each files as f}
-          <button role="tab" class="ftab" class:on={f.path === active} aria-selected={f.path === active} onclick={() => (active = f.path)}>
+      <div class="tabs" role="tablist" aria-label="Open files" use:tablist>
+        {#each files as f, i}
+          <button role="tab" id="ftab-{i}" class="ftab" class:on={f.path === active} aria-selected={f.path === active} aria-controls="file-panel" tabindex={f.path === active ? 0 : -1} onclick={() => (active = f.path)}>
             {f.path}{#if dirty(f)}<i class="dot" title="Unsaved changes"></i>{/if}
           </button>
         {/each}
@@ -205,7 +206,7 @@
           <button class="plus" title="New file" aria-label="New file" onclick={() => (adding = true)} data-testid="new-file"><Plus size={15} /></button>
         {/if}
       </div>
-      <div class="editorbox">
+      <div class="editorbox" id="file-panel" role="tabpanel" aria-label="Editor" aria-labelledby="ftab-{Math.max(0, files.findIndex((f) => f.path === active))}">
         {#if current}
           <Editor path={current.path} text={current.text} {reveal}
             onedit={(t) => { current!.text = t; }} onsave={() => saveFile(current)}
@@ -217,11 +218,11 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="grip" onpointerdown={dragDrawer}></div>
         <section class="drawer" style:height="{drawerH}px">
-          <div class="dtabs" role="tablist">
-            <button role="tab" class:on={tab === 'output'} onclick={() => (tab = 'output')}>Output</button>
-            <button role="tab" class:on={tab === 'problems'} onclick={() => (tab = 'problems')}>Problems{#if problemCount}<span class="badge">{problemCount}</span>{/if}</button>
-            <button role="tab" class:on={tab === 'monitor'} onclick={() => (tab = 'monitor')}>Serial Monitor</button>
-            <button role="tab" class:on={tab === 'plotter'} onclick={() => (tab = 'plotter')}>Serial Plotter</button>
+          <div class="dtabs" role="tablist" aria-label="Output panels" use:tablist>
+            <button role="tab" id="dtab-output" aria-selected={tab === 'output'} aria-controls="drawer-panel" tabindex={tab === 'output' ? 0 : -1} class:on={tab === 'output'} onclick={() => (tab = 'output')}>Output</button>
+            <button role="tab" id="dtab-problems" aria-selected={tab === 'problems'} aria-controls="drawer-panel" tabindex={tab === 'problems' ? 0 : -1} class:on={tab === 'problems'} onclick={() => (tab = 'problems')}>Problems{#if problemCount}<span class="badge">{problemCount}</span>{/if}</button>
+            <button role="tab" id="dtab-monitor" aria-selected={tab === 'monitor'} aria-controls="drawer-panel" tabindex={tab === 'monitor' ? 0 : -1} class:on={tab === 'monitor'} onclick={() => (tab = 'monitor')}>Serial Monitor</button>
+            <button role="tab" id="dtab-plotter" aria-selected={tab === 'plotter'} aria-controls="drawer-panel" tabindex={tab === 'plotter' ? 0 : -1} class:on={tab === 'plotter'} onclick={() => (tab = 'plotter')}>Serial Plotter</button>
             <span class="sp"></span>
             {#if tab === 'monitor'}
               <button class="ico" class:sel={serial.autoscroll} title="Autoscroll" aria-label="Autoscroll" aria-pressed={serial.autoscroll} onclick={() => (serial.autoscroll = !serial.autoscroll)}><ArrowDownToLine size={15} /></button>
@@ -233,7 +234,7 @@
             {/if}
             <button class="ico" title="Close drawer" aria-label="Close drawer" onclick={() => (drawerOpen = false)}><X size={15} /></button>
           </div>
-          <div class="dbody">
+          <div class="dbody" id="drawer-panel" role="tabpanel" aria-labelledby="dtab-{tab}">
             {#if tab === 'output'}<OutputPane onrecheck={() => build.recheck(saveAll)} />
             {:else if tab === 'problems'}<ProblemsPane ongoto={goto} />
             {:else if tab === 'monitor'}<SerialMonitor />
@@ -295,11 +296,11 @@
   .sp { flex: 1; }
 
   .toolbar {
-    display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 var(--sp-3);
+    display: flex; align-items: center; gap: 10px; height: var(--topbar-h); padding: 0 var(--sp-3);
     background: var(--p-toolbar); border-bottom: 1px solid var(--p-border);
   }
   .round {
-    width: 28px; height: 28px; border-radius: var(--radius-md); display: grid; place-items: center;
+    width: var(--ctl-h); height: var(--ctl-h); border-radius: var(--radius-md); display: grid; place-items: center;
     background: var(--p-btn); color: var(--accent-text);
   }
   .round:hover:not(:disabled) { background: var(--accent-hover); }
@@ -308,15 +309,16 @@
   .board :global(svg) { position: absolute; right: 8px; pointer-events: none; }
   .board select {
     appearance: none; height: var(--ctl-h); min-width: 230px; padding: 0 28px 0 10px; font: 13px var(--p-font);
-    color: var(--p-text); background: var(--p-input); border: 1px solid var(--p-border); border-radius: var(--radius-sm);
+    color: var(--p-text); background: var(--field); border: 0; border-radius: var(--radius-md);
   }
-  .tool { width: var(--ctl-h); height: var(--ctl-h); display: grid; place-items: center; color: var(--p-text); border-radius: var(--radius-sm); }
+  .board select:hover { background: var(--field-hover); }
+  .tool { width: var(--ctl-h); height: var(--ctl-h); display: grid; place-items: center; color: var(--p-text); border-radius: var(--radius-md); }
   .tool:hover:not(:disabled) { background: var(--p-hover); }
   .switch { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: var(--radius-md); }
   .switch:hover { background: var(--p-hover); }
   .lbl b { font-weight: 650; }
-  .track { width: 32px; height: 18px; border-radius: var(--radius-md); background: var(--border-strong); position: relative; }
-  .track i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 3px; background: var(--surface); }
+  .track { width: 32px; height: 18px; border-radius: var(--radius-pill); background: var(--border-strong); position: relative; }
+  .track i { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); }
   .track.on { background: var(--p-btn); }
   .track.on i { transform: translateX(14px); }
 
@@ -326,33 +328,38 @@
   .rail button { width: 40px; height: 40px; display: grid; place-items: center; color: var(--p-text-dim); border-left: 2px solid transparent; }
   .rail button:hover { color: var(--p-text); }
   .rail button.sel { color: var(--p-text); border-left-color: var(--p-teal); }
-  .side { width: 200px; background: var(--p-rail); border-right: 1px solid var(--p-border); padding: 10px 0; }
+  .side { width: 200px; background: var(--p-rail); border-right: 1px solid var(--p-border); padding: 12px 0; }
   .side h4 { margin: 0 14px 8px; font-size: 11px; font-weight: 600; color: var(--p-text-dim); letter-spacing: 0.04em; }
-  .file { display: block; width: 100%; text-align: left; padding: 4px 14px; font-size: 12.5px; }
+  .file { display: block; width: calc(100% - 16px); margin: 0 8px; text-align: left; padding: 5px 8px; font-size: 12.5px; border-radius: var(--radius-sm); }
   .file:hover { background: var(--p-hover); }
   .file.on { background: var(--p-hover); color: var(--p-teal); }
 
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .tabs { display: flex; align-items: stretch; height: 34px; background: var(--p-tabs); overflow-x: auto; }
-  .ftab { padding: 0 14px; font-size: 12.5px; color: var(--p-text-dim); display: flex; align-items: center; gap: 8px; white-space: nowrap; border-top: 2px solid transparent; }
-  .ftab.on { background: var(--p-bg); color: var(--p-text); border-top-color: var(--p-teal); }
+  .ftab { position: relative; padding: 0 14px; font-size: 12.5px; color: var(--p-text-dim); display: flex; align-items: center; gap: 8px; white-space: nowrap; transition: color var(--dur) var(--ease); }
+  .ftab::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; background: var(--p-teal); transform: scaleX(0); transition: transform var(--dur) var(--ease); }
+  .ftab.on { background: var(--p-bg); color: var(--p-text); }
+  .ftab.on::after { transform: scaleX(1); }
   .ftab:hover:not(.on) { color: var(--p-text); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--p-text); display: inline-block; }
   .plus { width: 34px; display: grid; place-items: center; color: var(--p-text-dim); }
   .plus:hover { color: var(--p-text); background: var(--p-hover); }
   .newfile { display: flex; align-items: center; gap: 8px; padding: 0 8px; }
-  .newfile input { height: 22px; width: 130px; padding: 0 6px; font: 12.5px var(--p-font); background: var(--p-input); color: var(--p-text); border: 1px solid var(--p-border); border-radius: var(--radius-sm); outline: none; }
+  .newfile input { height: 22px; width: 130px; padding: 0 6px; font: 12.5px var(--p-font); background: var(--field); color: var(--p-text); border: 0; border-radius: var(--radius-sm); }
   .nerr { color: var(--p-err); font-size: 11.5px; white-space: nowrap; }
   .editorbox { flex: 1; min-height: 0; background: var(--p-bg); }
 
   .grip { height: 4px; cursor: ns-resize; background: var(--p-border); }
   .grip:hover { background: var(--p-teal); }
   .drawer { display: flex; flex-direction: column; background: var(--p-console); min-height: 0; }
-  .dtabs { display: flex; align-items: center; height: 32px; padding: 0 6px; background: var(--p-tabs); border-bottom: 1px solid var(--p-border); }
-  .dtabs [role='tab'] { padding: 0 12px; height: 100%; font-size: 12.5px; color: var(--p-text-dim); border-bottom: 2px solid transparent; display: flex; align-items: center; gap: 6px; }
-  .dtabs [role='tab'].on { color: var(--p-text); border-bottom-color: var(--p-teal); }
+  .dtabs { display: flex; align-items: center; height: 36px; padding: 0 var(--sp-3); background: var(--p-tabs); border-bottom: 1px solid var(--p-border); }
+  .dtabs [role='tab'] { position: relative; padding: 0 12px; height: 100%; font-size: 12.5px; color: var(--p-text-dim); display: flex; align-items: center; gap: 6px; transition: color var(--dur) var(--ease); }
+  .dtabs [role='tab']::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: var(--p-teal); transform: scaleX(0); transition: transform var(--dur) var(--ease); }
+  .dtabs [role='tab']:hover { color: var(--p-text); }
+  .dtabs [role='tab'].on { color: var(--p-text); }
+  .dtabs [role='tab'].on::after { transform: scaleX(1); }
   .badge { background: var(--p-err); color: var(--accent-text); font-size: 10.5px; border-radius: var(--radius-sm); padding: 0 6px; }
-  .ico { width: 26px; height: 26px; display: grid; place-items: center; color: var(--p-text-dim); border-radius: 4px; }
+  .ico { width: 28px; height: 28px; display: grid; place-items: center; color: var(--p-text-dim); border-radius: var(--radius-sm); }
   .ico:hover { background: var(--p-hover); color: var(--p-text); }
   .ico.sel { color: var(--p-teal); }
   .dbody { flex: 1; min-height: 0; }
@@ -361,19 +368,19 @@
   .fail { color: var(--p-err); }
 
   .scrim { position: absolute; inset: 0; background: rgba(16, 20, 26, 0.45); display: grid; place-items: center; z-index: 5; }
-  .dialog { width: min(480px, calc(100% - 40px)); padding: var(--sp-5); background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); }
+  .dialog { width: min(480px, calc(100% - 40px)); padding: var(--sp-5); background: var(--surface); color: var(--text); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); }
   .dialog h2 { margin: 0 0 10px; font-size: 17px; }
   .dialog p { margin: 0 0 20px; line-height: 1.55; color: var(--text-2); font-size: 13.5px; }
   .btns { display: flex; justify-content: flex-end; gap: 10px; }
-  .primary, .ghost { height: var(--ctl-h); padding: 0 var(--sp-3); border-radius: var(--radius-sm); font-weight: 600; }
+  .primary, .ghost { height: var(--ctl-h); padding: 0 var(--sp-3); border-radius: var(--radius-md); font-weight: 600; }
   .primary { background: var(--p-btn); color: var(--accent-text); }
   .primary:hover { background: var(--accent-hover); }
-  .ghost { border: 1px solid var(--border); color: var(--text); }
-  .ghost:hover { background: var(--surface-hover); }
+  .ghost { background: var(--field); color: var(--text); }
+  .ghost:hover { background: var(--field-hover); }
   .banner {
-    position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 20px;
+    position: absolute; top: 68px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; align-items: center; gap: 20px;
     padding: var(--sp-3) var(--sp-4); max-width: 560px; background: var(--surface); color: var(--text);
-    border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
   }
   .banner strong { display: block; margin-bottom: 3px; }
   .banner span { color: var(--text-2); font-size: 12.5px; line-height: 1.45; }
