@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tablist } from '../a11y/tablist';
+  import { focusTrap } from '../a11y/focusTrap';
   import { onDestroy, onMount } from 'svelte';
   import { Check, ArrowRight, ChevronDown, Plus, Files, Terminal, Cable, ChartSpline, Trash2, ArrowDownToLine, X } from '@lucide/svelte';
   import { projectCurrent, setProgramModeEnabled, inTauri } from '../api';
@@ -254,7 +255,7 @@
 
   {#if view.dialog}
     <div class="scrim">
-      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pm-title" data-testid="enable-dialog">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pm-title" data-testid="enable-dialog" use:focusTrap>
         <h2 id="pm-title">{DIALOG_TITLE}</h2>
         <p>{DIALOG_BODY}</p>
         <div class="btns">

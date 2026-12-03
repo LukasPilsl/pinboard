@@ -1,6 +1,7 @@
 <script lang="ts">
   import { FolderOpen, Cpu } from '@lucide/svelte';
   import { dialogPickFolder } from '../api';
+  import { focusTrap } from '../a11y/focusTrap';
   import { session } from './session.svelte';
   import { parentOf, previewPath, validateForm, validateName } from './validate';
 
@@ -77,7 +78,7 @@
 
 {#if mode}
   <div class="scrim" role="presentation" onmousedown={(e) => e.target === e.currentTarget && session.closeDialog()}>
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pd-title" tabindex="-1" data-testid="save-dialog">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pd-title" tabindex="-1" data-testid="save-dialog" use:focusTrap>
     <form onsubmit={submit} novalidate>
       <h2 id="pd-title">{title}</h2>
 
@@ -92,6 +93,7 @@
         <span class="label">Name</span>
         <input
           class:bad={showName}
+          data-autofocus
           bind:value={name}
           oninput={() => (backendError = '')}
           onblur={() => (touched = true)}
@@ -136,7 +138,7 @@
 
 {#if d?.kind === 'confirm'}
   <div class="scrim" role="presentation">
-    <div class="dialog small" role="alertdialog" aria-modal="true" aria-labelledby="cd-title" data-testid="confirm-dialog">
+    <div class="dialog small" role="alertdialog" aria-modal="true" aria-labelledby="cd-title" data-testid="confirm-dialog" use:focusTrap>
       <h2 id="cd-title">Save changes to {session.name}?</h2>
       <p class="body">Your changes will be lost if you continue without saving.</p>
       <div class="btns">
