@@ -17,6 +17,10 @@ pub struct Pin {
     /// Level driven by an alternate function (timer OCn, USART TX, ...). `Some` overrides
     /// `out_level` while `output` is set, as on real hardware; `None` = no override.
     pub override_level: Option<bool>,
+    /// Level driven by an alternate function that owns the pin's direction as well (USART TX:
+    /// the transmitter forces the pin to an output, whatever DDR says). `Some` makes the pin
+    /// driven even with DDR clear and beats `override_level` and `out_level`.
+    pub alt_drive: Option<bool>,
     /// Internal pull-up enabled (input mode, PORT bit set).
     pub pullup: bool,
     /// Digital level applied from outside; `None` = floating.
@@ -86,8 +90,12 @@ impl PinBus {
         self.now += cycles;
     }
     fn note_change(&mut self, pin: u8, after: Option<bool>) {
-        let now = self.now;
+        self.note_change_at(pin, after, self.now);
+    }
+    /// `note_change` for a change that happened at bus clock `at` (not before the pin's last one).
+    fn note_change_at(&mut self, pin: u8, after: Option<bool>, at: u64) {
         if let Some(t) = self.timing.get_mut(pin as usize) {
+            let now = at.max(t.since);
             if t.state == Some(true) {
                 t.high += now - t.since;
             }
@@ -149,13 +157,18 @@ impl PinBus {
             .unwrap_or_default()
     }
     fn log_edge(&mut self, pin: u8) {
+        self.log_edge_at(pin, self.now);
+    }
+    /// Log a change that happened at bus clock `at <= now`, keeping the log ordered by time.
+    fn log_edge_at(&mut self, pin: u8, at: u64) {
         if let Some(log) = &mut self.edge_log {
             if let Some(&state) = self.pins.get(pin as usize) {
-                log.push(PinEdge {
-                    at: self.now,
-                    pin,
-                    state,
-                });
+                log.push(PinEdge { at, pin, state });
+                let mut i = log.len() - 1;
+                while i > 0 && log[i - 1].at > at {
+                    log.swap(i - 1, i);
+                    i -= 1;
+                }
             }
         }
     }
@@ -175,7 +188,12 @@ impl PinBus {
     /// Effective driven state: an active alternate-function override beats the PORT level,
     /// but only while the pin is an output (DDR set).
     fn driven(p: &Pin) -> Option<bool> {
-        p.output.then(|| p.override_level.unwrap_or(p.out_level))
+        p.alt_drive
+            .or_else(|| p.output.then(|| p.override_level.unwrap_or(p.out_level)))
+    }
+    /// Level the MCU drives onto `pin` right now, `None` while it is an input (high impedance).
+    pub fn driven_level(&self, pin: u8) -> Option<bool> {
+        self.pins.get(pin as usize).and_then(Self::driven)
     }
     /// Peripheral side: set direction, driven level and pull-up. Logs an event if the
     /// driven state changed. Out-of-range pins are ignored.
@@ -219,6 +237,29 @@ impl PinBus {
             self.log_edge(pin);
         }
     }
+    /// Peripheral side: an alternate function that also forces the pin to an output (USART TX)
+    /// drives `Some(level)`, or releases the pin with `None` (DDR and PORT apply again). The
+    /// change happened `back` bus-clock cycles before now (a peripheral ticked in a lump knows
+    /// the exact offset of its edge); it is stamped there in the edge log and the duty timing.
+    /// Out-of-range pins are ignored.
+    pub fn set_alt_drive(&mut self, pin: u8, level: Option<bool>, back: u64) {
+        let Some(p) = self.pins.get_mut(pin as usize) else {
+            return;
+        };
+        let before = Self::driven(p);
+        let changed = p.alt_drive != level;
+        self.version += changed as u64;
+        p.alt_drive = level;
+        let after = Self::driven(p);
+        let at = self.now.saturating_sub(back);
+        if before != after {
+            self.events.push(PinEvent { pin, driven: after });
+            self.note_change_at(pin, after, at);
+        }
+        if changed {
+            self.log_edge_at(pin, at);
+        }
+    }
     /// Outside world: apply a digital level (`None` = floating).
     pub fn set_external(&mut self, pin: u8, level: Option<bool>) {
         if let Some(p) = self.pins.get_mut(pin as usize) {
@@ -233,12 +274,11 @@ impl PinBus {
             p.analog = volts;
         }
     }
-    /// Digital level as the MCU sees it (PINx): effective driven level when output (including
-    /// any alternate-function override), else the external level, else the pull-up, else low.
+    /// Digital level as the MCU sees it (PINx): effective driven level when driven (output, or
+    /// an alternate function such as USART TX), else the external level, else the pull-up, else low.
     pub fn read_pin(&self, pin: u8) -> bool {
         match self.pins.get(pin as usize) {
-            Some(p) if p.output => Self::driven(p).unwrap_or(p.out_level),
-            Some(p) => p.external.unwrap_or(p.pullup),
+            Some(p) => Self::driven(p).unwrap_or_else(|| p.external.unwrap_or(p.pullup)),
             None => false,
         }
     }

@@ -58,6 +58,15 @@ PORT level is kept and applies again after release. The effective driven level i
 `read_pin` returns and what `PinEvent` reports, and events fire only when that level changes.
 `reset()` clears all overrides.
 
+An alternate function that also owns the pin's direction (USART TX: the transmitter forces the
+pin to an output while TXEN is set) uses `pins.set_alt_drive(pin, Some(level), back)` and
+`set_alt_drive(pin, None, 0)`. It beats DDR, PORT and override, and `PinBus::driven_level(pin)`
+gives the effective level (`None` = input). `back` stamps the change that many bus cycles before
+now in the edge log and duty timing: a peripheral ticked in a lump of N cycles knows the exact
+offset of its edge, so a trace is cycle-exact even when the lump is longer than one instruction.
+The USART makes the next bit boundary an event (`cycles_until_event`), so only transmitting
+costs extra ticks. SPI (SCK/MOSI) and TWI (SDA/SCL) do not drive their pins yet.
+
 ## Notes
 
 - `Mcu` is single-threaded (`Rc<RefCell<..>>` inside); run it on one thread.

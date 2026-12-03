@@ -9,6 +9,14 @@
 //! Interrupts are level-style: RXC (flag and RXCIE), UDRE (flag and UDRIE) and TXC (flag and
 //! TXCIE) are re-evaluated after every tick, write and acknowledge. Only TXC is cleared by the
 //! acknowledge. Synchronous and SPI modes are not modelled (treated as asynchronous).
+//!
+//! TX pin: while TXEN is set the transmitter owns its pin (D1 on the Uno; D1, D18, D16, D14 for
+//! USART0..3 on the Mega) as an output, whatever DDR says, driving `PinBus::set_alt_drive`: idle
+//! high, start bit low, data LSB first, optional parity, stop bit(s) high. Each level change is
+//! stamped at its exact cycle inside the lump being ticked (`cycles_until_event` stops lumps at
+//! the next change), so a trace shows bit edges to the cycle. Clearing TXEN releases the pin at
+//! once (hardware finishes the frame in flight first). RX pins are left to GPIO: RXEN does not
+//! change them.
 
 use super::bus::{Ctx, Peripheral, PinBus};
 use super::irq::IrqController;
@@ -101,6 +109,16 @@ pub struct Usart {
     rx_fifo: VecDeque<u16>,
     rx_rem: Option<u64>,
     rx_shift: u16,
+    /// Arduino pin number of TXDn.
+    tx_pin: u8,
+    /// Frame in flight: bit `i` of `tx_pat` is the level of bit `i` (0 = start bit).
+    tx_pat: u16,
+    tx_nbits: u64,
+    tx_bitcyc: u64,
+    /// Cycles of the whole frame in flight (`tx_rem` counts down from it).
+    tx_len: u64,
+    /// Level asserted on the TX pin; `None` = pin released.
+    tx_level: Option<bool>,
 }
 
 impl Usart {
@@ -165,6 +183,17 @@ impl Usart {
             dirty: true,
             last_irq: 0,
             rx_shift: 0,
+            tx_pin: match (variant, index) {
+                (UsartVariant::Atmega328p, _) | (_, 0) => 1,
+                (_, 1) => 18,
+                (_, 2) => 16,
+                _ => 14,
+            },
+            tx_pat: 0,
+            tx_nbits: 0,
+            tx_bitcyc: 1,
+            tx_len: 0,
+            tx_level: None,
         };
         (u, host)
     }
@@ -191,6 +220,93 @@ impl Usart {
     pub fn frame_cycles(&self) -> u64 {
         let mul = if self.ucsra & U2X != 0 { 8 } else { 16 };
         (u64::from(self.ubrr) + 1) * mul * self.frame_bits()
+    }
+    fn tx_bit(&self, i: u64) -> bool {
+        self.tx_pat >> i & 1 != 0
+    }
+    /// Latch the frame bit pattern and timing for data `d` (settings as of the frame start).
+    fn begin_frame(&mut self, d: u16) {
+        let n = self.data_bits();
+        let mut pat = 0u16;
+        for i in 0..n {
+            pat |= ((d >> i) & 1) << (1 + i);
+        }
+        let mut k = 1 + n;
+        if self.ucsrc & 0x20 != 0 {
+            let odd_ones = (d & self.mask()).count_ones() & 1 == 1;
+            let bit = if self.ucsrc & 0x10 != 0 {
+                !odd_ones
+            } else {
+                odd_ones
+            };
+            pat |= u16::from(bit) << k;
+            k += 1;
+        }
+        let stops = if self.ucsrc & 0x08 != 0 { 2 } else { 1 };
+        for _ in 0..stops {
+            pat |= 1 << k;
+            k += 1;
+        }
+        let mul = if self.ucsra & U2X != 0 { 8 } else { 16 };
+        self.tx_pat = pat;
+        self.tx_nbits = k;
+        self.tx_bitcyc = (u64::from(self.ubrr) + 1) * mul;
+        self.tx_len = self.tx_bitcyc * k;
+        self.shift = d;
+        self.tx_rem = Some(self.tx_len);
+    }
+    /// Level the line has right now (idle high).
+    fn tx_cur_level(&self) -> bool {
+        match self.tx_rem {
+            Some(r) => self.tx_bit(((self.tx_len - r) / self.tx_bitcyc).min(self.tx_nbits - 1)),
+            None => true,
+        }
+    }
+    /// Cycles until the line next changes level inside the frame in flight (`u64::MAX`: never).
+    fn tx_next_change(&self) -> u64 {
+        let Some(r) = self.tx_rem else {
+            return u64::MAX;
+        };
+        if self.tx_level.is_none() {
+            return u64::MAX;
+        }
+        let e = self.tx_len - r;
+        let b0 = e / self.tx_bitcyc;
+        let cur = self.tx_bit(b0);
+        (b0 + 1..self.tx_nbits)
+            .find(|&b| self.tx_bit(b) != cur)
+            .map_or(u64::MAX, |b| b * self.tx_bitcyc - e)
+    }
+    /// Drive the TX pin to `level`, `back` cycles before the end of the lump being ticked.
+    fn tx_drive(&mut self, ctx: &mut Ctx, level: bool, back: u64) {
+        if self.tx_level.is_some() && self.tx_level != Some(level) {
+            self.tx_level = Some(level);
+            ctx.pins.set_alt_drive(self.tx_pin, Some(level), back);
+        }
+    }
+    /// Emit the level changes of the frame between elapsed cycles `e0` (exclusive) and `e1`
+    /// (inclusive); the span starts `off` cycles into a lump of `total` cycles.
+    fn tx_drive_span(&mut self, ctx: &mut Ctx, e0: u64, e1: u64, off: u64, total: u64) {
+        for b in (e0 / self.tx_bitcyc + 1)..self.tx_nbits {
+            let tb = b * self.tx_bitcyc;
+            if tb > e1 {
+                break;
+            }
+            let level = self.tx_bit(b);
+            self.tx_drive(ctx, level, total - (off + (tb - e0)));
+        }
+    }
+    /// Take or release the TX pin to match TXEN (now, at the bus clock).
+    fn sync_tx_pin(&mut self, ctx: &mut Ctx) {
+        if self.ucsrb & TXEN != 0 {
+            if self.tx_level.is_none() {
+                let l = self.tx_cur_level();
+                self.tx_level = Some(l);
+                ctx.pins.set_alt_drive(self.tx_pin, Some(l), 0);
+            }
+        } else if self.tx_level.take().is_some() {
+            ctx.pins.set_alt_drive(self.tx_pin, None, 0);
+        }
     }
     fn mask(&self) -> u16 {
         ((1u32 << self.data_bits()) - 1) as u16
@@ -283,6 +399,7 @@ impl Peripheral for Usart {
                     self.rx_fifo.clear();
                     self.rx_rem = None;
                 }
+                self.sync_tx_pin(ctx);
             }
             2 => self.ucsrc = value,
             4 => self.ubrr = (self.ubrr & 0xFF00) | u16::from(value),
@@ -309,7 +426,7 @@ impl Peripheral for Usart {
         {
             match self.tx_rem {
                 None if self.udr_tx.is_none() => return u64::MAX,
-                Some(rem) => return rem,
+                Some(rem) => return rem.min(self.tx_next_change()),
                 _ => {}
             }
         }
@@ -330,7 +447,9 @@ impl Peripheral for Usart {
                     self.now += u64::from(cycles);
                     return;
                 }
-                Some(rem) if rem > u64::from(cycles) => {
+                Some(rem)
+                    if rem > u64::from(cycles) && self.tx_next_change() > u64::from(cycles) =>
+                {
                     self.tx_rem = Some(rem - u64::from(cycles));
                     self.now += u64::from(cycles);
                     return;
@@ -345,14 +464,16 @@ impl Peripheral for Usart {
             if self.tx_rem.is_none() {
                 match self.udr_tx.take() {
                     Some(d) => {
-                        self.shift = d;
-                        self.tx_rem = Some(self.frame_cycles());
+                        self.begin_frame(d);
+                        self.tx_drive(ctx, false, total - used);
                     }
                     None => break,
                 }
             }
             let rem = self.tx_rem.unwrap_or(0);
+            let e0 = self.tx_len - rem;
             if rem <= total - used {
+                self.tx_drive_span(ctx, e0, self.tx_len, used, total);
                 used += rem;
                 self.tx_rem = None;
                 let mut h = self.host.0.borrow_mut();
@@ -366,6 +487,7 @@ impl Peripheral for Usart {
                     self.ucsra |= TXC;
                 }
             } else {
+                self.tx_drive_span(ctx, e0, e0 + (total - used), used, total);
                 self.tx_rem = Some(rem - (total - used));
                 break;
             }
@@ -418,6 +540,7 @@ impl Peripheral for Usart {
         self.ubrr = 0;
         self.udr_tx = None;
         self.tx_rem = None;
+        self.tx_level = None;
         self.rx_fifo.clear();
         self.rx_rem = None;
         let mut h = self.host.0.borrow_mut();

@@ -292,6 +292,93 @@ fn without_a_circuit_nodes_read_open_and_nothing_panics() {
     assert!(c.v.iter().all(|v| v.is_none()));
 }
 
+/// A board with a breadboard and nothing placed or wired.
+fn empty_spec() -> CircuitSpec {
+    CircuitSpec {
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
+        wires: vec![],
+        components: vec![],
+    }
+}
+
+/// Level of a step-function channel at `t` seconds.
+fn level_at(c: &TraceChannel, t: f64) -> Option<f32> {
+    let i = c.t.partition_point(|&x| x <= t).checked_sub(1)?;
+    c.v[i]
+}
+
+#[test]
+fn bare_d13_shows_the_driven_level_with_nothing_attached() {
+    let mut w = worker(empty_spec(), "blink_classic", &[("d13", bp("D13"))]);
+    run_until(&mut w, 2.5);
+    let c = &pull(&w, 3.0)[0];
+    let vs: Vec<f32> = c.v.iter().flatten().copied().collect();
+    assert!(vs.contains(&5.0) && vs.contains(&0.0), "{vs:?}");
+    assert!(vs.iter().all(|&v| v == 0.0 || v == 5.0), "{vs:?}");
+    // Open only before the sketch makes D13 an output (the first sample).
+    assert!(c.v[1..].iter().all(Option::is_some), "open: {:?}", c.v);
+    // The multimeter path (Snapshot probe voltage) agrees.
+    w.handle(probes_cmd(&[("d13", bp("D13"))]));
+    assert!(w.snap.probe_voltages["d13"].is_some());
+}
+
+fn probes_cmd(list: &[(&str, Node)]) -> Command {
+    Command::SetProbes(
+        list.iter()
+            .map(|(k, n)| (k.to_string(), n.clone()))
+            .collect(),
+    )
+}
+
+#[test]
+fn serial_hello_frames_decode_from_the_d1_trace() {
+    // Real Arduino firmware: Serial.begin(9600); Serial.println("Hello 42") every 100 ms.
+    let mut w = worker(empty_spec(), "serial_hello", &[("tx", bp("D1"))]);
+    run_until(&mut w, 0.25);
+    let c = &pull(&w, 1.0)[0];
+    let bit = 104.0 * 16.0 / CLOCK_HZ; // UBRR = 103: 1664 cycles
+    let end = w.store().now_cycles() as f64 / CLOCK_HZ;
+    let low = |t: f64| level_at(c, t).is_some_and(|v| v < 2.5);
+    let mut bytes = Vec::new();
+    let mut t = c.t[0];
+    while t < end - 10.0 * bit {
+        // Next falling edge of the idle-high line starts a frame.
+        let Some(start) =
+            c.t.iter()
+                .copied()
+                .find(|&x| x > t && low(x + bit * 0.01) && !low(x - bit * 0.01))
+        else {
+            break;
+        };
+        let mut b = 0u8;
+        for k in 0..8 {
+            if !low(start + (k as f64 + 1.5) * bit) {
+                b |= 1 << k;
+            }
+        }
+        assert!(!low(start + 9.5 * bit), "stop bit high after {b:#04x}");
+        bytes.push(b);
+        t = start + 9.9 * bit;
+    }
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    assert!(text.starts_with("Hello 42\r\n"), "decoded {text:?}");
+    // Edge times are exact multiples of the bit time from the start bit.
+    let first_fall =
+        c.t.iter()
+            .copied()
+            .find(|&x| level_at(c, x + bit * 0.01).is_some_and(|v| v < 2.5) && x > 0.0)
+            .unwrap();
+    let rel: Vec<f64> =
+        c.t.iter()
+            .filter(|&&x| x >= first_fall && x < first_fall + 9.9 * bit)
+            .map(|&x| (x - first_fall) / bit)
+            .collect();
+    assert!(
+        rel.iter().all(|r| (r - r.round()).abs() < 1e-3),
+        "edges off the bit grid: {rel:?}"
+    );
+}
+
 /// Idle overhead: throughput of blink at max speed with the scope off vs on. Run with
 /// `cargo test -p pinboard-engine bench_trace_overhead --release -- --ignored --nocapture`.
 #[test]

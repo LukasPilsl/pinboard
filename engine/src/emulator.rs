@@ -838,7 +838,7 @@ impl Worker {
             let duty = p.take_duty();
             let v: Vec<PinState> = (0..p.len() as u8)
                 .map(|i| PinState {
-                    driven: p.pin(i).filter(|x| x.output).map(|_| p.read_pin(i)),
+                    driven: p.driven_level(i),
                     level: p.read_pin(i),
                 })
                 .collect();

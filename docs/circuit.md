@@ -53,7 +53,7 @@ component's pin order. `build_with` takes `SolverOptions`.
 - Every node gets 1e-12 S to ground, so floating subnets give 0 V instead of a singular matrix.
 
 ## Outputs (`CircuitState`)
-`net_voltages` (per netlist net id, `None` = floating, i.e. no path of at least 0.1 uS to a source),
+`net_voltages` (per netlist net id, `None` = floating, i.e. no path of at least 0.1 uS to a source; nets touched only by one driven or pulled-up MCU pin are not solved, `Circuit::voltage` reads their unloaded level 0 / VCC from `CircuitState::lone_pin_volts` instead),
 `component_ma` (a->b, anode->cathode), `led_brightness`, `mcu_pin_ma` (positive = pin sources current),
 `overcurrent` (pins above `overcurrent_ma`, 40), `floating_nets`, `iterations`.
 

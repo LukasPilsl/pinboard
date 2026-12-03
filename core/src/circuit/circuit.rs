@@ -121,6 +121,11 @@ pub struct CircuitState {
     /// fighting a stiffer source such as the 5 V rail), by instance id.
     pub overloaded_sources: Vec<String>,
     pub iterations: usize,
+    /// Unloaded level (volts) of nets touched by an MCU pin and nothing else (no part, rail or
+    /// second pin), as (net class, volts); only pins that drive or pull up appear. Kept apart
+    /// from `net_voltages` so the pin feedback of `update` is unchanged; read via
+    /// [`Circuit::voltage`].
+    lone_pin_volts: Vec<(usize, f64)>,
 }
 
 struct Part {
@@ -349,7 +354,14 @@ impl Circuit {
     /// Voltage of a node (e.g. a board pin) in a state.
     pub fn voltage(&self, state: &CircuitState, node: &Node) -> Option<f64> {
         let net = self.netlist.net_of(node)?;
-        state.net_voltages.get(net).copied().flatten()
+        state.net_voltages.get(net).copied().flatten().or_else(|| {
+            let class = *self.class.get(net)?;
+            state
+                .lone_pin_volts
+                .iter()
+                .find(|&&(c, _)| c == class)
+                .map(|&(_, v)| v)
+        })
     }
 
     /// Solve the DC circuit for the current pin drive state of `pins`. Does not touch `pins`.
@@ -390,6 +402,7 @@ impl Circuit {
             el_range.push((before, elements.len()));
             part_nodes.push(ns);
         }
+        let mut lone: Vec<(usize, f64)> = Vec::new();
         // (element index, MCU pin index)
         let mut pin_els: Vec<(usize, usize)> = Vec::new();
         for (i, p) in self.pins.iter().enumerate() {
@@ -397,13 +410,21 @@ impl Circuit {
                 continue;
             };
             if uses.get(&self.class[p.net]).copied().unwrap_or(0) < 2 {
+                // Nothing but this pin touches the net: no load, so a driven pin shows its full
+                // level (no drop across the output resistance) and a pull-up shows VCC. A
+                // high-impedance input stays open.
+                let v = match pins.driven_level(p.index) {
+                    Some(l) => Some(if l { o.vcc } else { 0.0 }),
+                    None if pin.pullup => Some(o.vcc),
+                    None => None,
+                };
+                if let Some(v) = v {
+                    lone.push((self.class[p.net], v));
+                }
                 continue;
             }
-            let (volts, ohm) = if pin.output {
-                (
-                    if pins.read_pin(p.index) { o.vcc } else { 0.0 },
-                    o.pin_out_ohm,
-                )
+            let (volts, ohm) = if let Some(level) = pins.driven_level(p.index) {
+                (if level { o.vcc } else { 0.0 }, o.pin_out_ohm)
             } else if pin.pullup {
                 (o.vcc, o.pullup_ohm)
             } else {
@@ -420,6 +441,7 @@ impl Circuit {
         let mut st = CircuitState {
             net_voltages: vec![None; self.class.len()],
             iterations: sol.iterations,
+            lone_pin_volts: lone,
             ..Default::default()
         };
         for (net, v) in st.net_voltages.iter_mut().enumerate() {
@@ -483,7 +505,7 @@ impl Circuit {
             let Some(pin) = pins.pin(p.index).copied() else {
                 continue;
             };
-            if pin.output {
+            if pins.driven_level(p.index).is_some() {
                 continue;
             }
             let v = st.net_voltages.get(p.net).copied().flatten();

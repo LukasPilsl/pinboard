@@ -333,6 +333,7 @@ impl Tracer {
                     p.output = e.state.output;
                     p.out_level = e.state.out_level;
                     p.override_level = e.state.override_level;
+                    p.alt_drive = e.state.alt_drive;
                     p.pullup = e.state.pullup;
                 }
                 i += 1;
