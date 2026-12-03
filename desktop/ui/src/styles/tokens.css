@@ -114,6 +114,20 @@
   --statusbar-h: 28px;
 }
 
+/* oscilloscope: the screen is dark in both themes; channel colours are tuned for it */
+:root {
+  --scope-screen: #14181d;
+  --scope-ch1: #f2c94c;
+  --scope-ch2: #4dd0e1;
+  --scope-grid: #2c333c;
+  --scope-grid-strong: #3b444f;
+}
+:root[data-theme='dark'] {
+  --scope-screen: #0c0e11;
+  --scope-grid: #252b33;
+  --scope-grid-strong: #343c47;
+}
+
 /* multimeter probe colours (physical probes: same in both themes) */
 :root {
   --probe-red: #d6303a;

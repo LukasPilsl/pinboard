@@ -3,6 +3,7 @@ use crate::state::{Backend, ACTIVITY_HOLD, SNAPSHOT_INTERVAL, SPEED_MAX, SPEED_M
 use pinboard_core::circuit::Node;
 use pinboard_engine::emulator::Command;
 use pinboard_engine::state::board_toml;
+use pinboard_engine::trace::TracePull;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -102,6 +103,31 @@ pub fn part_outputs_dto(
         .collect()
 }
 
+/// Most probed nodes the scope may trace is `PROBES_MAX`; longest window a pull may ask for.
+pub const TRACE_WINDOW_MAX_S: f64 = 120.0;
+/// Most display columns a pull may ask for (the engine clamps to the same bound).
+pub const TRACE_COLS_MAX: usize = pinboard_engine::trace::MAX_COLS;
+
+/// At most `PROBES_MAX` probes, keys non-empty, at most `PROBE_KEY_MAX` bytes, unique.
+fn validate_probes(probes: Vec<ProbeReq>) -> Result<Vec<(String, Node)>, String> {
+    if probes.len() > PROBES_MAX {
+        return Err(format!(
+            "too many probes: {} (max {PROBES_MAX})",
+            probes.len()
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for p in &probes {
+        if p.key.is_empty() || p.key.len() > PROBE_KEY_MAX {
+            return Err("probe key must be 1..=256 bytes".into());
+        }
+        if !seen.insert(p.key.as_str()) {
+            return Err(format!("duplicate probe key '{}'", p.key));
+        }
+    }
+    Ok(probes.into_iter().map(|p| (p.key, p.node)).collect())
+}
+
 impl Backend {
     /// Validates the multiplier (`0.01..=10`, finite) and forwards it.
     pub fn sim_set_speed(&self, speed: f64) -> Result<f64, String> {
@@ -165,25 +191,37 @@ impl Backend {
     /// Replaces the probed nodes (empty list = probing off). Validated: at most `PROBES_MAX`
     /// probes, keys non-empty, at most `PROBE_KEY_MAX` bytes, unique.
     pub fn sim_probe_set(&self, probes: Vec<ProbeReq>) -> Result<(), String> {
-        if probes.len() > PROBES_MAX {
-            return Err(format!(
-                "too many probes: {} (max {PROBES_MAX})",
-                probes.len()
-            ));
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for p in &probes {
-            if p.key.is_empty() || p.key.len() > PROBE_KEY_MAX {
-                return Err("probe key must be 1..=256 bytes".into());
-            }
-            if !seen.insert(p.key.as_str()) {
-                return Err(format!("duplicate probe key '{}'", p.key));
-            }
-        }
-        self.lock().controller.emu.send(Command::SetProbes(
-            probes.into_iter().map(|p| (p.key, p.node)).collect(),
-        ));
+        let probes = validate_probes(probes)?;
+        self.lock().controller.emu.send(Command::SetProbes(probes));
         Ok(())
+    }
+
+    /// Oscilloscope: start recording these nodes over simulation time (same validation as
+    /// `sim_probe_set`; empty list = off, frees the buffers).
+    pub fn sim_trace_set(&self, probes: Vec<ProbeReq>) -> Result<(), String> {
+        let probes = validate_probes(probes)?;
+        self.lock().controller.emu.send(Command::SetTrace(probes));
+        Ok(())
+    }
+
+    /// The last `window_s` seconds of simulation time of the traced nodes as at most
+    /// `2 * cols + 2` points each (min/max decimated). `known_epoch` + `known_t` from the previous
+    /// pull make an unchanged trace answer with a tiny `unchanged: true` reply.
+    pub fn sim_trace_pull(
+        &self,
+        window_s: f64,
+        cols: usize,
+        known_epoch: Option<u64>,
+        known_t: Option<f64>,
+    ) -> Result<TracePull, String> {
+        if !window_s.is_finite() || window_s <= 0.0 || window_s > TRACE_WINDOW_MAX_S {
+            return Err(format!("window must be within 0..={TRACE_WINDOW_MAX_S} s"));
+        }
+        if cols == 0 || cols > TRACE_COLS_MAX {
+            return Err(format!("cols must be within 1..={TRACE_COLS_MAX}"));
+        }
+        let known = known_epoch.zip(known_t);
+        Ok(self.lock().controller.emu.trace_pull(window_s, cols, known))
     }
 
     pub fn sim_run(&self) {
@@ -340,6 +378,23 @@ pub fn sim_set_part_input(
 #[tauri::command]
 pub fn sim_probe_set(b: State<Backend>, probes: Vec<ProbeReq>) -> Result<(), String> {
     b.sim_probe_set(probes)
+}
+/// Starts recording the voltage of these nodes over simulation time (the oscilloscope); an empty
+/// list stops it.
+#[tauri::command]
+pub fn sim_trace_set(b: State<Backend>, probes: Vec<ProbeReq>) -> Result<(), String> {
+    b.sim_trace_set(probes)
+}
+/// Pulls the oscilloscope window (see `Backend::sim_trace_pull`).
+#[tauri::command]
+pub fn sim_trace_pull(
+    b: State<Backend>,
+    window_s: f64,
+    cols: usize,
+    known_epoch: Option<u64>,
+    known_t: Option<f64>,
+) -> Result<TracePull, String> {
+    b.sim_trace_pull(window_s, cols, known_epoch, known_t)
 }
 #[tauri::command]
 pub fn sim_run(b: State<Backend>) {
@@ -600,6 +655,86 @@ mod tests {
         now += Duration::from_millis(40);
         let s = b.poll_snapshot(now).unwrap();
         assert!(s.probe_voltages.is_empty());
+    }
+    /// The whole oscilloscope path with the exact JSON the UI sends: `sim_trace_set` -> run ->
+    /// `sim_trace_pull` -> JSON reply. blink_uno toggles D13 every 1 ms (500 Hz) in sim time.
+    #[test]
+    fn trace_round_trip_with_ui_json() {
+        use pinboard_core::board::Board;
+        use pinboard_engine::project::Project;
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        let hex = b.data_dir.join("firmware/out/blink_uno.hex");
+        b.sim_load_hex(hex.to_str().unwrap(), Some("uno")).unwrap();
+        let board = Board::load(board_toml(&b.data_dir, "uno")).unwrap();
+        let mut p = Project::default_for("uno", &board);
+        pinboard_engine::quickstart::place_blink_demo(&mut p, &b.lib).unwrap();
+        b.sim_apply_schematic(serde_json::to_value(&p).unwrap())
+            .unwrap();
+        let hole = serde_json::json!({"Hole": {"breadboard": 0, "hole": {"Strip": {"col": "a", "row": 10}}}});
+        let req: Vec<ProbeReq> = serde_json::from_value(serde_json::json!([
+            {"key": "ch1", "node": {"BoardPin": "D13"}},
+            {"key": "ch2", "node": hole},
+        ]))
+        .unwrap();
+        b.sim_trace_set(req).unwrap();
+        b.sim_set_speed(10.0).unwrap();
+        b.sim_run();
+        std::thread::sleep(Duration::from_millis(400));
+        b.sim_pause();
+        std::thread::sleep(Duration::from_millis(50));
+        let pull = b.sim_trace_pull(0.2, 340, None, None).unwrap();
+        let j = serde_json::to_value(&pull).unwrap();
+        assert!(j["epoch"].is_u64() && j["t_end"].is_f64() && j["unchanged"] == false);
+        let ch = &j["channels"][0];
+        assert_eq!(ch["key"], "ch1");
+        let (t, v) = (ch["t"].as_array().unwrap(), ch["v"].as_array().unwrap());
+        assert_eq!(t.len(), v.len());
+        assert!(t.len() <= 2 * 340 + 2, "{} points", t.len());
+        assert_eq!(j["channels"][1]["key"], "ch2");
+        assert_eq!(
+            j["channels"][1]["v"], ch["v"],
+            "one strip, one voltage: a10 is the D13 net"
+        );
+        // Period from the rising edges of the pulled points.
+        let pts: Vec<(f64, f64)> = t
+            .iter()
+            .zip(v)
+            .filter_map(|(t, v)| Some((t.as_f64()?, v.as_f64()?)))
+            .collect();
+        let rises: Vec<f64> = pts
+            .windows(2)
+            .filter(|w| w[0].1 < 2.5 && w[1].1 > 2.5)
+            .map(|w| w[1].0)
+            .collect();
+        assert!(rises.len() > 20, "{} rising edges", rises.len());
+        let period = (rises.last().unwrap() - rises[0]) / (rises.len() - 1) as f64;
+        assert!((period - 0.002).abs() < 0.00002, "period {period} s");
+        // Unchanged since the last pull: a tiny reply, no points.
+        let again = b
+            .sim_trace_pull(0.2, 340, Some(pull.epoch), Some(pull.t_end))
+            .unwrap();
+        assert!(again.unchanged && again.channels.is_empty());
+        // Bad arguments, duplicate keys, and off.
+        assert!(b.sim_trace_pull(0.0, 340, None, None).is_err());
+        assert!(b.sim_trace_pull(f64::NAN, 340, None, None).is_err());
+        assert!(b.sim_trace_pull(1.0, 0, None, None).is_err());
+        assert!(b
+            .sim_trace_pull(1.0, TRACE_COLS_MAX + 1, None, None)
+            .is_err());
+        let dup: Vec<ProbeReq> = serde_json::from_value(serde_json::json!([
+            {"key": "a", "node": {"BoardPin": "D13"}},
+            {"key": "a", "node": {"BoardPin": "D12"}},
+        ]))
+        .unwrap();
+        assert!(b.sim_trace_set(dup).is_err());
+        b.sim_trace_set(vec![]).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(b
+            .sim_trace_pull(1.0, 10, None, None)
+            .unwrap()
+            .channels
+            .is_empty());
     }
 
     #[test]

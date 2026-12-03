@@ -13,6 +13,8 @@ export interface Instrument {
   icon: Component<any>;
   /** Flyout body. Mounted only while the instrument is open. */
   panel: Component<{ store: CircuitStore }>;
+  /** Flyout width in px (default 244); the oscilloscope screen needs more. */
+  width?: number;
   /** Rail position (ascending). */
   order?: number;
   /** The flyout opened: start querying the engine, show canvas overlays. */

@@ -4,18 +4,20 @@
   // boards, breadboards and parts. Dragging a marker uses the same drag as a tray chip.
   import type { CircuitStore } from '../../circuit/store.svelte';
   import { startProbeDrag } from './drag';
-  import { probes, type Which } from './probes.svelte';
+  import { ownerOf, probes, type Which } from './probes.svelte';
 
   let { store, k }: { store: CircuitStore; k: number } = $props();
   const marks = $derived(
-    (['plus', 'minus'] as Which[]).flatMap((w) => {
+    (['plus', 'minus', 'ch1', 'ch2'] as Which[]).flatMap((w) => {
       const p = probes.get(w);
       const at = p && store.endMm(p.end);
       // The probe being dragged is drawn by the ghost, not at its old node.
-      return p && at && probes.drag?.which !== w ? [{ w, p, x: at[0], y: at[1] }] : [];
+      return p && at && ownerOf(w) === probes.owner && probes.drag?.which !== w ? [{ w, p, x: at[0], y: at[1] }] : [];
     }),
   );
   const hover = $derived(probes.drag?.hover ?? null);
+  const LABEL: Record<Which, string> = { plus: 'Red probe', minus: 'Black probe', ch1: 'Scope CH1 probe', ch2: 'Scope CH2 probe' };
+  const SIGN: Record<Which, string> = { plus: '+', minus: '−', ch1: '1', ch2: '2' };
 </script>
 
 {#if probes.active}
@@ -33,7 +35,7 @@
         data-testid="probe-{m.w}"
         data-node={m.p.title}
         role="img"
-        aria-label="{m.w === 'plus' ? 'Red' : 'Black'} probe on {m.p.title}"
+        aria-label="{LABEL[m.w]} on {m.p.title}"
         onpointerdown={(e) => startProbeDrag(m.w, e)}
       >
         <title>{m.p.title}{m.p.detail ? ` (${m.p.detail})` : ''}</title>
@@ -42,7 +44,7 @@
         <line x1="5" y1="-5" x2="30" y2="-30" class="stick" />
         <circle r="7" class="tip" />
         <circle cx="35" cy="-35" r="10" class="cap" />
-        <text x="35" y="-35" class="sign">{m.w === 'plus' ? '+' : '−'}</text>
+        <text x="35" y="-35" class="sign">{SIGN[m.w]}</text>
         <text x="18" y="12" class="lbl">{m.p.title}</text>
       </g>
     {/each}
@@ -56,6 +58,12 @@
   }
   .mk.minus {
     --pc: var(--probe-black);
+  }
+  .mk.ch1 {
+    --pc: var(--scope-ch1);
+  }
+  .mk.ch2 {
+    --pc: var(--scope-ch2);
   }
   .stick-o {
     stroke: var(--probe-ink);
@@ -79,6 +87,10 @@
     stroke: var(--probe-ink);
     stroke-opacity: 0.85;
     stroke-width: 2;
+  }
+  .ch1 .sign,
+  .ch2 .sign {
+    fill: #101317;
   }
   .sign {
     fill: var(--probe-ink);

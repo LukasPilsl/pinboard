@@ -1,6 +1,7 @@
 //! Emulator thread. `Mcu` is `!Send`, so it is built and lives inside the thread; the UI talks
 //! to it through [`EmulatorHandle`] (commands in, latest-wins [`Snapshot`] out).
 use crate::state::MAX_SPEED;
+use crate::trace::{TracePull, TraceStore, Tracer, TRACE_CAP};
 use pinboard_core::board::Board;
 use pinboard_core::circuit::component::Component;
 use pinboard_core::circuit::component_loader::ComponentLibrary;
@@ -106,6 +107,11 @@ pub enum Command {
     /// (the multimeter's probes). Replaces the previous list; an empty list switches probing
     /// off, so there is no per-solve cost without probes. Survives circuit rebuilds and resets.
     SetProbes(Vec<(String, Node)>),
+    /// Oscilloscope: record the voltage of these nodes over simulation time (see
+    /// [`crate::trace`]); pull with [`EmulatorHandle::trace_pull`]. Replaces the list (a probe
+    /// whose key and node are unchanged keeps its history); an empty list switches tracing off
+    /// and frees the buffers, so an idle scope costs nothing.
+    SetTrace(Vec<(String, Node)>),
     /// External digital stimulus on an Arduino pin (`None` releases it).
     SetPin {
         pin: u8,
@@ -193,6 +199,7 @@ pub struct Snapshot {
 pub struct EmulatorHandle {
     tx: Option<Sender<Command>>,
     shared: Arc<Mutex<Snapshot>>,
+    trace: Arc<Mutex<TraceStore>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -201,13 +208,16 @@ impl EmulatorHandle {
         let (tx, rx) = channel();
         let shared = Arc::new(Mutex::new(Snapshot::default()));
         let s2 = shared.clone();
+        let trace = Arc::new(Mutex::new(TraceStore::new(CLOCK_HZ, TRACE_CAP)));
+        let t2 = trace.clone();
         let thread = std::thread::Builder::new()
             .name("emulator".into())
-            .spawn(move || Worker::new(s2).run(rx))
+            .spawn(move || Worker::with_trace(s2, t2).run(rx))
             .expect("spawn emulator thread");
         EmulatorHandle {
             tx: Some(tx),
             shared,
+            trace,
             thread: Some(thread),
         }
     }
@@ -227,6 +237,15 @@ impl EmulatorHandle {
     pub fn running_probe(&self) -> impl Fn() -> bool + Send + 'static {
         let shared = self.shared.clone();
         move || shared.lock().unwrap_or_else(|e| e.into_inner()).running
+    }
+
+    /// The last `window_s` seconds of simulation time of the traced nodes (`Command::SetTrace`),
+    /// at most `2 * cols + 2` points each; see [`TraceStore::pull`]. Never blocks on emulation.
+    pub fn trace_pull(&self, window_s: f64, cols: usize, known: Option<(u64, f64)>) -> TracePull {
+        self.trace
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pull(window_s, cols, known)
     }
 
     /// Latest snapshot. Never blocks on emulation. Serial bytes are handed out exactly once.
@@ -314,6 +333,9 @@ struct Worker {
     inputs: HashMap<(String, String), f64>,
     /// Probed nodes by caller key; read from the solved state in `refresh`.
     probes: Vec<(String, Node)>,
+    /// Oscilloscope acquisition (`None` = off: no cost) and the store the handle pulls from.
+    tracer: Option<Tracer>,
+    trace: Arc<Mutex<TraceStore>>,
     /// Duty measurement: (cycles in window, per pin (high cycles, edges)) not yet published.
     duty_acc: (u64, Vec<(u64, u32)>),
     snap: Snapshot,
@@ -325,7 +347,15 @@ struct Worker {
 }
 
 impl Worker {
+    #[cfg(test)]
     fn new(shared: Arc<Mutex<Snapshot>>) -> Self {
+        Self::with_trace(
+            shared,
+            Arc::new(Mutex::new(TraceStore::new(CLOCK_HZ, TRACE_CAP))),
+        )
+    }
+
+    fn with_trace(shared: Arc<Mutex<Snapshot>>, trace: Arc<Mutex<TraceStore>>) -> Self {
         Worker {
             shared,
             session: None,
@@ -334,6 +364,8 @@ impl Worker {
             live: None,
             inputs: HashMap::new(),
             probes: Vec::new(),
+            tracer: None,
+            trace,
             duty_acc: (0, Vec::new()),
             snap: Snapshot::default(),
             speed: 1.0,
@@ -470,8 +502,12 @@ impl Worker {
                         self.snap.loaded = true;
                         self.rebuild_circuit();
                         self.refresh();
+                        self.trace_restart();
                     }
-                    Err(e) => self.fail(e),
+                    Err(e) => {
+                        self.fail(e);
+                        self.trace_restart();
+                    }
                 }
             }
             Command::Run => {
@@ -500,6 +536,7 @@ impl Worker {
                     self.rate_c = 0;
                     self.rebuild_circuit();
                     self.refresh();
+                    self.trace_restart();
                 }
             }
             Command::SetSpeed(v) => self.speed = v.max(0.0),
@@ -512,6 +549,7 @@ impl Worker {
                     self.extra = prev_extra;
                 }
                 self.refresh();
+                self.trace_sample_now();
             }
             Command::SetInput {
                 component_id,
@@ -528,11 +566,13 @@ impl Worker {
                     }
                 }
                 self.refresh();
+                self.trace_sample_now();
             }
             Command::SetProbes(probes) => {
                 self.probes = probes;
                 self.refresh();
             }
+            Command::SetTrace(nodes) => self.set_trace(nodes),
             Command::SetPin { pin, level } => {
                 if let Some(s) = &self.session {
                     s.mcu.with_pins(|p| p.set_external(pin, level));
@@ -585,6 +625,11 @@ impl Worker {
             CHUNK
         };
         let live = &mut self.live;
+        let tracer = &mut self.tracer;
+        let store = &self.trace;
+        if let Some(t) = tracer.as_mut().filter(|t| !t.attached()) {
+            t.rebase(&s.mcu);
+        }
         let mut circuit_err = None;
         let mut run = |mcu: &mut Mcu, n: u64| -> Result<u64, String> {
             let start = mcu.cpu.cycles;
@@ -594,6 +639,9 @@ impl Worker {
                 if let Some(e) = l.after_chunk(mcu, done) {
                     circuit_err = Some(e);
                 }
+            }
+            if let Some(t) = tracer.as_mut() {
+                t.chunk(store, mcu, live.as_ref().map(|l| &l.circuit));
             }
             Ok(done)
         };
@@ -708,6 +756,56 @@ impl Worker {
                     .then(|| (a.0 as f64 / acc.0 as f64).clamp(0.0, 1.0) as f32);
             }
             *acc = (0, vec![(0, 0); acc.1.len()]);
+        }
+    }
+
+    /// Switch tracing on for `nodes` (or off when empty).
+    fn set_trace(&mut self, nodes: Vec<(String, Node)>) {
+        let keep: Vec<bool> = nodes
+            .iter()
+            .map(|n| self.tracer.as_ref().is_some_and(|t| t.nodes().contains(n)))
+            .collect();
+        if let (Some(t), Some(s)) = (&self.tracer, &self.session) {
+            t.detach(&s.mcu);
+        }
+        self.store()
+            .set_keys(nodes.iter().map(|n| n.0.clone()).collect(), &keep);
+        if nodes.is_empty() {
+            self.tracer = None;
+            return;
+        }
+        let mut t = Tracer::new(nodes);
+        if let Some(s) = &self.session {
+            t.rebase(&s.mcu);
+            t.snapshot_now(&self.trace, &s.mcu, self.live.as_ref().map(|l| &l.circuit));
+        }
+        self.tracer = Some(t);
+    }
+
+    fn store(&self) -> std::sync::MutexGuard<'_, TraceStore> {
+        self.trace.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Time restarted (load / reset): new trace epoch, record the starting state.
+    fn trace_restart(&mut self) {
+        self.store().clear();
+        self.trace_attach();
+    }
+
+    /// Re-attach the tracer to the (new) session and record the present state.
+    fn trace_attach(&mut self) {
+        if let (Some(t), Some(s)) = (&mut self.tracer, &self.session) {
+            t.rebase(&s.mcu);
+            t.snapshot_now(&self.trace, &s.mcu, self.live.as_ref().map(|l| &l.circuit));
+        }
+    }
+
+    /// Record the present state when the circuit changed without time passing (input, rebuild).
+    fn trace_sample_now(&mut self) {
+        if let (Some(t), Some(s)) = (&self.tracer, &self.session) {
+            if t.attached() {
+                t.snapshot_now(&self.trace, &s.mcu, self.live.as_ref().map(|l| &l.circuit));
+            }
         }
     }
 
@@ -1689,3 +1787,6 @@ mod probe_tests {
         assert_eq!(w.snap.probe_voltages["a"], None);
     }
 }
+
+#[cfg(test)]
+mod trace_tests;

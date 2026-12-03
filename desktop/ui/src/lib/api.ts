@@ -169,6 +169,28 @@ export interface ProbeRequest {
 /** Tell the engine which nodes to report in `probe_voltages` (empty list = probing off). */
 export const simProbeSet = (probes: ProbeRequest[]) =>
   sim<void>('sim_probe_set', { probes }, () => mockSim.setProbes(probes));
+/** Oscilloscope: record these nodes over simulation time (empty list = off, buffers freed). */
+export const simTraceSet = (probes: ProbeRequest[]) => sim<void>('sim_trace_set', { probes }, () => mockSim.setTrace(probes));
+/** One traced node over a window: step points (each holds until the next), `v` null = open net. */
+export interface TraceChannelData {
+  key: string;
+  t: number[];
+  v: (number | null)[];
+}
+export interface TracePull {
+  /** Bumped by every reset / load; times restart at 0 when it changes. */
+  epoch: number;
+  /** Simulation seconds recorded so far, and the start of the returned window. */
+  t_end: number;
+  t_start: number;
+  /** `known` matched: nothing new, `channels` is empty. */
+  unchanged: boolean;
+  channels: TraceChannelData[];
+}
+/** The last `windowS` simulation seconds of every traced node, min/max-decimated to at most
+ *  `2 * cols + 2` points each. `known` = the previous pull's epoch and `t_end`. */
+export const simTracePull = (windowS: number, cols: number, known: { epoch: number; t: number } | null) =>
+  sim<TracePull>('sim_trace_pull', { windowS, cols, knownEpoch: known?.epoch ?? null, knownT: known?.t ?? null }, () => mockSim.tracePull(windowS, cols, known));
 /** Named input of a placed part (`pressed`, `position`, ...; see the part's `inputs`). */
 export const simSetPartInput = (partId: string, input: string, value: number) =>
   sim<void>('sim_set_part_input', { partId, input, value }, () => mockSim.setPartInput(partId, input, value));

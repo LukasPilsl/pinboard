@@ -46,10 +46,21 @@ struct PinTiming {
     edges: u32,
 }
 
+/// One logged MCU-side pin change for trace acquisition: the bus clock (`PinBus::now`) at the
+/// change and the pin's full state right after it (see `PinBus::set_edge_log`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PinEdge {
+    pub at: u64,
+    pub pin: u8,
+    pub state: Pin,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct PinBus {
     pins: Vec<Pin>,
     events: Vec<PinEvent>,
+    /// `Some` while edge logging is on (the oscilloscope): every drive-state change, with its time.
+    edge_log: Option<Vec<PinEdge>>,
     version: u64,
     /// CPU cycles handed to the peripherals so far (advanced by the MCU).
     now: u64,
@@ -62,6 +73,7 @@ impl PinBus {
         PinBus {
             pins: vec![Pin::default(); count],
             events: Vec::new(),
+            edge_log: None,
             version: 0,
             now: 0,
             window_start: 0,
@@ -107,6 +119,46 @@ impl PinBus {
             .collect();
         (total, out)
     }
+    /// CPU cycles handed to the peripherals so far: the bus clock edges are stamped with.
+    pub fn now(&self) -> u64 {
+        self.now
+    }
+    /// A bus holding exactly `pins` (clock 0); used to solve a circuit for a past pin state.
+    pub fn from_pins(pins: Vec<Pin>) -> Self {
+        let n = pins.len();
+        PinBus {
+            pins,
+            timing: vec![PinTiming::default(); n],
+            ..PinBus::default()
+        }
+    }
+    /// Copy of every pin's state.
+    pub fn pins_snapshot(&self) -> Vec<Pin> {
+        self.pins.clone()
+    }
+    /// Switch edge logging on or off (off drops the log). Costs one `Option` check per pin
+    /// change while off.
+    pub fn set_edge_log(&mut self, on: bool) {
+        self.edge_log = on.then(Vec::new);
+    }
+    /// Take the pin changes logged since the last call (empty while logging is off).
+    pub fn take_edges(&mut self) -> Vec<PinEdge> {
+        self.edge_log
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+    fn log_edge(&mut self, pin: u8) {
+        if let Some(log) = &mut self.edge_log {
+            if let Some(&state) = self.pins.get(pin as usize) {
+                log.push(PinEdge {
+                    at: self.now,
+                    pin,
+                    state,
+                });
+            }
+        }
+    }
     /// Counter bumped on every mutation of pin state; lets peripherals skip idle work.
     pub fn version(&self) -> u64 {
         self.version
@@ -132,8 +184,8 @@ impl PinBus {
             return;
         };
         let before = Self::driven(p);
-        self.version +=
-            (p.output != output || p.out_level != out_level || p.pullup != pullup) as u64;
+        let changed = p.output != output || p.out_level != out_level || p.pullup != pullup;
+        self.version += changed as u64;
         p.output = output;
         p.out_level = out_level;
         p.pullup = pullup;
@@ -141,6 +193,9 @@ impl PinBus {
         if before != after {
             self.events.push(PinEvent { pin, driven: after });
             self.note_change(pin, after);
+        }
+        if changed {
+            self.log_edge(pin);
         }
     }
     /// Peripheral side: an alternate function takes over the pin's output with `Some(level)`,
@@ -152,12 +207,16 @@ impl PinBus {
             return;
         };
         let before = Self::driven(p);
-        self.version += (p.override_level != level) as u64;
+        let changed = p.override_level != level;
+        self.version += changed as u64;
         p.override_level = level;
         let after = Self::driven(p);
         if before != after {
             self.events.push(PinEvent { pin, driven: after });
             self.note_change(pin, after);
+        }
+        if changed {
+            self.log_edge(pin);
         }
     }
     /// Outside world: apply a digital level (`None` = floating).
@@ -201,6 +260,9 @@ impl PinBus {
             };
         }
         self.events.clear();
+        if let Some(l) = &mut self.edge_log {
+            l.clear();
+        }
         self.window_start = self.now;
         self.timing = vec![PinTiming::default(); self.pins.len()];
         for t in &mut self.timing {

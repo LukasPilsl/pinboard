@@ -24,7 +24,7 @@
 
 {#if inst}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <section id="instrument-flyout" class="flyout" aria-label={inst.label} data-testid="instrument-flyout" onkeydown={onkey}>
+  <section id="instrument-flyout" class="flyout" style:width={inst.width ? `${inst.width}px` : undefined} aria-label={inst.label} data-testid="instrument-flyout" onkeydown={onkey}>
     <header>
       <inst.icon size={16} strokeWidth={1.75} />
       <h2>{inst.label}</h2>
@@ -49,8 +49,14 @@
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-pop);
     color: var(--text);
+    /* Never taller than the canvas area: the body scrolls, the header (with Close) stays put. */
+    max-height: calc(100% - 2 * var(--sp-2));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
   header {
+    flex: none;
     display: flex;
     align-items: center;
     gap: var(--sp-2);
@@ -79,6 +85,10 @@
     color: var(--text);
   }
   .body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--sp-3);
   }
 </style>

@@ -10,4 +10,5 @@ pub mod quickstart;
 pub mod settings;
 pub mod state;
 pub mod toolchain;
+pub mod trace;
 pub mod view;
