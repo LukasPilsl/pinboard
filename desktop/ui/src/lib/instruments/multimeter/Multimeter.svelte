@@ -194,9 +194,20 @@
   }
   .chip {
     cursor: grab;
+    position: relative;
+    box-shadow: 0 0 0 1px var(--text-3);
   }
-  .chip.out {
-    opacity: 0.45;
+  /* placed: full-strength colour (text stays white on it), with a small success dot as the state cue */
+  .chip.out::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 0 2px var(--surface);
   }
   .chip i,
   .ghost i {

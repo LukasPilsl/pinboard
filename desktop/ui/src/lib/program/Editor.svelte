@@ -16,6 +16,11 @@
   let { path, text, readonly = false, reveal = null, onedit, onsave, oncursor }: Props = $props();
 
   let host: HTMLDivElement;
+  // Keyboard focus ring only. :focus-visible cannot tell a mouse click from a Tab (text fields always match
+  // it), so track the last input modality: any keydown means keyboard, a pointerdown means pointer.
+  // Focus entering the editor shows the ring only when the modality is keyboard.
+  let ring = $state(false);
+  let byKeyboard = false;
   let mod: typeof import('./monaco') | null = $state(null);
   let editor: M.editor.IStandaloneCodeEditor | null = null;
   const models = new Map<string, M.editor.ITextModel>();
@@ -31,6 +36,14 @@
 
   onMount(() => {
     let disposed = false;
+    const onKey = () => (byKeyboard = true);
+    const onPointer = () => ((byKeyboard = false), (ring = false));
+    const onIn = () => (ring = byKeyboard);
+    const onOut = () => (ring = false);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', onPointer, true);
+    host.addEventListener('focusin', onIn);
+    host.addEventListener('focusout', onOut);
     import('./monaco').then((m) => {
       if (disposed) return;
       mod = m;
@@ -61,6 +74,10 @@
     });
     return () => {
       disposed = true;
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', onPointer, true);
+      host.removeEventListener('focusin', onIn);
+      host.removeEventListener('focusout', onOut);
       editor?.dispose();
       models.forEach((x) => x.dispose());
     };
@@ -92,12 +109,30 @@
   });
 </script>
 
-<div class="editor" bind:this={host} data-testid="editor"></div>
+<div class="editor" class:ring bind:this={host} data-testid="editor"></div>
 
 <style>
   .editor {
     width: 100%;
     height: 100%;
     min-height: 0;
+  }
+  /* Monaco paints its own 1 px focus outline (.monaco-editor [tabindex]:focus); the shared ring replaces it */
+  .editor :global(.monaco-editor *:focus) {
+    outline: none !important;
+  }
+  /* Monaco paints over the host's outline and the neighbours (rail, tabs, viewport edge) hide an outward
+     one, so the keyboard ring is an overlay drawn inside the editor, clear of the neighbours' edges.
+     It takes no pointer events. */
+  .editor {
+    position: relative;
+  }
+  .editor.ring::after {
+    content: '';
+    position: absolute;
+    inset: calc(var(--focus-w) + var(--focus-gap));
+    pointer-events: none;
+    box-sizing: border-box;
+    border: var(--focus-w) solid var(--accent);
   }
 </style>
