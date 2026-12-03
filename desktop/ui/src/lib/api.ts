@@ -161,6 +161,14 @@ export const simSerialSend = (usart: number, bytes: number[]) =>
   sim<void>('sim_serial_send', { usart, bytes }, () => mockSim.serialSend(bytes));
 export const simApplySchematic = (schematic: unknown) =>
   sim<void>('sim_apply_schematic', { schematic }, () => mockSim.applySchematic(schematic));
+/** One probed node: the caller's `key` (echoed in `probe_voltages`) and the core `Node` JSON. */
+export interface ProbeRequest {
+  key: string;
+  node: unknown;
+}
+/** Tell the engine which nodes to report in `probe_voltages` (empty list = probing off). */
+export const simProbeSet = (probes: ProbeRequest[]) =>
+  sim<void>('sim_probe_set', { probes }, () => mockSim.setProbes(probes));
 /** Named input of a placed part (`pressed`, `position`, ...; see the part's `inputs`). */
 export const simSetPartInput = (partId: string, input: string, value: number) =>
   sim<void>('sim_set_part_input', { partId, input, value }, () => mockSim.setPartInput(partId, input, value));

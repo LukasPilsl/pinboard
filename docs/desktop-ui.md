@@ -106,3 +106,11 @@ Goal: a mature engineering tool (Linear/VS Code/KiCad), not a marketing page. Ev
 - **Program mode** maps its `--p-*` variables onto the same tokens, so it follows the theme.
 
 `tokens.test.ts` checks WCAG AA contrast of text, accent, semantic and hover/soft surface pairs in both themes, that the Run button text passes on `--success`, and that tokens carry no gradient or purple.
+
+## Instruments (`src/lib/instruments/`)
+
+- A slim 40 px icon rail (`InstrumentRail.svelte`) on the far left of Build mode has one toggle button per registered instrument; the open one shows a fold-out (`InstrumentFlyout.svelte`) docked on the canvas's left edge (overlays it, never shifts the board). One open at a time; the same button, the X or Esc closes it (focus returns to the rail button).
+- Registry-driven: `registry.ts` `Instrument {id, label, icon, panel, order, onOpen, onClose}`. A new instrument (the oscilloscope) is one folder that calls `registerInstrument` plus one import line in `all.ts`. Open state lives in `host.svelte.ts`.
+- Multimeter (`multimeter/`): DC voltage only (no current, no resistance). Two probe chips (red +, black -) are dragged out of the panel onto any board pin, breadboard hole, part pin or wire end; they snap with the wire tool's `wireTarget` (the canvas registers it in `host.ts`) and are drawn by `ProbeLayer.svelte` (an overlay inside the canvas SVG). A probe stores the wire end it sits on, so it follows moved boards, breadboards and parts. Drag a marker to move it; drop it on the panel, the x button or "Clear probes" to remove. The readout (`format.ts`: 4 significant digits, V/mV, tabular figures, fixed width) shows `V(+) - V(-)`: `- -` until both probes are placed, `-` without a loaded simulation, `open` on a floating net.
+- Active only while open: opening sends `sim_probe_set` with the placed nodes, closing hides the overlays and sends an empty list (the engine then reports nothing). Probes keep their last positions and are restored on reopen (until the project closes). Node keys are the core `Node` JSON (`measure.ts` `probeKey`).
+- Tests: `format/measure/probes.test.ts` (vitest), `tests/multimeter.spec.ts` (Playwright, mock sim feeds `probe_voltages`; shots `shots/multimeter-*.png`). The real UI-JSON -> engine path is `sim_cmds.rs` `probe_voltages_follow_the_blink_circuit`.

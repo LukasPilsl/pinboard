@@ -9,6 +9,8 @@
   import Toasts from './Toasts.svelte';
   import StatusBar from './StatusBar.svelte';
   import ProgramMode from '../program/ProgramMode.svelte';
+  import InstrumentRail from '../instruments/InstrumentRail.svelte';
+  import InstrumentFlyout from '../instruments/InstrumentFlyout.svelte';
   import SerialDrawer from '../serial/SerialDrawer.svelte';
   import { serial } from '../program/serialStore.svelte';
   import { hasUnsavedWork } from '../program/unsaved';
@@ -102,9 +104,11 @@
     <ProgramMode onleave={() => (mode = 'build')} />
   {:else}
     <div class="body">
+      <InstrumentRail />
       <ComponentsPanel {store} ontemplate={loadTemplate} />
       <div class="stage">
         <Canvas {data} {store} />
+        <InstrumentFlyout {store} />
         <Toasts {store} />
       </div>
     </div>

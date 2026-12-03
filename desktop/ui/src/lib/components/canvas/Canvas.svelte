@@ -35,6 +35,8 @@
   import { sim } from '../../sim/sim.svelte';
   import { mergeOutputs } from '../../sim/outputs';
   import type { BB } from '../../circuit/types';
+  import ProbeLayer from '../../instruments/multimeter/ProbeLayer.svelte';
+  import { setProbeHost } from '../../instruments/multimeter/host';
   import {
     WIRE_COLORS,
     defaultColor,
@@ -141,6 +143,21 @@
     if (pp) c.push({ end: { kind: 'part', part: pp.part, pin: pp.name }, x: pp.x, y: pp.y, title: `${pp.part}: ${pp.name}`, detail: `Hole ${pp.hole}`, prio: 2 });
     return pickTarget(c, wx, wy, radius);
   }
+  // Multimeter probes: lets a drag started in the instrument flyout snap to the same targets as wires.
+  $effect(() => {
+    setProbeHost({
+      contains: (x, y) => {
+        const r = el.getBoundingClientRect();
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+      },
+      targetAt: (x, y) => {
+        const [sx, sy] = local({ clientX: x, clientY: y });
+        const [wx, wy] = toWorld(view, sx, sy);
+        return wireTarget(wx, wy);
+      },
+    });
+    return () => setProbeHost(null);
+  });
   // Hole rows/columns of every breadboard plus board pins: wire bends snap to the 0.1 inch grid in their phase.
   const lineSets = $derived.by(() => {
     const xs: number[] = [];
@@ -703,6 +720,7 @@
             <WireArt id={w.id} {path} color={w.color} selected={sel?.kind === 'wire' && sel.id === w.id} />
           {/if}
         {/each}
+        <ProbeLayer {store} k={view.k} />
         {#if drawing && drawPath && drawPath.length > 1}
           <WireArt ghost path={drawPath} color={defaultColor(drawing.from.end, wireHover?.end ?? drawing.from.end, store.wires.length)} />
         {/if}

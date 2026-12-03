@@ -51,6 +51,8 @@ export interface SimSnapshot {
   mcycles_per_s: number;
   /** Named outputs per part id (`rpm`, `sounding`, ...); parts without outputs are omitted. */
   part_outputs?: Record<string, Record<string, number>>;
+  /** Voltage of every node requested with `sim_probe_set`, by the caller's key; `null` = open. */
+  probe_voltages?: Record<string, number | null>;
 }
 
 export const SPEED_MIN = 0.01;

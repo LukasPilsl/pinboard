@@ -130,6 +130,7 @@ pub fn run() {
             sim_cmds::sim_apply_schematic,
             sim_cmds::sim_set_input,
             sim_cmds::sim_set_part_input,
+            sim_cmds::sim_probe_set,
             template_cmds::template_load,
             circuit_cmds::breadboard_presets,
             circuit_cmds::breadboard_layout,

@@ -4,7 +4,7 @@ use crate::state::MAX_SPEED;
 use pinboard_core::board::Board;
 use pinboard_core::circuit::component::Component;
 use pinboard_core::circuit::component_loader::ComponentLibrary;
-use pinboard_core::circuit::{Circuit, CircuitSpec};
+use pinboard_core::circuit::{Circuit, CircuitSpec, Node};
 use pinboard_core::mcu::assemble::{mcu_for_board, McuHandles, McuOptions};
 use pinboard_core::mcu::regmap_atmega2560 as m2560;
 use pinboard_core::mcu::Mcu;
@@ -102,6 +102,10 @@ pub enum Command {
         input: String,
         value: f64,
     },
+    /// Nodes whose voltage the snapshot reports in `probe_voltages`, each under a caller key
+    /// (the multimeter's probes). Replaces the previous list; an empty list switches probing
+    /// off, so there is no per-solve cost without probes. Survives circuit rebuilds and resets.
+    SetProbes(Vec<(String, Node)>),
     /// External digital stimulus on an Arduino pin (`None` releases it).
     SetPin {
         pin: u8,
@@ -166,6 +170,9 @@ pub struct Snapshot {
     pub leds: Vec<LedState>,
     /// Instantaneous output values per part instance (`brightness`, ...), by instance id.
     pub part_outputs: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f64>>,
+    /// Voltage per requested probe key (`Command::SetProbes`); `None` = open (floating net, a
+    /// node outside the solved circuit, or no circuit yet). Empty when no probes are set.
+    pub probe_voltages: std::collections::BTreeMap<String, Option<f64>>,
     /// Pins over the overcurrent limit (empty without a circuit).
     pub circuit_warnings: Vec<String>,
     /// Nets with a component pin but no path to a source.
@@ -305,6 +312,8 @@ struct Worker {
     live: Option<Live>,
     /// Last value set per (instance id, input name); re-applied when the circuit is rebuilt.
     inputs: HashMap<(String, String), f64>,
+    /// Probed nodes by caller key; read from the solved state in `refresh`.
+    probes: Vec<(String, Node)>,
     /// Duty measurement: (cycles in window, per pin (high cycles, edges)) not yet published.
     duty_acc: (u64, Vec<(u64, u32)>),
     snap: Snapshot,
@@ -324,6 +333,7 @@ impl Worker {
             extra: Vec::new(),
             live: None,
             inputs: HashMap::new(),
+            probes: Vec::new(),
             duty_acc: (0, Vec::new()),
             snap: Snapshot::default(),
             speed: 1.0,
@@ -519,6 +529,10 @@ impl Worker {
                 }
                 self.refresh();
             }
+            Command::SetProbes(probes) => {
+                self.probes = probes;
+                self.refresh();
+            }
             Command::SetPin { pin, level } => {
                 if let Some(s) = &self.session {
                     s.mcu.with_pins(|p| p.set_external(pin, level));
@@ -697,8 +711,25 @@ impl Worker {
         }
     }
 
+    /// Fill `probe_voltages` from the last solved state (one net lookup per probe).
+    fn refresh_probes(&mut self) {
+        let volts = |w: &Self, n: &Node| {
+            let l = w.live.as_ref()?;
+            l.circuit
+                .voltage(l.circuit.state()?, n)
+                .filter(|v| v.is_finite())
+        };
+        let m = self
+            .probes
+            .iter()
+            .map(|(k, n)| (k.clone(), volts(self, n)))
+            .collect();
+        self.snap.probe_voltages = m;
+    }
+
     /// Copy emulator state into the snapshot.
     fn refresh(&mut self) {
+        self.refresh_probes();
         let Some(s) = self.session.as_mut() else {
             return;
         };
@@ -1542,5 +1573,119 @@ mod tests {
         h.send(Command::Run);
         wait(20);
         drop(h); // would hang if the thread did not exit
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+    use pinboard_core::circuit::{
+        BreadboardPreset, BreadboardSpec, Hole, PlacedComponent, Polarity, RailSide, Wire,
+    };
+
+    fn root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+    }
+    fn hole(c: char, r: u32) -> Node {
+        Node::Hole {
+            breadboard: 0,
+            hole: Hole::strip(c, r),
+        }
+    }
+    fn rail(i: u32) -> Node {
+        Node::Hole {
+            breadboard: 0,
+            hole: Hole::rail(RailSide::Bottom, Polarity::Minus, i),
+        }
+    }
+    fn wire(a: Node, b: Node) -> Wire {
+        Wire { a, b }
+    }
+    fn worker() -> Worker {
+        let mut w = Worker::new(Arc::new(Mutex::new(Snapshot::default())));
+        // 5V -> r1 -> mid (strip 13) -> r2 -> GND rail; strip 30 is bare, r3 floats.
+        let part = |id: &str, a: (char, u32), b: (char, u32)| PlacedComponent {
+            id: id.into(),
+            component: "resistor".into(),
+            holes: vec![(0, Hole::strip(a.0, a.1)), (0, Hole::strip(b.0, b.1))],
+        };
+        let spec = CircuitSpec {
+            breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
+            wires: vec![
+                wire(Node::BoardPin("5V".into()), hole('a', 10)),
+                wire(Node::BoardPin("GND".into()), rail(0)),
+                wire(hole('a', 16), rail(3)),
+            ],
+            components: vec![
+                part("r1", ('c', 10), ('c', 13)),
+                part("r2", ('d', 13), ('d', 16)),
+                part("r3", ('c', 40), ('c', 43)),
+            ],
+        };
+        w.handle(Command::SetCircuit {
+            spec: Box::new(spec),
+            extra: vec![],
+        });
+        w.handle(Command::Load {
+            board_toml: root().join("boards/uno/board.toml"),
+            hex: ":02000000FFCF30\n:00000001FF\n".into(),
+        });
+        assert!(w.snap.circuit_error.is_none(), "{:?}", w.snap.circuit_error);
+        w
+    }
+    fn probes(list: &[(&str, Node)]) -> Command {
+        Command::SetProbes(
+            list.iter()
+                .map(|(k, n)| (k.to_string(), n.clone()))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn probe_voltages_only_for_requested_nets() {
+        let mut w = worker();
+        assert!(
+            w.snap.probe_voltages.is_empty(),
+            "zero overhead without probes"
+        );
+        w.handle(probes(&[
+            ("mid", hole('a', 13)),
+            ("mid2", hole('e', 13)),
+            ("src", Node::BoardPin("5V".into())),
+            ("gnd", rail(2)),
+            ("float", hole('a', 40)),
+            ("bare", hole('a', 30)),
+            (
+                "nobb",
+                Node::Hole {
+                    breadboard: 7,
+                    hole: Hole::strip('a', 1),
+                },
+            ),
+        ]));
+        let v = &w.snap.probe_voltages;
+        assert_eq!(v.len(), 7);
+        assert!((v["mid"].unwrap() - 2.5).abs() < 1e-3, "{:?}", v["mid"]);
+        assert_eq!(v["mid"], v["mid2"], "one strip, one voltage");
+        assert!((v["src"].unwrap() - 5.0).abs() < 1e-3);
+        assert!(v["gnd"].unwrap().abs() < 1e-3);
+        assert_eq!(v["float"], None);
+        assert_eq!(v["bare"], None);
+        assert_eq!(v["nobb"], None);
+        // Stays correct across a run slice and a reset; clearing the list empties the map.
+        w.handle(Command::Run);
+        w.slice();
+        assert!((w.snap.probe_voltages["mid"].unwrap() - 2.5).abs() < 1e-3);
+        w.handle(Command::Reset);
+        assert!((w.snap.probe_voltages["mid"].unwrap() - 2.5).abs() < 1e-3);
+        w.handle(Command::SetProbes(vec![]));
+        assert!(w.snap.probe_voltages.is_empty());
+    }
+
+    #[test]
+    fn probes_without_a_circuit_read_open() {
+        let mut w = Worker::new(Arc::new(Mutex::new(Snapshot::default())));
+        w.handle(probes(&[("a", Node::BoardPin("5V".into()))]));
+        assert_eq!(w.snap.probe_voltages["a"], None);
     }
 }

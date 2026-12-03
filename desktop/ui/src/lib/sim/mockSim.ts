@@ -18,6 +18,11 @@ export class MockSim {
   ledIds: string[] = [];
   /** Per-part named outputs the snapshots carry (tests set it; reset clears it like the engine's). */
   partOutputs: Record<string, Record<string, number>> = {};
+  /** Probed nodes the UI asked for (`sim_probe_set`) and every request made, for tests. */
+  probes: { key: string; node: unknown }[] = [];
+  probeCalls: string[][] = [];
+  /** Voltage per probe key the snapshots report (tests set it); missing keys read open (null). */
+  probeVolts: Record<string, number | null> = {};
   private pressed = new Set<string>();
   private listeners = new Set<(s: SimSnapshot) => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -40,6 +45,10 @@ export class MockSim {
   }
   reset() {
     this.resetState();
+  }
+  setProbes(probes: { key: string; node: unknown }[]) {
+    this.probes = probes;
+    this.probeCalls.push(probes.map((p) => p.key));
   }
   applySchematic(project: unknown) {
     const comps = (project as { components?: { id: string; component: string }[] })?.components ?? [];
@@ -112,6 +121,7 @@ export class MockSim {
       circuit_error: null,
       mcycles_per_s: this.running ? Math.min(16 * this.speed, this.maxMcycles) : 0,
       part_outputs: this.partOutputs,
+      probe_voltages: Object.fromEntries(this.probes.map((p) => [p.key, this.probeVolts[p.key] ?? null])),
     };
   }
   emit() {

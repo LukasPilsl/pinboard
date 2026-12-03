@@ -85,3 +85,9 @@
   --topbar-h: 44px;
   --statusbar-h: 24px;
 }
+
+/* multimeter probe colours (physical probes: same in both themes) */
+:root {
+  --probe-red: #d6303a;
+  --probe-black: #2a2e35;
+}

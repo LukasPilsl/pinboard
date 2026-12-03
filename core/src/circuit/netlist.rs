@@ -148,6 +148,8 @@ pub struct Netlist {
     occupied: HashMap<(usize, Hole), PinRef>,
     /// Breadboard models by id value.
     boards: HashMap<usize, Breadboard>,
+    /// Lazily computed node index -> NetId table; reset on every mutation.
+    net_ids: std::sync::OnceLock<Vec<NetId>>,
 }
 
 impl Netlist {
@@ -163,6 +165,7 @@ impl Netlist {
         if let Some(&i) = self.index.get(&n) {
             return i;
         }
+        self.net_ids = Default::default();
         let i = self.nodes.len();
         self.nodes.push(n.clone());
         self.index.insert(n, i);
@@ -183,6 +186,7 @@ impl Netlist {
         if a == b {
             return;
         }
+        self.net_ids = Default::default();
         if self.size[a] < self.size[b] {
             std::mem::swap(&mut a, &mut b);
         }
@@ -334,8 +338,16 @@ impl Netlist {
     /// Net id of a node, if it is known.
     pub fn net_of(&self, n: &Node) -> Option<NetId> {
         let i = *self.index.get(n)?;
-        let root = self.find(i);
-        self.nets_internal().1.get(&root).copied()
+        self.net_ids
+            .get_or_init(|| self.compute_net_ids())
+            .get(i)
+            .copied()
+    }
+
+    /// NetId per node index; same assignment as [`Self::nets`].
+    fn compute_net_ids(&self) -> Vec<NetId> {
+        let (_, map) = self.nets_internal();
+        (0..self.nodes.len()).map(|i| map[&self.find(i)]).collect()
     }
 
     pub fn same_net(&self, a: &Node, b: &Node) -> bool {
@@ -410,4 +422,87 @@ pub fn board_pin_names(board: &crate::board::Board) -> Vec<String> {
         }
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::circuit::breadboard::Breadboard;
+
+    /// Pre-optimisation implementation: rebuild every net on each call.
+    fn old_net_of(n: &Netlist, node: &Node) -> Option<NetId> {
+        let i = *n.index.get(node)?;
+        let root = n.find(i);
+        n.nets_internal().1.get(&root).copied()
+    }
+
+    fn check(n: &Netlist) {
+        for node in &n.nodes {
+            assert_eq!(n.net_of(node), old_net_of(n, node), "{node:?}");
+        }
+        assert_eq!(n.net_of(&Node::BoardPin("NOPE".into())), None);
+        for net in n.nets() {
+            for m in &net.members {
+                assert_eq!(n.net_of(m), Some(net.id));
+            }
+        }
+    }
+
+    #[test]
+    fn net_of_matches_old_implementation() {
+        let h = |c, r| Node::Hole {
+            breadboard: 0,
+            hole: Hole::strip(c, r),
+        };
+        let mut n = Netlist::new();
+        check(&n);
+        n.add_breadboard(Breadboard::full());
+        n.add_breadboard(Breadboard::full_split());
+        for p in ["GND", "5V", "D13", "A0"] {
+            n.add_board_pin(p);
+        }
+        check(&n);
+        // The cache must be invalidated by later mutations.
+        n.add_wire(h('a', 1), h('a', 10)).unwrap();
+        n.add_wire(h('j', 5), Node::BoardPin("GND".into())).unwrap();
+        n.add_wire(h('b', 20), Node::BoardPin("5V".into())).unwrap();
+        check(&n);
+        n.insert_leg(PinRef::new("R1", "1"), 0, Hole::strip('c', 30))
+            .unwrap();
+        n.insert_leg(PinRef::new("R1", "2"), 0, Hole::strip('c', 31))
+            .unwrap();
+        check(&n);
+        let c = n.clone();
+        check(&c);
+        assert_eq!(c.nets(), n.nets());
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_net_of() {
+        let mut n = Netlist::new();
+        n.add_breadboard(Breadboard::full());
+        n.add_board_pin("GND");
+        let node = Node::Hole {
+            breadboard: 0,
+            hole: Hole::strip('e', 30),
+        };
+        let iters = 20_000;
+        let t = std::time::Instant::now();
+        for _ in 0..iters {
+            std::hint::black_box(n.net_of(std::hint::black_box(&node)));
+        }
+        eprintln!(
+            "net_of: {:.0} ns/call",
+            t.elapsed().as_nanos() as f64 / iters as f64
+        );
+        let t = std::time::Instant::now();
+        for _ in 0..200 {
+            std::hint::black_box(old_net_of(&n, std::hint::black_box(&node)));
+        }
+        eprintln!(
+            "old net_of: {:.0} ns/call",
+            t.elapsed().as_nanos() as f64 / 200.0
+        );
+    }
 }

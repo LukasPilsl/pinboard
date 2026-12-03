@@ -1,8 +1,9 @@
 //! Simulation bridge: emulator commands and the throttled `sim-snapshot` event.
 use crate::state::{Backend, ACTIVITY_HOLD, SNAPSHOT_INTERVAL, SPEED_MAX, SPEED_MIN};
+use pinboard_core::circuit::Node;
 use pinboard_engine::emulator::Command;
 use pinboard_engine::state::board_toml;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
@@ -10,6 +11,19 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Largest single `sim_serial_send` payload.
 pub const SERIAL_SEND_MAX: usize = 4096;
+/// Most probed nodes at once (the multimeter uses 2; the oscilloscope will add a few).
+pub const PROBES_MAX: usize = 16;
+/// Longest probe key.
+pub const PROBE_KEY_MAX: usize = 256;
+
+/// One probed node: the UI's own `key` (echoed in `probe_voltages`) and the core `Node` JSON
+/// (`{"BoardPin":"D13"}`, `{"Hole":{"breadboard":0,"hole":{"Strip":{"col":"a","row":5}}}}`,
+/// `{"Pin":{"component":"r1","pin":"a"}}`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProbeReq {
+    pub key: String,
+    pub node: Node,
+}
 
 /// Board ids are `^[a-z0-9_-]+$`: they name a directory under the data dir.
 fn valid_board_id(id: &str) -> bool {
@@ -67,6 +81,9 @@ pub struct SimSnapshot {
     /// Per-part named outputs (`speed`, `rpm`, `sounding`, `brightness_1`, ...) by part id.
     /// Parts without outputs are omitted; non-finite values are dropped (JSON has no NaN).
     pub part_outputs: BTreeMap<String, BTreeMap<String, f64>>,
+    /// Voltage of each node requested with `sim_probe_set`, by the caller's key; `null` = open
+    /// (floating net, node outside the solved circuit, no circuit). Empty without probes.
+    pub probe_voltages: BTreeMap<String, Option<f64>>,
 }
 
 /// Engine part outputs -> snapshot field: drops non-finite values and parts left empty.
@@ -143,6 +160,30 @@ impl Backend {
     pub fn sim_set_input(&self, part_id: &str, value: f64) -> Result<(), String> {
         self.sim_set_part_input(part_id, "pressed", f64::from(u8::from(value >= 0.5)))?;
         self.sim_set_part_input(part_id, "position", value.clamp(0.0, 1.0))
+    }
+
+    /// Replaces the probed nodes (empty list = probing off). Validated: at most `PROBES_MAX`
+    /// probes, keys non-empty, at most `PROBE_KEY_MAX` bytes, unique.
+    pub fn sim_probe_set(&self, probes: Vec<ProbeReq>) -> Result<(), String> {
+        if probes.len() > PROBES_MAX {
+            return Err(format!(
+                "too many probes: {} (max {PROBES_MAX})",
+                probes.len()
+            ));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for p in &probes {
+            if p.key.is_empty() || p.key.len() > PROBE_KEY_MAX {
+                return Err("probe key must be 1..=256 bytes".into());
+            }
+            if !seen.insert(p.key.as_str()) {
+                return Err(format!("duplicate probe key '{}'", p.key));
+            }
+        }
+        self.lock().controller.emu.send(Command::SetProbes(
+            probes.into_iter().map(|p| (p.key, p.node)).collect(),
+        ));
+        Ok(())
     }
 
     pub fn sim_run(&self) {
@@ -251,6 +292,11 @@ impl Backend {
             circuit_error: s.circuit_error.or_else(|| g.controller.build_error.clone()),
             mcycles_per_s: s.mcycles_per_s,
             part_outputs: part_outputs_dto(&s.part_outputs),
+            probe_voltages: s
+                .probe_voltages
+                .iter()
+                .map(|(k, v)| (k.clone(), v.filter(|x| x.is_finite())))
+                .collect(),
         })
     }
 }
@@ -289,6 +335,11 @@ pub fn sim_set_part_input(
     value: f64,
 ) -> Result<(), String> {
     b.sim_set_part_input(&part_id, &input, value)
+}
+/// Sets the nodes whose voltage `sim-snapshot.probe_voltages` reports (the multimeter).
+#[tauri::command]
+pub fn sim_probe_set(b: State<Backend>, probes: Vec<ProbeReq>) -> Result<(), String> {
+    b.sim_probe_set(probes)
 }
 #[tauri::command]
 pub fn sim_run(b: State<Backend>) {
@@ -479,6 +530,96 @@ mod tests {
         b.sim_stop();
         let json = json.expect("no snapshot carried part_outputs for led1");
         assert!(json["part_outputs"]["led1"]["brightness"].is_number());
+    }
+
+    /// The whole engine path with the exact JSON the UI sends: schematic -> `sim_probe_set` ->
+    /// `probe_voltages` in the serialized snapshot, on the Blink circuit while D13 blinks.
+    #[test]
+    fn probe_voltages_follow_the_blink_circuit() {
+        use pinboard_core::board::Board;
+        use pinboard_engine::project::Project;
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        let hex = b.data_dir.join("firmware/out/blink_uno.hex");
+        b.sim_load_hex(hex.to_str().unwrap(), Some("uno")).unwrap();
+        let board = Board::load(board_toml(&b.data_dir, "uno")).unwrap();
+        let mut p = Project::default_for("uno", &board);
+        pinboard_engine::quickstart::place_blink_demo(&mut p, &b.lib).unwrap();
+        b.sim_apply_schematic(serde_json::to_value(&p).unwrap())
+            .unwrap();
+        let hole = |h: serde_json::Value| serde_json::json!({"Hole": {"breadboard": 0, "hole": h}});
+        let strip = |c: &str, r: u32| serde_json::json!({"Strip": {"col": c, "row": r}});
+        let req: Vec<ProbeReq> = serde_json::from_value(serde_json::json!([
+            {"key": "d13", "node": {"BoardPin": "D13"}},
+            {"key": "a10", "node": hole(strip("a", 10))},
+            {"key": "e10", "node": hole(strip("e", 10))},
+            {"key": "a11", "node": hole(strip("a", 11))},
+            {"key": "a15", "node": hole(strip("a", 15))},
+            {"key": "gnd", "node": {"BoardPin": "GND"}},
+            {"key": "bare", "node": hole(strip("a", 50))},
+        ]))
+        .unwrap();
+        b.sim_probe_set(req).unwrap();
+        b.sim_set_speed(10.0).unwrap();
+        b.sim_run();
+        let start = Instant::now();
+        let mut now = start;
+        let (mut hi, mut lo) = (None, None);
+        while (hi.is_none() || lo.is_none()) && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+            now += Duration::from_millis(40);
+            if let Some(s) = b.poll_snapshot(now) {
+                let v = serde_json::to_value(&s).unwrap()["probe_voltages"].clone();
+                if v["d13"].as_f64().is_some_and(|x| x > 4.0) {
+                    hi = Some(v);
+                } else if v["d13"].as_f64().is_some_and(|x| x < 0.5) {
+                    lo = Some(v);
+                }
+            }
+        }
+        b.sim_stop();
+        let (hi, lo) = (hi.expect("D13 never high"), lo.expect("D13 never low"));
+        let f = |v: &serde_json::Value, k: &str| v[k].as_f64().unwrap();
+        // High: the pin net and the whole strip carry ~5 V; GND strip is 0; the LED sits ~2 V
+        // below the 220 ohm resistor's far end.
+        assert!((f(&hi, "a10") - f(&hi, "d13")).abs() < 1e-9);
+        assert_eq!(hi["a10"], hi["e10"], "one strip, one voltage");
+        assert!(f(&hi, "a10") > 4.5 && f(&hi, "a10") < 5.1, "{hi}");
+        assert!(f(&hi, "a15").abs() < 1e-3 && f(&hi, "gnd").abs() < 1e-3);
+        let across_r = f(&hi, "a10") - f(&hi, "a11");
+        assert!(
+            across_r > 1.0 && across_r < 4.0,
+            "resistor drop {across_r} V"
+        );
+        // Low: everything collapses to ~0 V; a strip nothing touches reads open.
+        assert!(f(&lo, "a10").abs() < 0.5, "{lo}");
+        assert!(hi["bare"].is_null() && lo["bare"].is_null());
+        // Clearing the list removes the field content again.
+        b.sim_probe_set(vec![]).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        now += Duration::from_millis(40);
+        let s = b.poll_snapshot(now).unwrap();
+        assert!(s.probe_voltages.is_empty());
+    }
+
+    #[test]
+    fn probe_set_validates_its_input() {
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        let n = || Node::BoardPin("5V".into());
+        let p = |k: &str| ProbeReq {
+            key: k.into(),
+            node: n(),
+        };
+        assert!(b.sim_probe_set(vec![p("a"), p("a")]).is_err());
+        assert!(b.sim_probe_set(vec![p("")]).is_err());
+        assert!(b
+            .sim_probe_set(vec![p(&"x".repeat(PROBE_KEY_MAX + 1))])
+            .is_err());
+        let many: Vec<ProbeReq> = (0..=PROBES_MAX).map(|i| p(&i.to_string())).collect();
+        assert!(b.sim_probe_set(many).is_err());
+        assert!(b.sim_probe_set(vec![p("a"), p("b")]).is_ok());
+        assert!(b.sim_probe_set(vec![]).is_ok());
     }
 
     #[test]
