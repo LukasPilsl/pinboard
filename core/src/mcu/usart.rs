@@ -16,7 +16,8 @@
 //! stamped at its exact cycle inside the lump being ticked (`cycles_until_event` stops lumps at
 //! the next change), so a trace shows bit edges to the cycle. Clearing TXEN releases the pin at
 //! once (hardware finishes the frame in flight first). RX pins are left to GPIO: RXEN does not
-//! change them.
+//! change them. Synchronous and SPI-master modes (UCSRnC UMSEL != 0) do not own the pin: it
+//! returns to its PORT/DDR state (XCK and MSPIM pin modelling is out of scope).
 
 use super::bus::{Ctx, Peripheral, PinBus};
 use super::irq::IrqController;
@@ -298,7 +299,10 @@ impl Usart {
     }
     /// Take or release the TX pin to match TXEN (now, at the bus clock).
     fn sync_tx_pin(&mut self, ctx: &mut Ctx) {
-        if self.ucsrb & TXEN != 0 {
+        // UMSEL (UCSRnC bits 7:6) != 0 selects synchronous / SPI-master mode: TXD is then not the
+        // asynchronous transmitter output, so the pin goes back to PORT/DDR (XCK / MSPIM pin
+        // modelling is out of scope).
+        if self.ucsrb & TXEN != 0 && self.ucsrc & 0xC0 == 0 {
             if self.tx_level.is_none() {
                 let l = self.tx_cur_level();
                 self.tx_level = Some(l);
@@ -401,7 +405,10 @@ impl Peripheral for Usart {
                 }
                 self.sync_tx_pin(ctx);
             }
-            2 => self.ucsrc = value,
+            2 => {
+                self.ucsrc = value;
+                self.sync_tx_pin(ctx);
+            }
             4 => self.ubrr = (self.ubrr & 0xFF00) | u16::from(value),
             5 => self.ubrr = (self.ubrr & 0x00FF) | (u16::from(value & 0x0F) << 8),
             6 => {

@@ -65,7 +65,9 @@ gives the effective level (`None` = input). `back` stamps the change that many b
 now in the edge log and duty timing: a peripheral ticked in a lump of N cycles knows the exact
 offset of its edge, so a trace is cycle-exact even when the lump is longer than one instruction.
 The USART makes the next bit boundary an event (`cycles_until_event`), so only transmitting
-costs extra ticks. SPI (SCK/MOSI) and TWI (SDA/SCL) do not drive their pins yet.
+costs extra ticks. The USART owns the pin only in asynchronous mode (UCSRnC UMSEL = 00); in
+synchronous or SPI-master mode the pin returns to its PORT/DDR state (XCK and MSPIM pin modelling
+is out of scope). SPI (SCK/MOSI) and TWI (SDA/SCL) do not drive their pins yet.
 
 ## Notes
 
