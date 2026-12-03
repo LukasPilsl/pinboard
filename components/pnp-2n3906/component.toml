@@ -1,0 +1,40 @@
+[component]
+name = "pnp-2n3906"
+display_name = "PNP 2N3906"
+category = "active"
+description = "General purpose PNP transistor in a TO-92 package, gain about 120, switches up to 200 mA on the high side. Pins left to right with the flat face toward you: emitter, base, collector."
+version = "1.0"
+
+# source: 2N3906 TO-92 pinout from the datasheet (E B C seen from the flat face). UNVERIFIED: needs two sources
+[[pins]]
+name = "emitter"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "base"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "collector"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), TO-92 body about 4.8 mm wide; not an electrical value.
+[footprint]
+width_mm = 6.35
+height_mm = 6.0
+
+[behavior]
+type = "bjt"
+polarity = "pnp"
+# source: 2N3906 Vbe(on) 0.65 to 0.85 V (datasheet, quoted from memory, not in reference/).
+# UNVERIFIED: needs two datasheet sources
+base_emitter_voltage_v = 0.65
+# source: 2N3906 hFE 100 to 300 at 10 mA and 1 V (datasheet); 120 chosen.
+# UNVERIFIED: needs two datasheet sources
+beta = 120.0
+# source: Vce(sat) 0.25 V max at Ic 10 mA, Ib 1 mA (datasheet); 0.2 V used.
+# UNVERIFIED: needs two datasheet sources
+saturation_voltage_v = 0.2

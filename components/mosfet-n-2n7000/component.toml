@@ -1,0 +1,38 @@
+[component]
+name = "mosfet-n-2n7000"
+display_name = "N-MOSFET 2N7000"
+category = "active"
+description = "Small N-channel MOSFET in a TO-92 package, switches loads up to 200 mA, threshold about 2 V so 5 V gate drive is enough. Pins left to right with the flat face toward you: source, gate, drain."
+version = "1.0"
+
+# source: 2N7000 TO-92 pinout from the datasheet (S G D seen from the flat face). UNVERIFIED: needs two sources
+[[pins]]
+name = "source"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "gate"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "drain"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), TO-92 body about 4.8 mm wide; not an electrical value.
+[footprint]
+width_mm = 6.35
+height_mm = 6.0
+
+[behavior]
+type = "mosfet"
+polarity = "n"
+# source: 2N7000 Vgs(th) 0.8 to 3 V, 2.1 V typical (datasheet, quoted from memory, not in reference/).
+# UNVERIFIED: needs two datasheet sources
+threshold_voltage_v = 2.1
+# source: 2N7000 Rds(on) about 5 ohm at Vgs 4.5 V, Id 75 mA (datasheet).
+# UNVERIFIED: needs two datasheet sources
+rds_on_ohm = 5.0
+rds_on_vgs_v = 4.5

@@ -102,6 +102,63 @@ pub enum Element {
         volts: f64,
         ohm: f64,
     },
+    /// K3 bipolar transistor, piecewise linear (no Gummel-Poon). Base-emitter is a diode (`vbe` knee,
+    /// `rb` slope). Regions: cutoff (base junction off, both branches leak), active (collector current
+    /// `beta` x base current, an ideal current-controlled current source) and saturation (collector-emitter
+    /// is `vce_sat` behind `rsat`, entered when that line carries less than `beta` x base current).
+    /// `pnp` mirrors every voltage and current. Reported current: collector to emitter (negative for PNP).
+    Bjt {
+        c: usize,
+        b: usize,
+        e: usize,
+        pnp: bool,
+        vbe: f64,
+        rb: f64,
+        beta: f64,
+        vce_sat: f64,
+        rsat: f64,
+    },
+    /// K3 enhancement MOSFET, Shichman-Hodges level 1: cutoff below `vth`, triode, saturation
+    /// (`kp` in A/V^2 already includes W/L, channel-length modulation 0.01 /V, no body diode).
+    /// Solved by Newton iteration on the operating point (step-limited). `pmos` mirrors every voltage.
+    /// Drain and source swap when the channel reverses. Reported current: drain to source.
+    Mosfet {
+        d: usize,
+        g: usize,
+        s: usize,
+        pmos: bool,
+        vth: f64,
+        kp: f64,
+    },
+    /// K3 op-amp: voltage-controlled voltage source `gain` x (V(inp) - V(inn)) about the middle of its
+    /// output range, behind `rout`, clamped to [V(vneg) + `drop_lo`, V(vpos) - `drop_hi`]. Inputs draw no
+    /// current. Output is high impedance while V(vpos) - V(vneg) < `min_supply`. The output current is
+    /// taken from `vpos` when sourcing and returned to `vneg` when sinking. Reported current: into `out`.
+    OpAmp {
+        inp: usize,
+        inn: usize,
+        out: usize,
+        vpos: usize,
+        vneg: usize,
+        gain: f64,
+        rout: f64,
+        drop_hi: f64,
+        drop_lo: f64,
+        min_supply: f64,
+    },
+    /// K3 linear regulator: `out` = min(`volts`, V(vin) - V(gnd) - `dropout`) above `gnd` behind `rout`,
+    /// current limit `ilimit` (constant current, output sags), input current = output + `iq`, cannot sink
+    /// current, off below the dropout. Reported current: vin to out.
+    Regulator {
+        vin: usize,
+        gnd: usize,
+        out: usize,
+        volts: f64,
+        dropout: f64,
+        rout: f64,
+        ilimit: f64,
+        iq: f64,
+    },
     /// Artificial element whose state flips every iteration (tests non-convergence).
     Unstable {
         a: usize,
@@ -224,6 +281,54 @@ impl P {
 const OFF: u8 = 0;
 const ON: u8 = 1;
 const BREAKDOWN: u8 = 2;
+/// K3 states (a BJT uses OFF / ON = active / SAT; an op-amp the region plus `SINK`; a regulator
+/// OFF / ON = regulating / DROPOUT / LIMITED).
+const SAT: u8 = 2;
+const DROPOUT: u8 = 3;
+const LIMITED: u8 = 4;
+const IQ_LINEAR: u8 = 16;
+const HIGH: u8 = 3;
+const LOW: u8 = 4;
+const SINK: u8 = 8;
+/// MOSFET channel-length modulation (1/V) and Newton step limit (V).
+/// Cut-off BJT leakage (S): far below GMIN, so floating pins never look forward biased through it.
+const BJT_LEAK: f64 = 1e-15;
+const LAMBDA: f64 = 0.01;
+const STEP_LIMIT: f64 = 3.0;
+/// With a K3 element present, after this many iterations only one state may change per pass
+/// (resolves symmetric cycles such as a flip-flop deterministically).
+const SERIAL_AFTER: usize = 25;
+
+/// Level-1 drain current for `uds >= 0` in the element's own polarity: (id, gm, gds).
+fn mos_eval(ugs: f64, uds: f64, vth: f64, kp: f64) -> (f64, f64, f64) {
+    let vov = ugs - vth;
+    if vov <= 0.0 {
+        return (0.0, 0.0, LEAK);
+    }
+    let (id0, gm0, gds0) = if uds < vov {
+        (
+            kp * (vov * uds - 0.5 * uds * uds),
+            kp * uds,
+            kp * (vov - uds),
+        )
+    } else {
+        (0.5 * kp * vov * vov, kp * vov, 0.0)
+    };
+    let f = 1.0 + LAMBDA * uds;
+    (id0 * f, gm0 * f, gds0 * f + id0 * LAMBDA + LEAK)
+}
+
+/// Orient a MOSFET operating point: (reversed, id, gm, gds, ugs, uds) of the effective source.
+fn mos_oriented(ugs: f64, uds: f64, vth: f64, kp: f64) -> (bool, f64, f64, f64, f64, f64) {
+    if uds >= 0.0 {
+        let (id, gm, gds) = mos_eval(ugs, uds, vth, kp);
+        (false, id, gm, gds, ugs, uds)
+    } else {
+        let (ugs_r, uds_r) = (ugs - uds, -uds);
+        let (id, gm, gds) = mos_eval(ugs_r, uds_r, vth, kp);
+        (true, id, gm, gds, ugs_r, uds_r)
+    }
+}
 
 struct Sys<'a> {
     known: &'a [Option<f64>],
@@ -241,6 +346,28 @@ impl Sys<'_> {
         match self.known[col] {
             Some(v) => self.rhs[r] -= val * v,
             None => self.a[r][self.idx[col]] += val,
+        }
+    }
+    /// Current `from` -> `to` = sum(k * V(node)) + ieq (a controlled source); `None` is a source or
+    /// sink outside the circuit.
+    fn flow(&mut self, from: Option<usize>, to: Option<usize>, terms: &[(usize, f64)], ieq: f64) {
+        for &(n, k) in terms {
+            if let Some(f) = from {
+                self.entry(f, n, k);
+            }
+            if let Some(t) = to {
+                self.entry(t, n, -k);
+            }
+        }
+        if let Some(f) = from {
+            if self.known[f].is_none() {
+                self.rhs[self.idx[f]] -= ieq;
+            }
+        }
+        if let Some(t) = to {
+            if self.known[t].is_none() {
+                self.rhs[self.idx[t]] += ieq;
+            }
         }
     }
     /// Branch current a->b = g*(Va-Vb) + ieq.
@@ -294,6 +421,11 @@ fn gauss(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Result<Vec<f64>, SolveError> 
         x[r] = s / a[r][r];
     }
     Ok(x)
+}
+
+fn union_pair(p: &mut [usize], a: usize, b: usize) {
+    let (ra, rb) = (find(p, a), find(p, b));
+    p[ra] = rb;
 }
 
 fn find(p: &mut [usize], mut i: usize) -> usize {
@@ -437,6 +569,78 @@ pub fn solve(
                     ..P::g(cond(*ohm)?)
                 },
             ),
+            Element::Bjt {
+                c,
+                b,
+                e,
+                vbe,
+                rb,
+                beta,
+                vce_sat,
+                rsat,
+                ..
+            } => {
+                if !(finite(*beta, "beta")? > 0.0 && *beta <= 1e5) {
+                    return Err(SolveError::InvalidValue(format!("beta {beta}")));
+                }
+                finite(*vce_sat, "saturation voltage")?;
+                (
+                    vec![*c, *b, *e],
+                    P {
+                        g: cond(*rb)?,
+                        g2: cond(*rsat)?,
+                        v: finite(*vbe, "base-emitter voltage")?,
+                        ..P::default()
+                    },
+                )
+            }
+            Element::Mosfet {
+                d, g, s, vth, kp, ..
+            } => {
+                finite(*vth, "threshold voltage")?;
+                if !(finite(*kp, "transconductance")? > 0.0 && *kp <= 1e6) {
+                    return Err(SolveError::InvalidValue(format!("transconductance {kp}")));
+                }
+                (vec![*d, *g, *s], P::default())
+            }
+            Element::OpAmp {
+                inp,
+                inn,
+                out,
+                vpos,
+                vneg,
+                gain,
+                rout,
+                drop_hi,
+                drop_lo,
+                min_supply,
+            } => {
+                if !(finite(*gain, "gain")? > 0.0 && *gain <= 1e9) {
+                    return Err(SolveError::InvalidValue(format!("gain {gain}")));
+                }
+                finite(*drop_hi, "high drop")?;
+                finite(*drop_lo, "low drop")?;
+                finite(*min_supply, "minimum supply")?;
+                (vec![*inp, *inn, *out, *vpos, *vneg], P::g(cond(*rout)?))
+            }
+            Element::Regulator {
+                vin,
+                gnd,
+                out,
+                volts,
+                dropout,
+                rout,
+                ilimit,
+                iq,
+            } => {
+                finite(*volts, "regulator voltage")?;
+                finite(*dropout, "dropout")?;
+                finite(*iq, "quiescent current")?;
+                if finite(*ilimit, "current limit")? <= 0.0 {
+                    return Err(SolveError::InvalidValue(format!("current limit {ilimit}")));
+                }
+                (vec![*vin, *gnd, *out], P::g(cond(*rout)?))
+            }
             Element::Unstable { a, b } => (vec![*a, *b], P::g(1.0)),
         };
         if nodes.iter().any(|&x| x >= n) {
@@ -460,9 +664,24 @@ pub fn solve(
                 ..
             } => u8::from(*c),
             Element::Source { supply: None, .. } | Element::Battery { .. } => ON,
+            Element::OpAmp { .. } => ON,
             _ => OFF,
         })
         .collect();
+    let has_k3 = elements.iter().any(|e| {
+        matches!(
+            e,
+            Element::Bjt { .. }
+                | Element::Mosfet { .. }
+                | Element::OpAmp { .. }
+                | Element::Regulator { .. }
+        )
+    });
+    // MOSFET Newton operating points (ugs, uds) in the device's own polarity.
+    let mut ops: Vec<[f64; 2]> = vec![[0.0; 2]; elements.len()];
+    // State vectors seen so far (K3 circuits only): a repeat is a cycle, answered by serial updates.
+    let mut seen: std::collections::HashSet<Vec<u8>> = std::collections::HashSet::new();
+    let mut cycling = false;
     let mut v = vec![0.0; n];
     let mut iterations = 0;
     loop {
@@ -507,6 +726,113 @@ pub fn solve(
                 Element::Unstable { a, b } => {
                     sys.branch(a, b, if states[k] == ON { 1.0 } else { 1e-3 }, 0.0)
                 }
+                Element::Bjt {
+                    c,
+                    b,
+                    e,
+                    pnp,
+                    vbe,
+                    beta,
+                    vce_sat,
+                    ..
+                } => {
+                    let sg = if pnp { -1.0 } else { 1.0 };
+                    match states[k] {
+                        OFF => {
+                            sys.branch(b, e, BJT_LEAK, 0.0);
+                            sys.branch(c, e, BJT_LEAK, 0.0);
+                        }
+                        SAT => {
+                            sys.branch(b, e, g, -sg * g * vbe);
+                            sys.branch(c, e, g2, -sg * g2 * vce_sat);
+                        }
+                        _ => {
+                            sys.branch(b, e, g, -sg * g * vbe);
+                            let gc = beta * g;
+                            sys.flow(Some(c), Some(e), &[(b, gc), (e, -gc)], -sg * gc * vbe);
+                        }
+                    }
+                }
+                Element::Mosfet {
+                    d,
+                    g: gate,
+                    s: src,
+                    pmos,
+                    vth,
+                    kp,
+                } => {
+                    let sg = if pmos { -1.0 } else { 1.0 };
+                    let (rev, id, gm, gds, ugs, uds) = mos_oriented(ops[k][0], ops[k][1], vth, kp);
+                    let (dn, sn) = if rev { (src, d) } else { (d, src) };
+                    sys.branch(dn, sn, gds, 0.0);
+                    sys.flow(
+                        Some(dn),
+                        Some(sn),
+                        &[(gate, gm), (sn, -gm)],
+                        sg * (id - gm * ugs - gds * uds),
+                    );
+                }
+                Element::OpAmp {
+                    inp,
+                    inn,
+                    out,
+                    vpos,
+                    vneg,
+                    gain,
+                    drop_hi,
+                    drop_lo,
+                    ..
+                } => {
+                    let st = states[k];
+                    if st != OFF {
+                        let from = Some(if st & SINK != 0 { vneg } else { vpos });
+                        let ga = g * gain;
+                        match st & !SINK {
+                            HIGH => {
+                                sys.flow(from, Some(out), &[(vpos, g), (out, -g)], -g * drop_hi)
+                            }
+                            LOW => sys.flow(from, Some(out), &[(vneg, g), (out, -g)], g * drop_lo),
+                            _ => sys.flow(
+                                from,
+                                Some(out),
+                                &[
+                                    (inp, ga),
+                                    (inn, -ga),
+                                    (vpos, 0.5 * g),
+                                    (vneg, 0.5 * g),
+                                    (out, -g),
+                                ],
+                                0.5 * g * (drop_lo - drop_hi),
+                            ),
+                        }
+                    }
+                }
+                Element::Regulator {
+                    vin,
+                    gnd,
+                    out,
+                    volts,
+                    dropout,
+                    ilimit,
+                    iq,
+                    ..
+                } => {
+                    // Quiescent current: constant, but linear in the last volt so a floating GND pin
+                    // settles near the input instead of running away (always present, any region).
+                    if states[k] & IQ_LINEAR != 0 {
+                        sys.branch(vin, gnd, iq, 0.0);
+                    } else {
+                        sys.flow(Some(vin), Some(gnd), &[], iq);
+                    }
+                    match states[k] & !IQ_LINEAR {
+                        ON => sys.flow(Some(vin), Some(out), &[(gnd, g), (out, -g)], g * volts),
+                        DROPOUT => {
+                            sys.flow(Some(vin), Some(out), &[(vin, g), (out, -g)], -g * dropout)
+                        }
+                        LIMITED => sys.flow(Some(vin), Some(out), &[], ilimit),
+                        _ => {}
+                    }
+                }
             }
         }
         let x = gauss(sys.a, sys.rhs)?;
@@ -517,6 +843,8 @@ pub fn solve(
             return Err(SolveError::NonFinite);
         }
         let mut changed = false;
+        let serial = has_k3 && (iterations > SERIAL_AFTER || cycling);
+        let mut turned_on = false;
         for (k, e) in elements.iter().enumerate() {
             let new = match *e {
                 Element::Led { anode, cathode, .. } | Element::Diode { anode, cathode, .. } => {
@@ -552,13 +880,137 @@ pub fn solve(
                     supply: Some(s), ..
                 } => u8::from(v[s.pos] - v[s.neg] >= s.min_v),
                 Element::Unstable { .. } => u8::from(states[k] != ON),
+                Element::Bjt {
+                    c,
+                    b,
+                    e,
+                    pnp,
+                    vbe,
+                    beta,
+                    vce_sat,
+                    rsat,
+                    ..
+                } => {
+                    let sg = if pnp { -1.0 } else { 1.0 };
+                    let ib = gs[k].g * (sg * (v[b] - v[e]) - vbe);
+                    let uce = sg * (v[c] - v[e]);
+                    if ib <= 0.0 {
+                        OFF
+                    } else if states[k] != OFF && (uce - vce_sat) / rsat < beta * ib {
+                        SAT
+                    } else {
+                        ON
+                    }
+                }
+                Element::OpAmp {
+                    inp,
+                    inn,
+                    out,
+                    vpos,
+                    vneg,
+                    gain,
+                    rout,
+                    drop_hi,
+                    drop_lo,
+                    min_supply,
+                } => {
+                    let (hi, lo) = (v[vpos] - drop_hi, v[vneg] + drop_lo);
+                    if v[vpos] - v[vneg] < min_supply {
+                        OFF
+                    } else {
+                        let t = gain * (v[inp] - v[inn]) + 0.5 * (hi + lo);
+                        // A clamped output leaves its clamp through the linear region, never straight to
+                        // the other rail (that would bang between the rails around a stable follower).
+                        let region = match states[k] & !SINK {
+                            HIGH if t < hi && (cycling || t > lo) => ON,
+                            LOW if t > lo && (cycling || t < hi) => ON,
+                            _ if t >= hi => HIGH,
+                            _ if t <= lo => LOW,
+                            _ => ON,
+                        };
+                        // Output current into `out` (positive = sourcing).
+                        let t = match region {
+                            HIGH => hi,
+                            LOW => lo,
+                            _ => t,
+                        };
+                        let i = (t - v[out]) / rout;
+                        let sink = if i > 1e-12 {
+                            0
+                        } else if i < -1e-12 {
+                            SINK
+                        } else {
+                            states[k] & SINK
+                        };
+                        region | sink
+                    }
+                }
+                Element::Regulator {
+                    vin,
+                    gnd,
+                    out,
+                    volts,
+                    dropout,
+                    ilimit,
+                    ..
+                } => {
+                    let vi = v[vin] - v[gnd] - dropout;
+                    let target = vi.min(volts);
+                    let i = (target - (v[out] - v[gnd])) * gs[k].g;
+                    let iq_lin = if v[vin] - v[gnd] < 1.0 { IQ_LINEAR } else { 0 };
+                    iq_lin
+                        | if target <= 0.0 || i <= 0.0 {
+                            OFF
+                        } else if i > ilimit && states[k] & !IQ_LINEAR != OFF {
+                            LIMITED
+                        } else if vi < volts {
+                            DROPOUT
+                        } else {
+                            ON
+                        }
+                }
                 _ => states[k],
             };
-            changed |= new != states[k];
-            states[k] = new;
+            // One transistor may turn on per pass (lowest index first): a symmetric latch then falls
+            // into one state instead of stalling at its unstable middle point.
+            let new = if matches!(e, Element::Bjt { .. }) && states[k] == OFF && new != OFF {
+                if turned_on {
+                    changed = true;
+                    OFF
+                } else {
+                    turned_on = true;
+                    new
+                }
+            } else {
+                new
+            };
+            if new != states[k] {
+                changed = true;
+                states[k] = new;
+                if serial {
+                    break;
+                }
+            }
+        }
+        for (k, e) in elements.iter().enumerate() {
+            if let Element::Mosfet { d, g, s, pmos, .. } = *e {
+                let sg = if pmos { -1.0 } else { 1.0 };
+                let damp = if iterations > SERIAL_AFTER { 0.5 } else { 1.0 };
+                let raw = [sg * (v[g] - v[s]), sg * (v[d] - v[s])];
+                for (o, r) in ops[k].iter_mut().zip(raw) {
+                    let step = (r - *o).clamp(-STEP_LIMIT, STEP_LIMIT) * damp;
+                    if step.abs() > 1e-9 * (1.0 + o.abs()) {
+                        changed = true;
+                    }
+                    *o += step;
+                }
+            }
         }
         if !changed {
             break;
+        }
+        if has_k3 && !seen.insert(states.clone()) {
+            cycling = true;
         }
         if iterations >= opts.max_iterations {
             return Err(SolveError::NoConvergence { iterations });
@@ -603,6 +1055,92 @@ pub fn solve(
             Element::Battery { pos, neg, .. } => ((pv + v[neg] - v[pos]) * g, Some((pos, neg))),
             Element::Thevenin { node, .. } => ((pv - v[node]) * g, Some((node, n))),
             Element::Unstable { a, b } => (v[a] - v[b], None),
+            Element::Bjt {
+                c,
+                b,
+                e,
+                pnp,
+                vbe,
+                beta,
+                vce_sat,
+                ..
+            } => {
+                let sg = if pnp { -1.0 } else { 1.0 };
+                let ib = g * (sg * (v[b] - v[e]) - vbe);
+                match states[k] {
+                    OFF => ((v[c] - v[e]) * BJT_LEAK, None),
+                    SAT => {
+                        union_pair(&mut parent, b, e);
+                        ((v[c] - v[e] - sg * vce_sat) * g2, Some((c, e)))
+                    }
+                    _ => {
+                        union_pair(&mut parent, b, e);
+                        (sg * beta * ib, None)
+                    }
+                }
+            }
+            Element::Mosfet {
+                d,
+                g: gate,
+                s: src,
+                pmos,
+                vth,
+                kp,
+            } => {
+                let sg = if pmos { -1.0 } else { 1.0 };
+                let (rev, id, _, gds, _, _) =
+                    mos_oriented(sg * (v[gate] - v[src]), sg * (v[d] - v[src]), vth, kp);
+                let i = if rev { -sg * id } else { sg * id };
+                (i, (gds >= CONNECTED_G).then_some((d, src)))
+            }
+            Element::OpAmp {
+                inp,
+                inn,
+                out,
+                vpos,
+                vneg,
+                gain,
+                drop_hi,
+                drop_lo,
+                ..
+            } => {
+                let st = states[k];
+                if st == OFF {
+                    (0.0, None)
+                } else {
+                    let (hi, lo) = (v[vpos] - drop_hi, v[vneg] + drop_lo);
+                    let t = match st & !SINK {
+                        HIGH => hi,
+                        LOW => lo,
+                        _ => gain * (v[inp] - v[inn]) + 0.5 * (hi + lo),
+                    };
+                    (
+                        (t - v[out]) * g,
+                        Some((out, if st & SINK != 0 { vneg } else { vpos })),
+                    )
+                }
+            }
+            Element::Regulator {
+                vin,
+                gnd,
+                out,
+                volts,
+                dropout,
+                ilimit,
+                ..
+            } => match states[k] & !IQ_LINEAR {
+                OFF => (0.0, None),
+                st => {
+                    let i = match st {
+                        LIMITED => ilimit,
+                        DROPOUT => (v[vin] - dropout - v[out]) * g,
+                        _ => (volts - (v[out] - v[gnd])) * g,
+                    };
+                    union_pair(&mut parent, vin, out);
+                    union_pair(&mut parent, out, gnd);
+                    (i, None)
+                }
+            },
         };
         currents.push(i);
         if let Some((a, b)) = link {

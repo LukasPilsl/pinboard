@@ -1,0 +1,38 @@
+[component]
+name = "mosfet-p-irf9540"
+display_name = "P-MOSFET IRF9540"
+category = "active"
+description = "P-channel power MOSFET in a TO-220 package for high side switching, needs about 10 V of gate drive below the source, 117 milliohm on resistance. Pins left to right with the printed face toward you: gate, drain, source."
+version = "1.0"
+
+# source: IRF9540 TO-220 pinout from the datasheet (G D S seen from the printed face). UNVERIFIED: needs two sources
+[[pins]]
+name = "gate"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "drain"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "source"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), TO-220 body 10 mm wide; not an electrical value.
+[footprint]
+width_mm = 10.16
+height_mm = 17.0
+
+[behavior]
+type = "mosfet"
+polarity = "p"
+# source: IRF9540 Vgs(th) -2 to -4 V (datasheet, quoted from memory, not in reference/), magnitude 3 V used.
+# UNVERIFIED: needs two datasheet sources
+threshold_voltage_v = 3.0
+# source: IRF9540 Rds(on) 0.117 ohm at Vgs -10 V, Id -11 A (datasheet).
+# UNVERIFIED: needs two datasheet sources
+rds_on_ohm = 0.117
+rds_on_vgs_v = 10.0

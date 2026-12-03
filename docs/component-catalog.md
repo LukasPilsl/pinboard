@@ -332,6 +332,21 @@ Existing parts unchanged (1000 random circuits, identical on main and branch). N
 supply, battery discharge or capacity, polarity-reversed protection, regulator and L293D/ULN2003 follow-ups
 (they can now use `Battery` for a real VS rail).
 
+### K3 status (branch `feat/solver-k3-active`)
+
+Done: `Element::Bjt`, `Element::Mosfet`, `Element::OpAmp`, `Element::Regulator` (models and convergence rules in
+circuit.md). Parts: `npn-2n2222`, `npn-bc547`, `pnp-2n3906` (type `bjt`), `mosfet-n-2n7000`, `mosfet-n-irlz44n`,
+`mosfet-p-irf9540` (type `mosfet`), `opamp-lm358` (type `opamp`, dual, DIP-8), `lm7805` (type `regulator`), with
+UI art `bjt`, `mosfet`, `mosfet-n-2n7000`, `opamp`, `regulator` (TO-92, TO-220, DIP-8 packages, shared geometry in
+`to-package.ts`). Category `active` (the palette labels it Active). Oracles: NPN driver Ic = (5 - 2 - 0.2) / 222 = 12.61 mA
+saturated; active Ic = beta x Ib = 1.388 mA from 470k; PNP high side 12.61 mA; IRLZ44N from D8 13.57 mA at Rds(on)
+0.022 ohm; 2N7000 at 3.3 V gate and IRF9540 on the load line of the level-1 equations; follower 2.5 V, x3 amplifier
+3.000 V, comparator 3.5 V / 0.02 V; LM7805 from 9 V into 100 ohm 4.995 V / 49.95 mA (battery 54.95 mA), from 6 V about
+3.97 V, 12 V into 10 ohm 495 mA, into 3 ohm limited to 1 A / 3 V. Existing parts unchanged (1000 random pre-K3
+circuits, identical f64 bits on main and branch; `circuit_k3_equiv.rs` keeps the golden hash). Datasheet numbers are
+UNVERIFIED (one source each). Not done: relay and transistor-driven coils, Darlington part, MOSFET body diode,
+Early effect, 555 comparators (K4), op-amp offset and slew.
+
 ## 3. Waves
 
 Rule: a wave starts when its prerequisites are merged. Inside a wave, tasks that do not share a

@@ -1,0 +1,45 @@
+[component]
+name = "lm7805"
+display_name = "Regulator LM7805"
+category = "power"
+description = "5 V linear regulator in a TO-220 package, needs an input at least 2 V higher and gives up to 1 A. Pins left to right with the printed face toward you: in, gnd, out."
+version = "1.0"
+
+# source: LM7805 TO-220 pinout from the datasheet (1 IN, 2 GND, 3 OUT). UNVERIFIED: needs two sources
+[[pins]]
+name = "in"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "gnd"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "out"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), TO-220 body 10 mm wide; not an electrical value.
+[footprint]
+width_mm = 10.16
+height_mm = 17.0
+
+[behavior]
+type = "regulator"
+# source: LM7805 output 5 V (datasheet, quoted from memory, not in reference/).
+# UNVERIFIED: needs two datasheet sources
+output_voltage_v = 5.0
+# source: dropout 2 V typical at 1 A (datasheet).
+# UNVERIFIED: needs two datasheet sources
+dropout_v = 2.0
+# source: output resistance about 17 mOhm at 1 kHz to 15 kHz in datasheets; 0.1 ohm used for a visible load regulation.
+# UNVERIFIED: needs two datasheet sources
+output_ohm = 0.1
+# source: peak output current 2.2 A, short circuit 0.75 A (datasheet); 1 A used as the limit.
+# UNVERIFIED: needs two datasheet sources
+current_limit_a = 1.0
+# source: quiescent current 5 mA typical, 8 mA max (datasheet).
+# UNVERIFIED: needs two datasheet sources
+quiescent_current_ma = 5.0

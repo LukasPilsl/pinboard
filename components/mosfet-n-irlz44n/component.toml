@@ -1,0 +1,38 @@
+[component]
+name = "mosfet-n-irlz44n"
+display_name = "N-MOSFET IRLZ44N"
+category = "active"
+description = "Logic level N-channel power MOSFET in a TO-220 package, fully on at 5 V gate drive with 22 milliohm on resistance, up to 47 A. Pins left to right with the printed face toward you: gate, drain, source."
+version = "1.0"
+
+# source: IRLZ44N TO-220 pinout from the datasheet (G D S seen from the printed face). UNVERIFIED: needs two sources
+[[pins]]
+name = "gate"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "drain"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "source"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), TO-220 body 10 mm wide; not an electrical value.
+[footprint]
+width_mm = 10.16
+height_mm = 17.0
+
+[behavior]
+type = "mosfet"
+polarity = "n"
+# source: IRLZ44N Vgs(th) 1 to 2 V (datasheet, quoted from memory, not in reference/).
+# UNVERIFIED: needs two datasheet sources
+threshold_voltage_v = 1.5
+# source: IRLZ44N Rds(on) 0.022 ohm at Vgs 5 V in the shareholder brief (the datasheet gives 0.022 ohm at 10 V and 0.025 ohm at 5 V).
+# UNVERIFIED: needs two datasheet sources
+rds_on_ohm = 0.022
+rds_on_vgs_v = 5.0

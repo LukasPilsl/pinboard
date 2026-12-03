@@ -50,6 +50,43 @@ component's pin order. `build_with` takes `SolverOptions`.
     `battery-9v` (9 V, 1.5 ohm), `battery-2xaa` (3 V, 0.3 ohm), `battery-4xaa` (6 V, 0.6 ohm),
     `battery-coin-cr2032` (3 V, 15 ohm). Part type `power_supply` (`max_voltage_v` 12, `output_ohm` 0.05; input
     `voltage` slider 0..1 = 0..12 V, default 5 V) serves `power-supply`. Internal resistances are UNVERIFIED.
+- K3 active elements (piecewise linear or Newton, all inside the same iteration loop; circuits without them solve
+  to exactly the same bits as before, see `core/tests/circuit_k3_equiv.rs`):
+  - `Bjt { c, b, e, pnp, vbe, rb, beta, vce_sat, rsat }`: no Gummel-Poon. Base-emitter is a diode (knee `vbe`,
+    slope 1/`rb`). Three states: cut off (base junction below its knee, only 1e-15 S leakage), active (collector
+    current = `beta` x base current, an ideal current-controlled source) and saturated (collector-emitter is
+    `vce_sat` behind `rsat`, entered when that line would carry less than `beta` x base current, so
+    Ic = min(beta x Ib, (Vce - vce_sat) / rsat)). `pnp` mirrors all voltages. Reported current: collector to emitter.
+    No Early effect, no base-collector junction, no temperature. Part type `bjt` (`polarity`, `base_emitter_voltage_v`
+    0.65, `base_resistance_ohm` 5, `beta`, `saturation_voltage_v` 0.2, `saturation_resistance_ohm` 1) serves
+    `npn-2n2222` (beta 150, pins E B C), `npn-bc547` (beta 200, pins C B E), `pnp-2n3906` (beta 120, pins E B C).
+  - `Mosfet { d, g, s, pmos, vth, kp }`: Shichman-Hodges level 1 (cutoff below `vth`; triode Id = kp (Vov Vds - Vds^2/2);
+    saturation Id = kp/2 Vov^2; both times 1 + 0.01 Vds), with kp in A/V^2 including W/L. Drain and source swap when the
+    channel reverses. No gate current, no body diode, no capacitance, enhancement mode only. Solved by Newton on the
+    operating point (linearised stamp from the last iterate, steps limited to 3 V, halved after 25 iterations).
+    Part type `mosfet` takes the datasheet numbers `threshold_voltage_v` (magnitude), `rds_on_ohm` at `rds_on_vgs_v` and
+    derives kp = 1 / (rds_on x (vgs - vth)): `mosfet-n-2n7000` (2.1 V, 5 ohm at 4.5 V, S G D), `mosfet-n-irlz44n`
+    (1.5 V, 0.022 ohm at 5 V, G D S), `mosfet-p-irf9540` (3 V, 0.117 ohm at 10 V, G D S).
+  - `OpAmp { inp, inn, out, vpos, vneg, gain, rout, drop_hi, drop_lo, min_supply }`: VCVS `gain` x (V+ - V-) about the middle
+    of the output range, behind `rout`, clamped to [Vneg + `drop_lo`, Vpos - `drop_hi`] (LM358: Vcc - 1.5 V and 0.02 V; the
+    TOML option `rail_to_rail = true` makes both drops 0.05 V). Inputs draw nothing, no offset, so an unused amplifier with
+    equal inputs idles mid-range. Output is high impedance below `min_supply` (3 V). The output current is drawn from
+    Vpos when sourcing and returned to Vneg when sinking. A clamped output leaves its clamp through the linear region
+    (a stable follower never bangs between the rails). Part type `opamp` (DIP-8 `opamp-lm358`, two amplifiers
+    on shared supply pins out1 in1- in1+ gnd in2+ in2- out2 vcc; outputs `out1_volts`, `out2_volts`).
+  - `Regulator { vin, gnd, out, volts, dropout, rout, ilimit, iq }`: out = min(`volts`, Vin - `dropout`) above `gnd` behind
+    `rout`; constant current limit `ilimit` (the output sags); cannot sink current; off when Vin - gnd <= dropout; input
+    current = output current + `iq` (constant above 1 V of input, linear below so a floating GND pin settles near the
+    input). Part type `regulator` serves `lm7805` (5 V, 2 V, 0.1 ohm, 1 A, 5 mA; pins in gnd out). Needs an input source
+    (battery or bench supply); no thermal shutdown, no reverse protection. Output `out_volts`.
+  - Convergence: all state changes are decided from the previous solution. A transistor leaves cutoff only through
+    the active state, and only one transistor may turn on per pass (lowest index first), so a symmetric flip-flop
+    latches with the lower-numbered transistor on instead of stalling at its unstable middle point. A repeated state
+    vector (a cycle) or more than 25 iterations switches to serial updates (one change per pass). Still
+    unsettled after `max_iterations`: `NoConvergence`, never NaN or a panic. A random sweep of 4000 wired circuits
+    mixing every K3 element converges in about 96 percent; the rest are positive-feedback or conflicting nets.
+  - Known limits: no transient behaviour, no Early effect or beta roll-off, no flyback, MOSFET body diode absent (an
+    inductive load needs the K4 diode path later), op-amp bandwidth and slew are infinite.
 - Every node gets 1e-12 S to ground, so floating subnets give 0 V instead of a singular matrix.
 
 ## Outputs (`CircuitState`)

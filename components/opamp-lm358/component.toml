@@ -1,0 +1,72 @@
+[component]
+name = "opamp-lm358"
+display_name = "Op-amp LM358"
+category = "active"
+description = "Dual op-amp in a DIP-8 package for single supplies from 3 to 32 V, output swings from ground up to about 1500 mV below the supply. Straddles the centre channel of the breadboard, notch and pin 1 on the left."
+version = "1.0"
+
+# source: LM358 DIP-8 pinout from the datasheet: 1 OUT1, 2 IN1-, 3 IN1+, 4 GND, 5 IN2+, 6 IN2-, 7 OUT2, 8 VCC.
+# Pin 1 is the top left, pins 5 to 8 run right to left along the bottom. UNVERIFIED: needs two sources
+[[pins]]
+name = "out1"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "in1_minus"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "in1_plus"
+x_mm = 5.08
+y_mm = 0.0
+
+[[pins]]
+name = "gnd"
+x_mm = 7.62
+y_mm = 0.0
+
+[[pins]]
+name = "in2_plus"
+x_mm = 7.62
+y_mm = 7.62
+
+[[pins]]
+name = "in2_minus"
+x_mm = 5.08
+y_mm = 7.62
+
+[[pins]]
+name = "out2"
+x_mm = 2.54
+y_mm = 7.62
+
+[[pins]]
+name = "vcc"
+x_mm = 0.0
+y_mm = 7.62
+
+# source: repo layout (2.54 mm grid, DIP row spacing 7.62 mm), not an electrical value.
+[footprint]
+width_mm = 10.16
+height_mm = 9.0
+
+[behavior]
+type = "opamp"
+# source: LM358 large signal voltage gain 100 V/mV typical (datasheet, quoted from memory, not in reference/).
+# UNVERIFIED: needs two datasheet sources
+gain = 100000.0
+# source: author's estimate of the open loop output resistance; the datasheet gives only load curves.
+# UNVERIFIED: needs two datasheet sources
+output_ohm = 50.0
+# source: LM358 output high swing about Vcc - 1.5 V at light load (datasheet).
+# UNVERIFIED: needs two datasheet sources
+high_drop_v = 1.5
+# source: LM358 output low swing about 5 to 20 mV above GND (datasheet).
+# UNVERIFIED: needs two datasheet sources
+low_drop_v = 0.02
+# source: LM358 supply range 3 to 32 V (datasheet).
+# UNVERIFIED: needs two datasheet sources
+min_supply_v = 3.0
+rail_to_rail = false

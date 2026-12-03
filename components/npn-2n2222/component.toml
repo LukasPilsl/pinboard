@@ -1,0 +1,40 @@
+[component]
+name = "npn-2n2222"
+display_name = "NPN 2N2222"
+category = "active"
+description = "General purpose NPN transistor in a TO-92 package, gain about 150, switches up to 600 mA. Pins left to right with the flat face toward you: emitter, base, collector."
+version = "1.0"
+
+# source: PN2222A TO-92 pinout from the datasheet (E B C seen from the flat face). UNVERIFIED: needs two sources
+[[pins]]
+name = "emitter"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "base"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "collector"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), TO-92 body about 4.8 mm wide; not an electrical value.
+[footprint]
+width_mm = 6.35
+height_mm = 6.0
+
+[behavior]
+type = "bjt"
+polarity = "npn"
+# source: typical Vbe(on) of a small-signal silicon BJT, 0.6 to 0.7 V at low current (PN2222A datasheet, quoted from memory, not in reference/).
+# UNVERIFIED: needs two datasheet sources
+base_emitter_voltage_v = 0.65
+# source: hFE 100 to 300 at 150 mA and 10 V (PN2222A datasheet), 150 chosen as a middle value.
+# UNVERIFIED: needs two datasheet sources
+beta = 150.0
+# source: Vce(sat) 0.3 V max at Ic 150 mA, Ib 15 mA (PN2222A datasheet); 0.2 V typical.
+# UNVERIFIED: needs two datasheet sources
+saturation_voltage_v = 0.2

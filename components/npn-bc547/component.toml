@@ -1,0 +1,40 @@
+[component]
+name = "npn-bc547"
+display_name = "NPN BC547"
+category = "active"
+description = "Small signal NPN transistor in a TO-92 package, gain about 200, up to 100 mA. Pins left to right with the flat face toward you: collector, base, emitter."
+version = "1.0"
+
+# source: BC547 TO-92 pinout from the datasheet (C B E seen from the flat face). UNVERIFIED: needs two sources
+[[pins]]
+name = "collector"
+x_mm = 0.0
+y_mm = 0.0
+
+[[pins]]
+name = "base"
+x_mm = 2.54
+y_mm = 0.0
+
+[[pins]]
+name = "emitter"
+x_mm = 5.08
+y_mm = 0.0
+
+# source: repo layout (2.54 mm grid), TO-92 body about 4.8 mm wide; not an electrical value.
+[footprint]
+width_mm = 6.35
+height_mm = 6.0
+
+[behavior]
+type = "bjt"
+polarity = "npn"
+# source: BC547 Vbe(on) 0.58 to 0.70 V at 2 mA (datasheet, quoted from memory, not in reference/).
+# UNVERIFIED: needs two datasheet sources
+base_emitter_voltage_v = 0.65
+# source: BC547B hFE 200 to 450 at 2 mA (datasheet); 200 chosen.
+# UNVERIFIED: needs two datasheet sources
+beta = 200.0
+# source: Vce(sat) 0.09 V typical, 0.25 V max at Ic 10 mA, Ib 0.5 mA (datasheet).
+# UNVERIFIED: needs two datasheet sources
+saturation_voltage_v = 0.2
