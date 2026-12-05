@@ -32,3 +32,18 @@ Blink/
 - `sketch_dir()`: `Some(folder)` when `<folder name>.ino` exists. The toolchain compiles the whole folder, as the Arduino IDE does. `None` otherwise.
 - `push_recent(list)` reuses `state::push_recent` with the `.pinboard` path.
 - Legacy: `ProjectFolder::import_legacy(old_file, parent, name, controller)` converts an old single-file project; the old `Project::load/save` still works unchanged.
+
+## Schematic: part placement (`schematic.json`)
+
+Each entry of `components` is placed in exactly one of two ways:
+
+| placement | JSON | meaning |
+|---|---|---|
+| breadboard (default) | `"origin": [breadboard_id, hole]` | pin 0 sits in `hole`; the other legs follow from the footprint and `rotation`. |
+| ground (free-standing) | `"ground": {"x_mm": 25.4, "y_mm": 76.2}` (no `origin`) | pin 0 stands at that world position (mm); `rotation` (`R0`..`R270`) is the absolute rotation. The UI snaps to the 2.54 mm grid; the loader only needs finite numbers within +-100000 mm. |
+
+A ground part has no holes: its pins are standalone nodes, connected only by wires (`{"Pin": {"component", "pin"}}` ends). Giving both `origin` and `ground`, neither, a non-numeric or out-of-range position, or unknown keys inside `ground` makes the load fail with an error naming the part (or the line of the bad value).
+
+Compatibility: `format_version` stays 1. Files without ground parts are written exactly as before (no `ground` key, `origin` always present), so old files load and save byte-identically. An older build cannot read a file that contains ground parts.
+
+Which parts may stand on the ground is declared in `component.toml`: `[component] mount = "breadboard" | "free" | "any"` (default `breadboard`). `free` = ground only (batteries, bench supply); `any` = holes or ground (servo, motor, HC-SR04, keypad, joystick, encoder, active buzzer).

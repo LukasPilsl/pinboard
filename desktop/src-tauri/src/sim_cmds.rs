@@ -656,6 +656,68 @@ mod tests {
         let s = b.poll_snapshot(now).unwrap();
         assert!(s.probe_voltages.is_empty());
     }
+    /// A battery standing on the ground (UI JSON: `ground` instead of `origin`, wires from its
+    /// terminals) powers an LED through 330 ohm on the breadboard: (9 - 2.0) V over ~331.5 ohm is
+    /// about 21 mA, so the LED is lit; the battery reports 9 V minus its 1.5 ohm drop.
+    #[test]
+    fn ground_battery_lights_a_breadboard_led_through_the_real_engine() {
+        let t = tempfile::tempdir().unwrap();
+        let b = backend(t.path());
+        let hex = b.data_dir.join("firmware/out/blink_uno.hex");
+        b.sim_load_hex(hex.to_str().unwrap(), Some("uno")).unwrap();
+        let strip = |c: &str, r: u32| serde_json::json!({"Strip": {"col": c, "row": r}});
+        let hole =
+            |c: &str, r: u32| serde_json::json!({"Hole": {"breadboard": 0, "hole": strip(c, r)}});
+        let pin = |p: &str, n: &str| serde_json::json!({"Pin": {"component": p, "pin": n}});
+        let wires = serde_json::json!([
+            {"a": pin("battery-9v1", "plus"), "b": hole("a", 10)},
+            {"a": pin("battery-9v1", "minus"), "b": hole("a", 15)},
+        ]);
+        let schematic = serde_json::json!({
+            "board": "uno",
+            "breadboards": [{"id": 0, "preset": "Full", "origin_cell": {"x": 30, "y": 0}, "rotation": 0}],
+            "board_origin": {"x": 0, "y": 0},
+            "components": [
+                {"id": "battery-9v1", "component": "battery-9v", "ground": {"x_mm": -25.4, "y_mm": 76.2},
+                 "rotation": "R0", "resistance_ohm": null, "color": null},
+                {"id": "resistor1", "component": "resistor", "origin": [0, strip("b", 10)],
+                 "rotation": "R0", "resistance_ohm": 330.0, "color": null},
+                {"id": "led1", "component": "led", "origin": [0, strip("c", 14)],
+                 "rotation": "R0", "resistance_ohm": null, "color": null},
+            ],
+            "wires": wires,
+            "wire_colors": [],
+            "hex_path": "",
+        });
+        b.sim_apply_schematic(schematic).unwrap();
+        // resistor1 spans b10..b14 (400 mil); led1 sits c14 (anode) and c15 (cathode); minus wire on a15.
+        b.sim_set_speed(10.0).unwrap();
+        b.sim_run();
+        let start = Instant::now();
+        let mut now = start;
+        let mut out = None;
+        while out.is_none() && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+            now += Duration::from_millis(40);
+            if let Some(s) = b.poll_snapshot(now) {
+                if s.part_outputs.contains_key("battery-9v1") {
+                    out = Some(serde_json::to_value(&s).unwrap());
+                }
+            }
+        }
+        b.sim_stop();
+        let out = out.expect("no snapshot carried the ground battery");
+        let vol = out["part_outputs"]["battery-9v1"]["volts"]
+            .as_f64()
+            .unwrap();
+        assert!(
+            vol.is_finite() && vol > 5.0 && vol <= 9.0,
+            "battery volts {vol}"
+        );
+        let led = out["part_outputs"]["led1"]["brightness"].as_f64().unwrap();
+        assert!(led > 0.3, "LED brightness {led}");
+    }
+
     /// The whole oscilloscope path with the exact JSON the UI sends: `sim_trace_set` -> run ->
     /// `sim_trace_pull` -> JSON reply. blink_uno toggles D13 every 1 ms (500 Hz) in sim time.
     #[test]

@@ -4,6 +4,7 @@ display_name = "Servo (SG90)"
 category = "output"
 description = "Hobby servo that turns its horn to the angle set by the pulse width on signal, with a pulse every 20 ms. Needs 5 V on vcc, works with the Servo library."
 version = "1.0"
+mount = "any"
 
 # Lead order of the SG90 / Servo-library connector: brown GND, red VCC, orange signal.
 [[pins]]

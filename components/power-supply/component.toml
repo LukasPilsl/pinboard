@@ -4,6 +4,7 @@ display_name = "Bench power supply"
 category = "power"
 description = "Bench power supply with an adjustable output from 0 to 12 V on plus and minus terminals. Drag the knob to set the voltage."
 version = "1.0"
+mount = "free"
 
 [[pins]]
 name = "plus"

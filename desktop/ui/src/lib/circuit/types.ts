@@ -26,6 +26,8 @@ export interface PresetInfo {
   points: number;
 }
 
+export type Mount = 'breadboard' | 'free' | 'any';
+
 export interface ComponentPinDef {
   name: string;
   x_mm: number;
@@ -38,6 +40,8 @@ export interface ComponentDef {
   description: string;
   /** Not listed in the palette (`hidden = true` in `[component]`). */
   hidden?: boolean;
+  /** Where the part may be mounted (`mount` in `[component]`): breadboard holes only (default), the ground only, or both. */
+  mount?: Mount;
   pins: ComponentPinDef[];
   footprint: { width_mm: number; height_mm: number };
   /** `[behavior]` table: type, resistance_ohm, color, ... */
@@ -52,13 +56,23 @@ export interface BB {
   y: number;
   rot: number;
 }
-/** A part on a breadboard: hole under pin 0 (breadboard frame), rotation inside that frame. */
+/** Free-standing placement: world mm of pin 0 (a multiple of 2.54 once snapped). */
+export interface GroundPos {
+  x: number;
+  y: number;
+}
+/**
+ * A part on a breadboard: hole under pin 0 (breadboard frame), rotation inside that frame.
+ * A free-standing part (on the canvas ground) has `ground` set, `bb` -1 and `hole` ''; its `rot` is
+ * the absolute rotation in clockwise quarter turns.
+ */
 export interface Part {
   id: string;
   component: string;
   bb: number;
   hole: string;
   rot: number;
+  ground?: GroundPos;
   props: { resistance_ohm?: number; color?: string };
 }
 
@@ -106,7 +120,7 @@ export interface Wire {
 export interface CircuitSpec {
   board: string;
   breadboards: { id: number; preset: string; x: number; y: number; rotation: number }[];
-  parts: { id: string; component: string; bb: number; hole: string; rotation: number }[];
+  parts: { id: string; component: string; bb: number; hole: string; rotation: number; ground?: boolean }[];
   wires: { a: CoreNode; b: CoreNode }[];
 }
 export interface PlacementReq {

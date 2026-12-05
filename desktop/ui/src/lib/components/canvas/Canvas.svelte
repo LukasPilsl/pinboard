@@ -24,11 +24,14 @@
     bbRect,
     checkPlacement,
     holeById,
+    groundRect,
     holeWorld,
+    mountOf,
     nearestHole,
     originForCentre,
     partContains,
     partPinNear,
+    snapGround,
     type HoleHit,
   } from '../../circuit/geometry';
   import type { CircuitStore } from '../../circuit/store.svelte';
@@ -91,6 +94,15 @@
       x1 = Math.max(x1, r.x1 * PITCH);
       y1 = Math.max(y1, r.y1 * PITCH);
     }
+    for (const p of store.parts) {
+      const g = p.ground ? store.geom(p) : null;
+      if (!g) continue;
+      const r = groundRect(g);
+      x0 = Math.min(x0, r.x0);
+      y0 = Math.min(y0, r.y0);
+      x1 = Math.max(x1, r.x1);
+      y1 = Math.max(y1, r.y1);
+    }
     view = fitRect([x0, y0, x1, y1], w, h, 72);
   }
   /** Board pin under a world point (mm), or null. For wires. */
@@ -140,7 +152,7 @@
     const h = holeAt(wx, wy, radius);
     if (h) c.push({ end: { kind: 'hole', bb: h.bb, hole: h.hole }, x: h.x, y: h.y, title: `Hole ${h.hole}`, detail: `Breadboard ${h.bb + 1}`, prio: 1 });
     const pp = partPinAt(wx, wy, radius);
-    if (pp) c.push({ end: { kind: 'part', part: pp.part, pin: pp.name }, x: pp.x, y: pp.y, title: `${pp.part}: ${pp.name}`, detail: `Hole ${pp.hole}`, prio: 2 });
+    if (pp) c.push({ end: { kind: 'part', part: pp.part, pin: pp.name }, x: pp.x, y: pp.y, title: `${pp.part}: ${pp.name}`, detail: pp.hole ? `Hole ${pp.hole}` : 'Free-standing', prio: 2 });
     return pickTarget(c, wx, wy, radius);
   }
   // Multimeter probes: lets a drag started in the instrument flyout snap to the same targets as wires.
@@ -302,6 +314,8 @@
     anchor?: HoleHit;
     note?: string;
     bb?: BB;
+    /** Part stands on the ground (`origin` is its snapped pin 0). */
+    ground?: boolean;
   }
   const ghost = $derived.by((): Ghost | null => {
     const a = store.armed;
@@ -314,7 +328,9 @@
     }
     const def = store.defs[a.id];
     if (!def) return null;
-    const hit = nearestHole(store.bbs, store.layouts, wx, wy, 2.2);
+    const mount = mountOf(def);
+    // Free-only parts never plug into holes; breadboard and `any` parts do when a leg set fits.
+    const hit = mount === 'free' ? null : nearestHole(store.bbs, store.layouts, wx, wy, 2.2);
     const bb = hit && store.bbById(hit.bb);
     if (hit && bb) {
       const r = checkPlacement(store.layouts[bb.preset], def, hit.hole, store.armedRot, store.occupied(bb.id));
@@ -322,9 +338,13 @@
       if (r.ok) {
         return { kind: 'part', component: a.id, origin: [hit.x, hit.y], turns, anchor: hit, state: r.warning ? 'warn' : 'ok', note: r.warning ?? undefined };
       }
-      return { kind: 'part', component: a.id, origin: [hit.x, hit.y], turns, state: 'bad', note: r.error ?? undefined };
+      if (mount === 'breadboard') return { kind: 'part', component: a.id, origin: [hit.x, hit.y], turns, state: 'bad', note: r.error ?? undefined };
     }
-    return { kind: 'part', component: a.id, origin: [wx, wy], turns: store.armedRot, state: 'bad', note: 'Drop onto breadboard holes' };
+    if (mount === 'breadboard') return { kind: 'part', component: a.id, origin: [wx, wy], turns: store.armedRot, state: 'bad', note: 'Drop onto breadboard holes' };
+    // On the ground: body centred on the cursor, pin 0 snapped to the 2.54 mm grid.
+    const o = store.groundOrigin(a.id, wx, wy, store.armedRot) ?? [wx, wy];
+    const fits = store.groundFree(a.id, o[0], o[1], store.armedRot);
+    return { kind: 'part', component: a.id, origin: o, turns: store.armedRot, ground: true, state: fits ? 'ok' : 'bad', note: fits ? undefined : 'No room here' };
   });
 
   async function placeArmed() {
@@ -334,7 +354,8 @@
     if (g.kind === 'bb' && g.bb) {
       if (store.addBB(g.bb.preset, g.bb.x, g.bb.y, g.bb.rot) !== null) store.armed = null;
     } else if (g.kind === 'part') {
-      if (g.anchor && g.state !== 'bad') await store.addPart(a.id, g.anchor.bb, g.anchor.hole, store.armedRot);
+      if (g.ground && g.origin && g.state !== 'bad') store.addGroundPart(a.id, g.origin[0], g.origin[1], store.armedRot);
+      else if (g.anchor && g.state !== 'bad') await store.addPart(a.id, g.anchor.bb, g.anchor.hole, store.armedRot);
       else store.toast(g.note ? `${g.note}.` : 'Drop onto breadboard holes.', 'warn');
     }
   }
@@ -502,9 +523,12 @@
       const w = store.wireById(d.id);
       if (w) store.setWireVia(d.id, w.via.map((q, i) => (i === d.index ? snap([wx, wy]) : q)), d.ctx);
     } else if (d.kind === 'part') {
-      const hit = nearestHole(store.bbs, store.layouts, wx + d.grab[0], wy + d.grab[1], 2.2);
-      if (hit && store.movePart(d.id, hit.bb, hit.hole, d.ctx)) dragBad = null;
-      else dragBad = [wx + d.grab[0], wy + d.grab[1]];
+      const [tx, ty] = [wx + d.grab[0], wy + d.grab[1]];
+      if (store.dragPart(d.id, tx, ty, d.ctx)) dragBad = null;
+      else {
+        const dp = store.partById(d.id);
+        dragBad = mountOf(store.defs[dp?.component ?? '']) === 'breadboard' ? [tx, ty] : [snapGround(tx), snapGround(ty)];
+      }
     } else {
       const x = d.origin[0] + Math.round((wx - d.start[0]) / PITCH);
       const y = d.origin[1] + Math.round((wy - d.start[1]) / PITCH);
@@ -640,7 +664,7 @@
     const g = p && store.geom(p);
     const pin = g?.pins.find((x) => x.name === hoverPin!.pin);
     if (!p || !def || !pin) return null;
-    return { title: `${p.id}: ${ROLE[pin.name] ?? `pin ${pin.name}`}`, detail: `${def.display_name} in hole ${pin.hole}` };
+    return { title: `${p.id}: ${ROLE[pin.name] ?? `pin ${pin.name}`}`, detail: pin.hole ? `${def.display_name} in hole ${pin.hole}` : `${def.display_name}, free-standing` };
   });
   // Inspector bar: the selected part's adjustable inputs (drag, step and toggle gestures).
   const selInputs = $derived.by(() => {
@@ -710,7 +734,7 @@
           {@const g = store.geom(p)}
           {@const def = store.defs[p.component]}
           {#if g && def}
-            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props}  inputs={sim.inputs[p.id]} outputs={mergeOutputs(sim.partOutputs, p.id, sim.brightness[p.id], !!store.lit[p.id])} hotPin={hoverPinOf(p.id)} />
+            <PartArt id={p.id} {def} origin={g.origin} turns={g.turns} props={p.props}  inputs={sim.inputs[p.id]} outputs={mergeOutputs(sim.partOutputs, p.id, sim.brightness[p.id], !!store.lit[p.id])} hotPin={hoverPinOf(p.id)} free={!!p.ground} />
           {/if}
         {/each}
 

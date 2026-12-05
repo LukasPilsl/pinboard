@@ -9,7 +9,7 @@ use pinboard_core::board::Board;
 use pinboard_core::circuit::breadboard::{
     Breadboard, BreadboardPreset, BreadboardSpec, GroupKey, Hole, Polarity, RailSide,
 };
-use pinboard_core::circuit::component::{Component, ComponentPin, Footprint};
+use pinboard_core::circuit::component::{Component, ComponentPin, Footprint, Mount};
 use pinboard_core::circuit::component_loader::ComponentLibrary;
 use pinboard_core::circuit::grid::GridPos;
 use pinboard_core::circuit::Wire;
@@ -211,6 +211,8 @@ pub struct ComponentInfo {
     pub description: String,
     /// Optional palette hiding (`hidden = true` in `[component]`).
     pub hidden: bool,
+    /// Mount mode (`[component] mount`): `breadboard`, `free` or `any`.
+    pub mount: Mount,
     pub pins: Vec<ComponentPin>,
     pub footprint: Footprint,
     /// Default props: the `[behavior]` table (`type`, `resistance_ohm`, `color`, ...).
@@ -228,6 +230,7 @@ pub fn component_library() -> Vec<ComponentInfo> {
             category: c.component.category.clone(),
             description: c.component.description.clone(),
             hidden: c.component.hidden,
+            mount: c.component.mount,
             pins: c.pins.clone(),
             footprint: c.footprint.clone(),
             behavior: serde_json::to_value(&c.behavior).unwrap_or_default(),
@@ -369,10 +372,16 @@ pub struct BbIn {
 pub struct PartIn {
     pub id: String,
     pub component: String,
+    /// Breadboard and hole of pin 0; absent for a free-standing part (`ground` set instead).
+    #[serde(default)]
     pub bb: u32,
+    #[serde(default)]
     pub hole: String,
     #[serde(default)]
     pub rotation: u8,
+    /// Free-standing on the canvas ground: no holes, pins are standalone nodes.
+    #[serde(default)]
+    pub ground: bool,
 }
 
 #[derive(Deserialize)]
@@ -414,6 +423,17 @@ pub fn circuit_check_impl(spec: &CircuitIn) -> Result<CheckResult, String> {
     let mut diags = Vec::new();
     let mut components = Vec::new();
     for p in &spec.parts {
+        if p.ground {
+            if lib.get(&p.component).is_none() {
+                return Err(format!("unknown component '{}'", p.component));
+            }
+            components.push(PlacedComponent {
+                id: p.id.clone(),
+                component: p.component.clone(),
+                holes: Vec::new(),
+            });
+            continue;
+        }
         let bs = specs
             .iter()
             .find(|b| b.id.0 == p.bb)
@@ -484,6 +504,7 @@ mod tests {
             bb: 0,
             hole: hole.into(),
             rotation: rot,
+            ground: false,
         }
     }
     fn spec(parts: Vec<PartIn>) -> CircuitIn {
@@ -600,6 +621,41 @@ mod tests {
         );
         assert!(d.message.contains("led1"));
         assert_eq!(d.holes.len(), 5);
+    }
+
+    #[test]
+    fn library_reports_mount_modes() {
+        let infos = component_library();
+        let mount = |n: &str| infos.iter().find(|c| c.name == n).unwrap().mount;
+        assert_eq!(mount("led"), Mount::Breadboard);
+        assert_eq!(mount("battery-9v"), Mount::Free);
+        assert_eq!(mount("power-supply"), Mount::Free);
+        assert_eq!(mount("servo"), Mount::Any);
+        let json = serde_json::to_value(&infos[0]).unwrap();
+        assert!(json["mount"].is_string());
+    }
+
+    #[test]
+    fn circuit_check_accepts_ground_parts_with_wires() {
+        let mut s = spec(vec![part("led1", "led", "b3", 0)]);
+        s.parts.push(PartIn {
+            id: "battery-9v1".into(),
+            component: "battery-9v".into(),
+            bb: 0,
+            hole: String::new(),
+            rotation: 0,
+            ground: true,
+        });
+        let w: Wire = serde_json::from_value(serde_json::json!({
+            "a": {"Pin": {"component": "battery-9v1", "pin": "plus"}},
+            "b": {"Hole": {"breadboard": 0, "hole": {"Strip": {"col": "a", "row": 3}}}}
+        }))
+        .unwrap();
+        s.wires = vec![w];
+        let r = circuit_check_impl(&s).unwrap();
+        assert!(r.ok, "{:?}", r.diagnostics);
+        s.parts[1].component = "nope".into();
+        assert!(circuit_check_impl(&s).is_err());
     }
 
     #[test]

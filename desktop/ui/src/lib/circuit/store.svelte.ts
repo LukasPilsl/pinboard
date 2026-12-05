@@ -2,16 +2,28 @@
 // Geometry lives in geometry.ts (pure, unit-tested); backend checks come through api.ts.
 import { circuitCheck, componentLibrary, breadboardLayout, breadboardPresets, placementCheck, type TemplateCircuit } from '../api';
 import {
+  PITCH,
   bbFits,
+  bbRect,
   boardRect,
+  cellRectMm,
   checkPlacement,
   freeSpot,
+  groundFits,
+  groundOriginForCentre,
+  groundRect,
+  groundRotationTarget,
   holeById,
   holeWorld,
+  mmOverlap,
+  mountOf,
+  nearestHole,
   partGeom,
   rotatedBB,
   rotationTarget,
+  snapGround,
   type Layouts,
+  type MmRect,
   type PartGeom,
   type Rect,
 } from './geometry';
@@ -181,10 +193,20 @@ export class CircuitStore {
   partById = (id: string) => this.parts.find((p) => p.id === id);
 
   // ---- breadboards ----
+  /** Whether `bb` fits: clear of the board, other breadboards and free-standing parts (`ignore` = breadboard being moved). */
+  bbFree(bb: BB, ignore?: number): boolean {
+    if (!bbFits(bb, this.layouts, this.bbs, this.boardRect, ignore)) return false;
+    if (!this.parts.some((p) => p.ground)) return true;
+    const r = cellRectMm(bbRect(bb, this.layouts[bb.preset]));
+    return !this.parts.some((p) => {
+      const g = p.ground && this.geom(p);
+      return g && mmOverlap(r, groundRect(g));
+    });
+  }
   addBB(preset: string, x: number, y: number, rot = 0): number | null {
     const id = this.bbs.reduce((m, b) => Math.max(m, b.id + 1), 0);
     const bb: BB = { id, preset, x, y, rot };
-    if (!bbFits(bb, this.layouts, this.bbs, this.boardRect)) {
+    if (!this.bbFree(bb)) {
       this.toast('Breadboards cannot overlap the board or each other.', 'warn');
       return null;
     }
@@ -202,7 +224,7 @@ export class CircuitStore {
     const cur = this.bbById(id);
     if (!cur) return false;
     const next = { ...cur, x, y, rot: rot ?? cur.rot };
-    if (!bbFits(next, this.layouts, this.bbs, this.boardRect, id)) return false;
+    if (!this.bbFree(next, id)) return false;
     if (next.x === cur.x && next.y === cur.y && next.rot === cur.rot) return true;
     this.cp(ctx);
     this.bbs = this.bbs.map((b) => (b.id === id ? next : b));
@@ -261,10 +283,100 @@ export class CircuitStore {
     this.parts = this.parts.map((x) => (x.id === id ? { ...x, bb, hole: anchor } : x));
     return true;
   }
+  // ---- free-standing parts (on the ground) ----
+  /** Boxes a free-standing part must stay out of: the board, every breadboard and the other free parts. */
+  groundBlockers(ignore?: string): MmRect[] {
+    const out: MmRect[] = [cellRectMm(this.boardRect)];
+    for (const b of this.bbs) {
+      const l = this.layouts[b.preset];
+      if (l) out.push(cellRectMm(bbRect(b, l)));
+    }
+    for (const p of this.parts) {
+      const g = p.ground && p.id !== ignore ? this.geom(p) : null;
+      if (g) out.push(groundRect(g));
+    }
+    return out;
+  }
+  /** Whether `component` fits on the ground with pin 0 at (x, y); `ignore` is a part being moved. */
+  groundFree(component: string, x: number, y: number, rot: number, ignore?: string): boolean {
+    const def = this.defs[component];
+    return !!def && groundFits(def, x, y, rot, this.groundBlockers(ignore));
+  }
+  /** Pin 0 position (snapped to the ground grid) that centres the part body on world point (cx, cy). */
+  groundOrigin(component: string, cx: number, cy: number, rot: number): [number, number] | null {
+    const def = this.defs[component];
+    return def ? groundOriginForCentre(def, cx, cy, rot) : null;
+  }
+  /** Stand a part on the ground with pin 0 at (x, y) (snapped to the grid). Refused with a toast when it does not fit. */
+  addGroundPart(component: string, x: number, y: number, rot: number): Part | null {
+    const def = this.defs[component];
+    if (!def) return null;
+    if (mountOf(def) === 'breadboard') {
+      this.toast('Drop onto breadboard holes.', 'warn');
+      return null;
+    }
+    [x, y] = [snapGround(x), snapGround(y)];
+    if (!this.groundFree(component, x, y, rot)) {
+      this.toast('No room here.', 'warn');
+      return null;
+    }
+    const part: Part = { id: this.uniqueId(component), component, bb: -1, hole: '', rot, ground: { x, y }, props: {} };
+    this.checkpoint();
+    this.parts = [...this.parts, part];
+    this.selection = { kind: 'part', id: part.id };
+    return part;
+  }
+  /**
+   * Drag part `id` so its pin 0 follows world point (tx, ty) (no checkpoint of its own: `ctx` makes one per drag).
+   * Breadboard-only parts snap into holes as before. `free` parts snap to the ground grid. `any` parts plug into
+   * holes when every leg fits, else stand on the ground when there is room. Returns false when nothing fits here.
+   */
+  dragPart(id: string, tx: number, ty: number, ctx?: { done: boolean }): boolean {
+    const p = this.partById(id);
+    const def = p && this.defs[p.component];
+    if (!p || !def) return false;
+    const mount = mountOf(def);
+    // A free-only part stands on the ground and never plugs in; one that sits in holes from an older file may still move there.
+    const hit = mount === 'free' && p.ground ? null : nearestHole(this.bbs, this.layouts, tx, ty, 2.2);
+    if (mount === 'breadboard') return !!hit && this.movePart(id, hit.bb, hit.hole, ctx);
+    const b = hit && this.bbById(hit.bb);
+    if (hit && b) {
+      const rel = p.ground ? (p.rot - b.rot + 4) % 4 : p.rot;
+      if (checkPlacement(this.layouts[b.preset], def, hit.hole, rel, this.occupied(b.id, id)).ok) {
+        if (!p.ground && p.bb === b.id && p.hole === hit.hole) return true;
+        this.cp(ctx);
+        this.parts = this.parts.map((x) => {
+          if (x.id !== id) return x;
+          const { ground: _g, ...rest } = x;
+          return { ...rest, bb: b.id, hole: hit.hole, rot: rel };
+        });
+        return true;
+      }
+    }
+    const [x, y] = [snapGround(tx), snapGround(ty)];
+    if (p.ground && p.ground.x === x && p.ground.y === y) return true;
+    const rot = p.ground ? p.rot : (p.rot + (this.bbById(p.bb)?.rot ?? 0)) % 4;
+    if (!this.groundFree(p.component, x, y, rot, id)) return false;
+    this.cp(ctx);
+    this.parts = this.parts.map((q) => (q.id === id ? { ...q, bb: -1, hole: '', rot, ground: { x, y } } : q));
+    return true;
+  }
+  private rotateGround(p: Part, def: ComponentDef): boolean {
+    const t = groundRotationTarget(def, p.ground!.x, p.ground!.y, p.rot, this.groundBlockers(p.id));
+    if (!t) {
+      this.toast('There is no room to rotate here.', 'warn');
+      return false;
+    }
+    this.checkpoint();
+    this.parts = this.parts.map((x) => (x.id === p.id ? { ...x, rot: t.rot, ground: { x: t.x, y: t.y } } : x));
+    return true;
+  }
+
   rotatePart(id: string): boolean {
     const p = this.partById(id);
     const b = p && this.bbById(p.bb);
     const def = p && this.defs[p.component];
+    if (p?.ground && def) return this.rotateGround(p, def);
     if (!p || !b || !def) return false;
     const t = rotationTarget(this.layouts[b.preset], def, p.hole, p.rot, this.occupied(p.bb, id));
     if (t) {
@@ -279,7 +391,7 @@ export class CircuitStore {
     const b = this.bbById(id);
     if (!b) return false;
     const next = rotatedBB(b, this.layouts[b.preset]);
-    if (!bbFits(next, this.layouts, this.bbs, this.boardRect, id)) {
+    if (!this.bbFree(next, id)) {
       this.toast('There is no room to rotate the breadboard here.', 'warn');
       return false;
     }
@@ -390,6 +502,10 @@ export class CircuitStore {
     const p = this.partById(s.id as string);
     const b = p && this.bbById(p.bb);
     const def = p && this.defs[p.component];
+    if (p?.ground && def) {
+      this.duplicateGround(p);
+      return;
+    }
     if (!p || !b || !def) return;
     const l = this.layouts[b.preset];
     const a = holeById(l, p.hole);
@@ -411,6 +527,25 @@ export class CircuitStore {
     this.toast('No free spot to duplicate into.', 'warn');
   }
 
+  /** Copy of a free-standing part on the nearest grid spot with room. */
+  private duplicateGround(p: Part) {
+    const g = p.ground!;
+    const blockers = this.groundBlockers();
+    const def = this.defs[p.component];
+    const offs: [number, number][] = [];
+    for (let dy = -30; dy <= 30; dy++) for (let dx = -30; dx <= 30; dx++) if (dx || dy) offs.push([dx, dy]);
+    offs.sort((a, b) => a[0] ** 2 + a[1] ** 2 - (b[0] ** 2 + b[1] ** 2));
+    for (const [dx, dy] of offs) {
+      const [x, y] = [g.x + dx * PITCH, g.y + dy * PITCH];
+      if (groundFits(def, x, y, p.rot, blockers)) {
+        const copy = this.addGroundPart(p.component, x, y, p.rot);
+        if (copy) this.parts = this.parts.map((q) => (q.id === copy.id ? { ...q, props: { ...p.props } } : q));
+        return;
+      }
+    }
+    this.toast('No free spot to duplicate into.', 'warn');
+  }
+
   /** Engine `Project` JSON for sim_apply_schematic / schematic_save. */
   project() {
     return toProject({ board: this.board, bbs: this.bbs, parts: this.parts, wires: this.wires });
@@ -421,7 +556,7 @@ export class CircuitStore {
     const r = await circuitCheck({
       board: this.board,
       breadboards: this.bbs.map((b) => ({ id: b.id, preset: b.preset, x: b.x, y: b.y, rotation: b.rot })),
-      parts: this.parts.map((p) => ({ id: p.id, component: p.component, bb: p.bb, hole: p.hole, rotation: p.rot })),
+      parts: this.parts.map((p) => ({ id: p.id, component: p.component, bb: p.bb, hole: p.hole, rotation: p.rot, ...(p.ground ? { ground: true } : {}) })),
       wires: this.wires.map((w) => ({ a: endNode(w.a), b: endNode(w.b) })),
     });
     this.result = r;

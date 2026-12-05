@@ -4,6 +4,7 @@ display_name = "Joystick"
 category = "input"
 description = "Analog thumb joystick module with two 10 kOhm axes and a push button. Pins vrx and vry give 0 V to 5 V (2.5 V centred) and sw pulls to gnd when pressed. Drag the stick in the app."
 version = "1.0"
+mount = "any"
 
 [[pins]]
 name = "gnd"

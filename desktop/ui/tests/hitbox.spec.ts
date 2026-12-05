@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 // Every component in components/*: art bounds = hit box = footprint, pin targets sit on the drawn pins,
 // clicks just outside do not select, and the interactive parts work at zoom 0.5, 1 and 3 (px per mm)
@@ -16,6 +16,10 @@ const BASE = process.env.PB_BASE ?? `http://localhost:${process.env.PB_PORT ?? '
 const names = readdirSync('../../components', { withFileTypes: true })
   .filter((d) => d.isDirectory())
   .map((d) => d.name);
+// Mount mode from component.toml (`[component] mount`): breadboard (default), free (ground only) or any.
+// breadboard parts are tested in holes, free parts on the ground, `any` parts both ways.
+const mountOf = (n: string) => /^mount\s*=\s*"(\w+)"/m.exec(readFileSync(`../../components/${n}/component.toml`, 'utf8'))?.[1] ?? 'breadboard';
+const placements = (n: string): ('bb' | 'ground')[] => (mountOf(n) === 'free' ? ['ground'] : mountOf(n) === 'any' ? ['bb', 'ground'] : ['bb']);
 const ZOOMS = [0.5, 1, 3];
 const ANCHORS = ['e30', 'f30', 'd30', 'g30', 'c30', 'h30', 'b30', 'i30'];
 
@@ -77,7 +81,24 @@ const TRY_PLACE = `async (s, n, r, anchors) => {
  * Place `name` with `rot` where the app allows it and return the part id, or null when the rotation cannot be placed.
  * The app's answer must agree with the grid oracle; null also asserts that Rotate refuses cleanly.
  */
-async function place(page: Page, name: string, rot: number): Promise<string | null> {
+async function place(page: Page, name: string, rot: number, where: 'bb' | 'ground' = 'bb'): Promise<string | null> {
+  if (where === 'ground') {
+    // Free-standing: the app's own rule (store.groundFree) must accept every rotation on empty ground, and adding places it.
+    const g = await page.evaluate(
+      ([n, r]) => {
+        const s = (window as any).__pinboard;
+        s.parts = [];
+        const fits = s.groundFree(n, 25.4, 101.6, r) as boolean;
+        const p = s.addGroundPart(n, 25.4, 101.6, r);
+        return { fits, id: (p?.id ?? null) as string | null, grid: p ? [p.ground.x, p.ground.y].every((v: number) => Math.abs(v / 2.54 - Math.round(v / 2.54)) < 1e-9) : false };
+      },
+      [name, rot] as const,
+    );
+    expect(g.fits, `${name} rot ${rot}: free on empty ground`).toBe(true);
+    expect(g.id, `${name} rot ${rot}: placed on the ground`).not.toBeNull();
+    expect(g.grid, `${name} rot ${rot}: pin 0 on the 2.54 mm grid`).toBe(true);
+    return g.id;
+  }
   const r = await page.evaluate(
     async ([n, r, anchors, gridSrc, tryPlace]) => {
       const s = (window as any).__pinboard;
@@ -173,11 +194,12 @@ async function click(page: Page, p: P) {
   await page.mouse.up();
 }
 
-for (const name of names) {
-  test(`${name}: art, hit box and pins agree at every rotation and zoom`, async ({ page }) => {
+for (const name of names)
+  for (const where of placements(name)) {
+  test(`${name}${where === 'ground' ? ' (on the ground)' : ''}: art, hit box and pins agree at every rotation and zoom`, async ({ page }) => {
     await open(page);
     for (const rot of [0, 1, 2, 3]) {
-      const id = await place(page, name, rot);
+      const id = await place(page, name, rot, where);
       if (!id) {
         // Refused rotation: asserted in place(). Rotation 0 must always be placeable, or the part gets no frame tests.
         expect(rot, `${name} must place at rot 0`).not.toBe(0);

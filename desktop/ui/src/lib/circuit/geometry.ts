@@ -1,7 +1,7 @@
 // Breadboard and part geometry in world mm (y down, the frame of art.json). Ports the layout rules of
 // engine/src/placement.rs and core's breadboard model; the hole data itself comes from the
 // `breadboard_layout` command (never re-derived here).
-import type { BB, ComponentDef, Layout, LayoutHole, Part } from './types';
+import type { BB, ComponentDef, Layout, LayoutHole, Mount, Part } from './types';
 import { localBody } from '../components/canvas/partBody';
 
 export const PITCH = 2.54;
@@ -295,6 +295,7 @@ export interface PartGeom {
 
 /** Resolve a part to world geometry; null if its breadboard or a leg hole is missing. */
 export function partGeom(part: Part, def: ComponentDef, bbs: BB[], layouts: Layouts): PartGeom | null {
+  if (part.ground) return groundGeom(part.ground.x, part.ground.y, part.rot, def);
   const bb = bbs.find((b) => b.id === part.bb);
   if (!bb) return null;
   const l = layouts[bb.preset];
@@ -318,6 +319,73 @@ export function partGeom(part: Part, def: ComponentDef, bbs: BB[], layouts: Layo
     centre: [origin[0] + ox, origin[1] + oy],
     half: [(odd ? body.h : body.w) / 2, (odd ? body.w : body.h) / 2],
   };
+}
+
+// ---- free-standing parts (on the canvas ground) ----
+
+/** Ground grid: pins of parts sit on 2.54 mm multiples, so snapping pin 0 to this keeps every pin on a grid point. */
+export const GROUND_GRID = PITCH;
+/** Snap a world coordinate to the ground grid (never -0). */
+export const snapGround = (v: number) => Math.round(v / GROUND_GRID) * GROUND_GRID + 0;
+export const mountOf = (def: ComponentDef | undefined): Mount => def?.mount ?? 'breadboard';
+
+/** World geometry of a free-standing part: pin 0 at (x, y), `rot` clockwise quarter turns. */
+export function groundGeom(x: number, y: number, rot: number, def: ComponentDef): PartGeom {
+  const p0 = def.pins[0];
+  const pins = def.pins.map((p) => {
+    const [ox, oy] = rotVec(p.x_mm - p0.x_mm, p.y_mm - p0.y_mm, rot);
+    return { name: p.name, hole: '', x: x + ox, y: y + oy };
+  });
+  const body = localBody(def);
+  const turns = ((rot % 4) + 4) % 4;
+  const [bx, by] = rotVec(body.cx, body.cy, turns);
+  const odd = turns % 2 === 1;
+  return { pins, origin: [x, y], turns, centre: [x + bx, y + by], half: [(odd ? body.h : body.w) / 2, (odd ? body.w : body.h) / 2] };
+}
+
+/** Axis-aligned box in world mm. */
+export interface MmRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+/** Touching is fine. */
+export const mmOverlap = (a: MmRect, b: MmRect) => a.x0 < b.x1 - 1e-9 && b.x0 < a.x1 - 1e-9 && a.y0 < b.y1 - 1e-9 && b.y0 < a.y1 - 1e-9;
+/** The space a free-standing part takes: its body box plus every pin (engine: placement::ground_rect). */
+export function groundRect(g: PartGeom): MmRect {
+  const r = { x0: g.centre[0] - g.half[0], y0: g.centre[1] - g.half[1], x1: g.centre[0] + g.half[0], y1: g.centre[1] + g.half[1] };
+  for (const p of g.pins) {
+    r.x0 = Math.min(r.x0, p.x);
+    r.y0 = Math.min(r.y0, p.y);
+    r.x1 = Math.max(r.x1, p.x);
+    r.y1 = Math.max(r.y1, p.y);
+  }
+  return r;
+}
+/** Cell rect in mm. */
+export const cellRectMm = (r: Rect): MmRect => ({ x0: r.x0 * PITCH, y0: r.y0 * PITCH, x1: r.x1 * PITCH, y1: r.y1 * PITCH });
+/** Whether a free-standing part at pin 0 = (x, y) overlaps none of `blockers` (board, breadboards, other free parts). */
+export const groundFits = (def: ComponentDef, x: number, y: number, rot: number, blockers: readonly MmRect[]) => {
+  const r = groundRect(groundGeom(x, y, rot, def));
+  return !blockers.some((b) => mmOverlap(r, b));
+};
+/** Pin 0 position (snapped) that puts the body centre of `def` at (cx, cy) for rotation `rot`. */
+export function groundOriginForCentre(def: ComponentDef, cx: number, cy: number, rot: number): [number, number] {
+  const b = localBody(def);
+  const [ox, oy] = rotVec(b.cx, b.cy, rot);
+  return [snapGround(cx - ox), snapGround(cy - oy)];
+}
+/**
+ * Where a free-standing part goes when rotated one quarter turn: about its body centre first, then about pin 0.
+ * Null when both collide ("no room to rotate").
+ */
+export function groundRotationTarget(def: ComponentDef, x: number, y: number, rot: number, blockers: readonly MmRect[]): { x: number; y: number; rot: number } | null {
+  const next = (rot + 1) % 4;
+  const c = groundGeom(x, y, rot, def).centre;
+  const [ax, ay] = groundOriginForCentre(def, c[0], c[1], next);
+  for (const [tx, ty] of [[ax, ay], [x, y]]) if (groundFits(def, tx, ty, next, blockers)) return { x: tx, y: ty, rot: next };
+  return null;
 }
 
 export const partContains = (g: PartGeom, wx: number, wy: number) =>

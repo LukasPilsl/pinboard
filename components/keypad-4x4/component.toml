@@ -4,6 +4,7 @@ display_name = "Keypad 4x4"
 category = "input"
 description = "Membrane keypad with 16 keys on an 8-pin header. Pressing a key joins its row pin to its column pin. Click and hold keys in the app, several at once if needed."
 version = "1.0"
+mount = "any"
 
 [[pins]]
 name = "r1"

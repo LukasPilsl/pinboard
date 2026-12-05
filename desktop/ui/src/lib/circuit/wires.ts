@@ -219,7 +219,8 @@ export function toProject(s: ProjectInput) {
     components: s.parts.map((p) => ({
       id: p.id,
       component: p.component,
-      origin: [p.bb, holeJson(p.hole)],
+      // A free-standing part has `ground` instead of `origin` (docs/project-format.md).
+      ...(p.ground ? { ground: { x_mm: p.ground.x, y_mm: p.ground.y } } : { origin: [p.bb, holeJson(p.hole)] }),
       rotation: ROT[p.rot % 4],
       resistance_ohm: p.props.resistance_ohm ?? null,
       color: p.props.color ?? null,

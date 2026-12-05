@@ -4,6 +4,7 @@ display_name = "Active buzzer"
 category = "output"
 description = "5 V active piezo buzzer with built-in oscillator that sounds whenever it is powered. Polarity matters: plus to the positive side."
 version = "1.0"
+mount = "any"
 
 [[pins]]
 name = "plus"

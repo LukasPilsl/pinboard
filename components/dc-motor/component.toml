@@ -4,6 +4,7 @@ display_name = "DC motor"
 category = "output"
 description = "Small hobby DC motor, 3 to 6 V class. Speed follows the voltage across it and reverses with polarity."
 version = "1.0"
+mount = "any"
 
 [[pins]]
 name = "a"

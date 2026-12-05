@@ -38,6 +38,7 @@ export function mockComponents(): ComponentDef[] {
         category: t.component.category,
         description: t.component.description ?? '',
         hidden: !!t.component.hidden,
+        mount: t.component.mount ?? 'breadboard',
         pins: t.pins,
         footprint: { width_mm: t.footprint.width_mm, height_mm: t.footprint.height_mm },
         behavior: t.behavior,
@@ -63,6 +64,7 @@ export function mockCircuitCheck(spec: CircuitSpec): CheckResult {
   const defs = mockComponents();
   const diagnostics: Diagnostic[] = [];
   for (const p of spec.parts) {
+    if (p.ground) continue;
     const bb = spec.breadboards.find((b) => b.id === p.bb);
     const def = defs.find((d) => d.name === p.component);
     if (!bb || !def) continue;

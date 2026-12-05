@@ -48,14 +48,32 @@ impl Rotation {
     }
 }
 
-/// A component placed on the breadboard.
+/// Position of a free-standing part on the canvas ground: world mm of pin 0. The UI snaps it to
+/// the 2.54 mm grid; the loader only requires finite values in a sane range.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroundPos {
+    pub x_mm: f64,
+    pub y_mm: f64,
+}
+
+/// Largest coordinate (mm) accepted for a free-standing part.
+pub const MAX_GROUND_MM: f64 = 100_000.0;
+
+/// Origin of a part that stands on the ground: unused, never serialized.
+const NO_ORIGIN: (usize, Hole) = (usize::MAX, Hole::Strip { col: 'a', row: 1 });
+
+/// A component placed on the breadboard, or standing on the canvas ground (`ground` set, no
+/// `origin` in the file).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "PlacedPartFile")]
 pub struct PlacedPart {
     /// Unique instance id.
     pub id: String,
     /// Component name in the component library.
     pub component: String,
-    /// Breadboard index and hole of the component's pin 0.
+    /// Breadboard index and hole of the component's pin 0. Meaningless for a ground part.
+    #[serde(skip_serializing_if = "is_ground_origin")]
     pub origin: (usize, Hole),
     #[serde(default)]
     pub rotation: Rotation,
@@ -65,6 +83,70 @@ pub struct PlacedPart {
     /// Per-instance override for LEDs.
     #[serde(default)]
     pub color: Option<LedColor>,
+    /// Free-standing placement (alternative to `origin`); absent for breadboard parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground: Option<GroundPos>,
+}
+
+fn is_ground_origin(o: &(usize, Hole)) -> bool {
+    *o == NO_ORIGIN
+}
+
+/// Serde shape of a part: `origin` xor `ground`.
+#[derive(Deserialize)]
+struct PlacedPartFile {
+    id: String,
+    component: String,
+    origin: Option<(usize, Hole)>,
+    #[serde(default)]
+    rotation: Rotation,
+    #[serde(default)]
+    resistance_ohm: Option<f64>,
+    #[serde(default)]
+    color: Option<LedColor>,
+    #[serde(default)]
+    ground: Option<GroundPos>,
+}
+
+impl TryFrom<PlacedPartFile> for PlacedPart {
+    type Error = String;
+    fn try_from(f: PlacedPartFile) -> Result<PlacedPart, String> {
+        let origin = match (f.origin, &f.ground) {
+            (Some(_), Some(_)) => {
+                return Err(format!(
+                    "part '{}' has both `origin` and `ground`; use exactly one",
+                    f.id
+                ))
+            }
+            (None, None) => {
+                return Err(format!(
+                    "part '{}' needs an `origin` (breadboard hole) or a `ground` position",
+                    f.id
+                ))
+            }
+            (Some(o), None) => o,
+            (None, Some(g)) => {
+                for (name, v) in [("x_mm", g.x_mm), ("y_mm", g.y_mm)] {
+                    if !v.is_finite() || v.abs() > MAX_GROUND_MM {
+                        return Err(format!(
+                            "part '{}': ground {name} must be a finite number within +-{MAX_GROUND_MM} mm, got {v}",
+                            f.id
+                        ));
+                    }
+                }
+                NO_ORIGIN
+            }
+        };
+        Ok(PlacedPart {
+            id: f.id,
+            component: f.component,
+            origin,
+            rotation: f.rotation,
+            resistance_ohm: f.resistance_ohm,
+            color: f.color,
+            ground: f.ground,
+        })
+    }
 }
 
 impl PlacedPart {
@@ -76,7 +158,28 @@ impl PlacedPart {
             rotation,
             resistance_ohm: None,
             color: None,
+            ground: None,
         }
+    }
+
+    /// A free-standing part with pin 0 at world (`x_mm`, `y_mm`).
+    pub fn on_ground(
+        id: &str,
+        component: &str,
+        x_mm: f64,
+        y_mm: f64,
+        rotation: Rotation,
+    ) -> PlacedPart {
+        PlacedPart {
+            origin: NO_ORIGIN,
+            ground: Some(GroundPos { x_mm, y_mm }),
+            ..PlacedPart::new(id, component, Hole::Strip { col: 'a', row: 1 }, rotation)
+        }
+    }
+
+    /// True for a part standing on the canvas ground (no breadboard holes).
+    pub fn is_ground(&self) -> bool {
+        self.ground.is_some()
     }
 
     /// Library name and definition for this instance. With overrides the name is a variant
@@ -437,6 +540,18 @@ impl Project {
                     id: p.id.clone(),
                     component: p.component.clone(),
                 })?;
+            if p.is_ground() {
+                let (name, _) = p.instance(def).map_err(|message| ProjectError::Param {
+                    id: p.id.clone(),
+                    message,
+                })?;
+                components.push(PlacedComponent {
+                    id: p.id.clone(),
+                    component: name,
+                    holes: Vec::new(),
+                });
+                continue;
+            }
             let bb = self
                 .breadboard(p.origin.0)
                 .ok_or_else(|| err(PlaceError::NoAnchor))?
@@ -469,6 +584,9 @@ impl Project {
         let mut out = Vec::new();
         let none = placement::Occupancy::new();
         for p in &self.components {
+            if p.is_ground() {
+                continue;
+            }
             let Some(bb) = self.breadboard(p.origin.0).map(|b| b.build()) else {
                 continue;
             };
@@ -771,7 +889,7 @@ impl Project {
             return false;
         }
         let on = |bb: usize| bb == id.index();
-        self.components.retain(|p| !on(p.origin.0));
+        self.components.retain(|p| p.is_ground() || !on(p.origin.0));
         self.wires.retain(|w| {
             ![&w.a, &w.b]
                 .iter()
@@ -973,10 +1091,112 @@ mod tests {
             rotation: Rotation::R90,
             resistance_ohm: Some(470.0),
             color: Some(LedColor::Blue),
+            ground: None,
         });
         let s = serde_json::to_string(&p).unwrap();
         assert_eq!(serde_json::from_str::<Project>(&s).unwrap(), p);
         assert_eq!(serde_json::from_str::<Project>("{}").unwrap().board, "uno");
+    }
+
+    // ---- free-standing (ground) parts ----
+
+    /// A saved project without ground parts: bytes identical after load + save (no `ground` key,
+    /// `origin` still written).
+    #[test]
+    fn old_project_round_trips_byte_identical() {
+        let mut p = Project::default();
+        p.components.push(PlacedPart::new(
+            "led1",
+            "led",
+            Hole::strip('b', 3),
+            Rotation::R90,
+        ));
+        let saved = serde_json::to_string_pretty(&p).unwrap();
+        assert!(!saved.contains("ground"));
+        let back: Project = serde_json::from_str(&saved).unwrap();
+        assert_eq!(serde_json::to_string_pretty(&back).unwrap(), saved);
+    }
+
+    #[test]
+    fn ground_part_round_trips_and_has_no_origin() {
+        let mut p = Project::default();
+        p.components.push(PlacedPart::on_ground(
+            "battery-9v1",
+            "battery-9v",
+            -25.4,
+            50.8,
+            Rotation::R270,
+        ));
+        p.components.push(PlacedPart::new(
+            "led1",
+            "led",
+            Hole::strip('b', 3),
+            Rotation::R0,
+        ));
+        let s = serde_json::to_string_pretty(&p).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+        let g = &v["components"][0];
+        assert!(g.get("origin").is_none(), "{g}");
+        assert_eq!(g["ground"]["x_mm"], -25.4);
+        assert_eq!(g["rotation"], "R270");
+        assert!(v["components"][1].get("ground").is_none());
+        let back: Project = serde_json::from_str(&s).unwrap();
+        assert_eq!(back, p);
+        assert!(back.components[0].is_ground() && !back.components[1].is_ground());
+        assert_eq!(serde_json::to_string_pretty(&back).unwrap(), s);
+    }
+
+    #[test]
+    fn malformed_ground_placement_is_rejected_with_a_clear_error() {
+        let part = |body: &str| {
+            let j = format!(r#"{{"components":[{{"id":"b1","component":"battery-9v"{body}}}]}}"#);
+            serde_json::from_str::<Project>(&j)
+                .map(|_| ())
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(part("").contains("needs an `origin`"), "{}", part(""));
+        let both =
+            part(r#","origin":[0,{"Strip":{"col":"a","row":1}}],"ground":{"x_mm":0,"y_mm":0}"#);
+        assert!(both.contains("both"), "{both}");
+        let missing = part(r#","ground":{"x_mm":1}"#);
+        assert!(missing.contains("y_mm"), "{missing}");
+        let text = part(r#","ground":{"x_mm":"a","y_mm":0}"#);
+        assert!(text.contains("invalid type"), "{text}");
+        let extra = part(r#","ground":{"x_mm":0,"y_mm":0,"z":1}"#);
+        assert!(extra.contains("unknown field"), "{extra}");
+        let far = part(r#","ground":{"x_mm":1e9,"y_mm":0}"#);
+        assert!(far.contains("x_mm must be a finite number"), "{far}");
+        let rot = part(r#","ground":{"x_mm":0,"y_mm":0},"rotation":"R45""#);
+        assert!(rot.contains("R45") || rot.contains("variant"), "{rot}");
+    }
+
+    #[test]
+    fn ground_part_builds_a_circuit_spec_without_holes_and_survives_breadboard_removal() {
+        let l = lib();
+        let mut p = Project::default();
+        p.components.push(PlacedPart::on_ground(
+            "battery-9v1",
+            "battery-9v",
+            0.0,
+            100.0,
+            Rotation::R0,
+        ));
+        let spec = p.to_circuit_spec(&l).unwrap();
+        assert!(spec.components[0].holes.is_empty());
+        let id = p.breadboards[0].id;
+        assert!(p.remove_breadboard(id));
+        assert_eq!(p.components.len(), 1, "a ground part has no breadboard");
+        let uno =
+            pinboard_core::board::Board::from_toml_str(include_str!("../../boards/uno/board.toml"))
+                .unwrap();
+        // Unwired pins are warned about; the ground part is never reported as misplaced.
+        let w = p.validate(&l, &uno);
+        assert!(
+            w.iter()
+                .all(|m| !m.contains("breadboard") && !m.contains("hole")),
+            "{w:?}"
+        );
     }
 
     fn lib() -> ComponentLibrary {

@@ -4,6 +4,7 @@ display_name = "HC-SR04 ultrasonic sensor"
 category = "input"
 description = "Ultrasonic distance sensor. A 10 us pulse on trig makes echo go high for 58 us per cm of distance, so pulseIn() measures it. Set the distance with the slider in the app."
 version = "1.0"
+mount = "any"
 
 [[pins]]
 name = "vcc"

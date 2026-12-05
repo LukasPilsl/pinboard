@@ -4,6 +4,7 @@ display_name = "Rotary encoder (KY-040)"
 category = "input"
 description = "Rotary encoder with push button. Turning gives clk and dt quadrature pulses, pressing pulls sw low. Drag the knob in the app."
 version = "1.0"
+mount = "any"
 
 [[pins]]
 name = "clk"

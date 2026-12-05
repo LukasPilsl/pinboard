@@ -4,6 +4,7 @@ display_name = "CR2032 coin cell"
 category = "power"
 description = "CR2032 lithium coin cell in a holder, 3 V floating source with a high internal resistance that sags under load."
 version = "1.0"
+mount = "free"
 
 [[pins]]
 name = "plus"

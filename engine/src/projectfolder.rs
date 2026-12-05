@@ -588,6 +588,39 @@ mod tests {
         assert_eq!(m.load_schematic().unwrap().0.board, "mega2560");
     }
 
+    /// Ground parts survive a save to disk and a load; a hand-edited file with a malformed ground
+    /// position is refused with a message naming the part and the field.
+    #[test]
+    fn schematic_with_ground_parts_round_trips_on_disk() {
+        use crate::project::PlacedPart;
+        let t = tmp();
+        let f = ProjectFolder::create(&t, "Free", "", "uno").unwrap();
+        let (mut sch, _) = f.load_schematic().unwrap();
+        sch.components.push(PlacedPart::on_ground(
+            "battery-9v1",
+            "battery-9v",
+            -25.4,
+            76.2,
+            crate::project::Rotation::R90,
+        ));
+        f.save_schematic(&sch).unwrap();
+        let (back, _) = f.load_schematic().unwrap();
+        assert_eq!(back.components, sch.components);
+        let first = std::fs::read(t.join("Free/schematic.json")).unwrap();
+        f.save_schematic(&back).unwrap();
+        assert_eq!(std::fs::read(t.join("Free/schematic.json")).unwrap(), first);
+        // Corrupt the saved position.
+        let text = String::from_utf8(first)
+            .unwrap()
+            .replace("-25.4", "\"left\"");
+        std::fs::write(t.join("Free/schematic.json"), text).unwrap();
+        let e = f.load_schematic().unwrap_err().to_string();
+        assert!(
+            e.contains("invalid type") && e.contains("schematic.json") && e.contains("line"),
+            "{e}"
+        );
+    }
+
     #[test]
     fn bad_names_and_existing() {
         let t = tmp();

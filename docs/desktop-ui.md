@@ -37,6 +37,8 @@ Rust: `cargo build -p pinboard-desktop`, `cargo clippy -p pinboard-desktop -- -D
 - Tooltips: analog pins read `A0` / `PC0 / ADC0`; the Uno `SDA`/`SCL` headers read `= A4 / PC4 / ...` (alias of the I2C pin). The ICSP and JP headers are not listed in board.toml and have no hit target or tooltip.
 - Tests: `npm test` (geometry, snapping, tooltips); `npm run shots` writes `shots/parts-*.png` (panel, templates, ghost, placed, rotated, short circuit, two breadboards).
 
+Free-standing parts: `mount` (component.toml, `ComponentDef.mount`) decides where a part goes. `free` and `any` parts stand on the canvas ground (`Part.ground` = pin 0 in world mm, `bb` -1): pin 0 snaps to the 2.54 mm grid (`snapGround`), the body centres on the cursor, and `store.groundBlockers()` (board, breadboards, other free parts; touching is fine) refuses overlaps with "No room here." Rotation turns about the body centre (`groundRotationTarget`). `store.dragPart` moves any part: breadboard-only parts snap into holes as before, `free` parts only move on the ground, `any` parts plug in when every leg fits a hole and detach to the ground otherwise. Pins of ground parts are ordinary wire/probe targets (`partPinAt`), drawn with a ring. Fit includes ground parts.
+
 ## Wires (Dupont jumpers)
 
 - Model: `Wire { id, a, b, color, via[], mid }` in `desktop/ui/src/lib/circuit/types.ts`. Ends (`WireEnd`) are a board header pin (`pin` name for the netlist plus a unique `slot` `header#index`, since names such as GND repeat), a breadboard hole (`bb`, `hole`) or a part pin. Ending on another wire's end plugs into the pin/hole that end sits on (same net, survives deleting the other wire).

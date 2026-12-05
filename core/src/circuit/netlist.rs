@@ -53,6 +53,10 @@ pub struct NetlistSpec {
     pub board_pins: Vec<String>,
     pub wires: Vec<Wire>,
     pub legs: Vec<Leg>,
+    /// Pins of free-standing parts (no breadboard leg): standalone nodes joined to the rest only
+    /// by wires. Absent in files without such parts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub free_pins: Vec<PinRef>,
 }
 
 impl NetlistSpec {
@@ -69,6 +73,9 @@ impl NetlistSpec {
         }
         for l in &self.legs {
             n.insert_leg(l.pin.clone(), l.breadboard, l.hole)?;
+        }
+        for p in &self.free_pins {
+            n.add_free_pin(p.clone())?;
         }
         Ok(n)
     }
@@ -310,6 +317,16 @@ impl Netlist {
             breadboard,
             hole,
         });
+        Ok(())
+    }
+
+    /// Register the pin of a free-standing part as a standalone node. A pin has one placement.
+    pub fn add_free_pin(&mut self, pin: PinRef) -> Result<(), NetlistError> {
+        if self.spec.legs.iter().any(|l| l.pin == pin) || self.spec.free_pins.contains(&pin) {
+            return Err(NetlistError::PinAlreadyPlaced(pin));
+        }
+        self.node(Node::Pin(pin.clone()));
+        self.spec.free_pins.push(pin);
         Ok(())
     }
 

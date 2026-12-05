@@ -20,8 +20,10 @@
     state?: 'ok' | 'warn' | 'bad' | null; // ghost tint
     id?: string;
     hotPin?: string | null;
+    /** Free-standing on the ground: rings around the terminals so they read as wire targets. */
+    free?: boolean;
   }
-  let { def, origin, turns, props = {}, inputs: inputsIn = {}, outputs = {}, state = null, id, hotPin = null }: Props = $props();
+  let { def, origin, turns, props = {}, inputs: inputsIn = {}, outputs = {}, state = null, id, hotPin = null, free = false }: Props = $props();
 
   const Art = $derived(registry.art(def));
   const meta = $derived(registry.meta(def));
@@ -64,6 +66,11 @@
     {/each}
   </g>
 
+  {#if free}
+    {#each pins as p}
+      <circle cx={p.x} cy={p.y} r="1.2" fill="none" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="0.22" data-testid="pin-ring" data-pin={p.name} />
+    {/each}
+  {/if}
   {#each pins as p}
     {#if hotPin === p.name}
       <circle cx={p.x} cy={p.y} r="1.35" fill="none" stroke="var(--accent)" stroke-width="0.3" data-testid="pin-hot" data-pin={p.name} />

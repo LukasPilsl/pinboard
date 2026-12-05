@@ -4,6 +4,7 @@ display_name = "9 V battery"
 category = "power"
 description = "9 V battery with snap terminals, a floating source that needs no shared ground. Plus is the higher terminal."
 version = "1.0"
+mount = "free"
 
 [[pins]]
 name = "plus"

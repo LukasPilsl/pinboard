@@ -4,6 +4,7 @@ display_name = "4 x AA battery pack"
 category = "power"
 description = "Four AA cells in series in a holder, 6 V floating source with small internal resistance. Plus is the higher terminal."
 version = "1.0"
+mount = "free"
 
 [[pins]]
 name = "plus"

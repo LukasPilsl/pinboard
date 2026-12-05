@@ -52,6 +52,20 @@ impl Behavior {
     }
 }
 
+/// Where a part may be mounted (`[component] mount`). Default `breadboard`: every part that does
+/// not say otherwise needs breadboard holes, exactly as before free-standing parts existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mount {
+    /// Legs go into breadboard holes only.
+    #[default]
+    Breadboard,
+    /// Sits on the canvas ground only (batteries, bench supply); connects through wires.
+    Free,
+    /// Plugs into breadboard holes or stands on the ground.
+    Any,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Meta {
@@ -64,6 +78,9 @@ pub struct Meta {
     /// Hide from the palette (wiring helpers such as the jumper).
     #[serde(default)]
     pub hidden: bool,
+    /// Mount mode: `breadboard` (default), `free` or `any`.
+    #[serde(default)]
+    pub mount: Mount,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

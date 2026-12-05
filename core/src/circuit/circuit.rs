@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 
 /// One component placed on a breadboard: `holes` has one entry per pin, in the component's pin order.
+/// A free-standing part (on the canvas ground) has no holes: its pins are standalone nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlacedComponent {
     /// Unique instance id.
@@ -186,6 +187,7 @@ impl Circuit {
             board_pins: Vec::new(),
             wires: spec.wires.clone(),
             legs: Vec::new(),
+            free_pins: Vec::new(),
         };
         for p in board_pin_names(board) {
             if !ns.board_pins.contains(&p) {
@@ -205,6 +207,13 @@ impl Circuit {
                 id: pc.id.clone(),
                 reason,
             })?;
+            if pc.holes.is_empty() {
+                for p in &comp.pins {
+                    ns.free_pins.push(PinRef::new(&pc.id, &p.name));
+                }
+                models.push((pc, comp, model));
+                continue;
+            }
             if comp.pins.len() != pc.holes.len() {
                 return Err(NetlistError::WrongLegCount {
                     expected: comp.pins.len(),

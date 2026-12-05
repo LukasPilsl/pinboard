@@ -32,17 +32,21 @@ export function fromProject(p: any): Loaded {
     y: b.origin_cell?.y ?? 0,
     rot: typeof b.rotation === 'number' ? b.rotation : (ROT[b.rotation] ?? 0),
   }));
-  const parts: Part[] = (p?.components ?? []).map((c: any) => ({
-    id: c.id,
-    component: c.component,
-    bb: c.origin?.[0] ?? 0,
-    hole: holeId(c.origin?.[1]),
-    rot: ROT[c.rotation] ?? 0,
-    props: {
+  const parts: Part[] = (p?.components ?? []).map((c: any) => {
+    const props = {
       ...(c.resistance_ohm != null ? { resistance_ohm: c.resistance_ohm } : {}),
       ...(c.color != null ? { color: c.color } : {}),
-    },
-  }));
+    };
+    if (c.ground != null) {
+      const { x_mm: x, y_mm: y } = c.ground;
+      // The engine refuses these on load; a hand-fed file gets the same clear error here.
+      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e5 || Math.abs(y) > 1e5) {
+        throw new Error(`part '${c.id}': ground position must be finite numbers x_mm and y_mm within 100000 mm`);
+      }
+      return { id: c.id, component: c.component, bb: -1, hole: '', rot: ROT[c.rotation] ?? 0, ground: { x, y }, props };
+    }
+    return { id: c.id, component: c.component, bb: c.origin?.[0] ?? 0, hole: holeId(c.origin?.[1]), rot: ROT[c.rotation] ?? 0, props };
+  });
   const colors: { a: CoreNode; b: CoreNode; color: number }[] = p?.wire_colors ?? [];
   const ui: any[] = Array.isArray(p?.ui?.wires) ? p.ui.wires : [];
   const used = new Set<number>();
