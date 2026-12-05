@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Fold-out panel of the open instrument, docked on the left edge of the canvas (overlays it, never
+  // Fold-out panel of the open instrument, docked on the right edge (left of the rail) of the canvas (overlays it, never
   // shifts the board). Esc inside it closes it and returns focus to the rail button.
   import { X } from '@lucide/svelte';
   import type { CircuitStore } from '../circuit/store.svelte';
@@ -41,16 +41,17 @@
 <style>
   .flyout {
     position: absolute;
-    left: var(--sp-2);
+    right: var(--sp-2);
     top: var(--sp-2);
     z-index: 30;
     width: 244px;
+    max-width: calc(100% - 2 * var(--sp-2));
     background: var(--surface);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-pop);
     color: var(--text);
-    /* Never taller than the canvas area: the body scrolls, the header (with Close) stays put. */
-    max-height: calc(100% - 2 * var(--sp-2));
+    /* Never taller than the canvas area, and it stops above the zoom control and the toasts (bottom reserve): the body scrolls, the header (with Close) stays put. */
+    max-height: calc(100% - var(--sp-2) - var(--flyout-reserve, 150px));
     display: flex;
     flex-direction: column;
     overflow: hidden;

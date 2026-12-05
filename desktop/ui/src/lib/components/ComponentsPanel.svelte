@@ -25,7 +25,7 @@
 
   // Real parts from component_library(); the jumper is not listed (wires become a tool).
   const items = $derived<Item[]>([
-    { kind: 'wire', id: 'wire', name: 'Wire', hint: 'Dupont jumper: click two pins, or drag', description: '', category: 'wiring', icon: Cable },
+    { kind: 'wire', id: 'wire', name: 'Wire', hint: 'Dupont jumper: click two pins, or drag', description: 'Wire tool (W). Press W or Esc again to cancel.', category: 'wiring', icon: Cable },
     ...Object.values(store.defs)
       .filter((d) => !d.hidden && d.name !== 'jumper')
       .map((d) => ({

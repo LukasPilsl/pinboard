@@ -15,6 +15,7 @@
   import { clampInput, clickValue, dragValue, formatInput, pickInput } from './gestures';
   import WireArt from './WireArt.svelte';
   import { boardPins, pinAt as hitTest, type Pin } from './pins';
+  import { isPlainKey, isTypingTarget } from '../../keys';
   import { fitRect, gridPitch, panBy, toWorld, viewBox, zoomAt, type View } from './viewport';
   import { tipPlacement, wirePickerPlacement } from './tipPlacement';
   import {
@@ -582,8 +583,7 @@
 
   // ---- keyboard ----
   function onkey(e: KeyboardEvent) {
-    const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (isTypingTarget(e.target)) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
     if (mod && k === 'z') {
@@ -598,6 +598,13 @@
       void store.duplicateSelected();
     } else if (mod) {
       return;
+    } else if (k === 'w' && isPlainKey(e) && !e.repeat && !e.isComposing) {
+      // Same as clicking Wire in the Components panel; pressing it again disarms.
+      // Auto-repeat (held key) is ignored so holding W does not flicker wire mode.
+      e.preventDefault();
+      if (drawing) cancelDrawing();
+      store.armed = store.armed?.kind === 'wire' ? null : { kind: 'wire' };
+      store.armedRot = 0;
     } else if (k === 'r') {
       e.preventDefault();
       if (store.armed) store.armedRot = (store.armedRot + 1) % 4;

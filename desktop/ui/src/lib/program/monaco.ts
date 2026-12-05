@@ -7,6 +7,10 @@ import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
   getWorker: () => new EditorWorker(),
 };
 
+// Monaco binds Cmd/Ctrl+U to cursor undo, which would swallow the app's Upload shortcut while the
+// editor has focus. Drop that default binding so the key reaches the window handler.
+monaco.editor.addKeybindingRule({ keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyU, command: '-cursorUndo' });
+
 // Colours follow the Arduino IDE 2 default themes (teal/pink/orange accents).
 monaco.editor.defineTheme('pinboard-dark', {
   base: 'vs-dark',

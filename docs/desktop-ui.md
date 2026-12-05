@@ -113,7 +113,7 @@ Goal: a mature engineering tool (Linear/VS Code/KiCad), not a marketing page. Ev
 
 ## Instruments (`src/lib/instruments/`)
 
-- A slim 40 px icon rail (`InstrumentRail.svelte`) on the far left of Build mode has one toggle button per registered instrument; the open one shows a fold-out (`InstrumentFlyout.svelte`) docked on the canvas's left edge (overlays it, never shifts the board). One open at a time; the same button, the X or Esc closes it (focus returns to the rail button).
+- A slim 40 px icon rail (`InstrumentRail.svelte`) on the far right of Build mode (last in DOM order, so Tab follows the visual order; the accent bar of the open instrument sits on the rail's left edge) has one toggle button per registered instrument; the open one shows a fold-out (`InstrumentFlyout.svelte`) docked on the canvas's right edge, opening to the left of the rail (overlays the canvas, never shifts the board, never covers the rail, top bar or status bar). The fold-out stops `--flyout-reserve` (150 px, room for two stacked toasts) above the canvas bottom so it never covers the zoom control (bottom right) or the toast stack (bottom centre); its body scrolls when the window is short. One open at a time; the same button, the X or Esc closes it (focus returns to the rail button).
 - Registry-driven: `registry.ts` `Instrument {id, label, icon, panel, order, onOpen, onClose}`. A new instrument (the oscilloscope) is one folder that calls `registerInstrument` plus one import line in `all.ts`. Open state lives in `host.svelte.ts`.
 - Multimeter (`multimeter/`): DC voltage only (no current, no resistance). Two probe chips (red +, black -) are dragged out of the panel onto any board pin, breadboard hole, part pin or wire end; they snap with the wire tool's `wireTarget` (the canvas registers it in `host.ts`) and are drawn by `ProbeLayer.svelte` (an overlay inside the canvas SVG). A probe stores the wire end it sits on, so it follows moved boards, breadboards and parts. Drag a marker to move it; drop it on the panel, the x button or "Clear probes" to remove. The readout (`format.ts`: 4 significant digits, V/mV, tabular figures, fixed width) shows `V(+) - V(-)`: `- -` until both probes are placed, `-` without a loaded simulation, `open` on a floating net.
 - Active only while open: opening sends `sim_probe_set` with the placed nodes, closing hides the overlays and sends an empty list (the engine then reports nothing). Probes keep their last positions and are restored on reopen (until the project closes). Node keys are the core `Node` JSON (`measure.ts` `probeKey`).
@@ -127,3 +127,22 @@ Goal: a mature engineering tool (Linear/VS Code/KiCad), not a marketing page. Ev
 - Small windows: the fold-out is capped to the canvas area with a sticky header and a scrolling body; below 700 px of viewport height the scope tightens its spacing and hides the footnote (at 900 x 600 every control fits without scrolling). Single arms at the engine's time on the next pull, not at a stale cached time.
 - A bare driven pin reads its level (5 V / 0 V, VCC with INPUT_PULLUP, open only for a floating input) and the scope on D1 (TX) shows Serial frames with exact bit edges (see `desktop-backend.md`). Known limits: SPI (SCK/MOSI) and TWI (SDA/SCL) are not driven on the pin bus yet.
 - Tests: `measure/ranges/plot/scope.test.ts`, `tests/oscilloscope.spec.ts` (mock sim serves `traceWave` signals; shots `shots/oscilloscope-*.png`).
+
+## Keyboard shortcuts (`src/lib/keys.ts`)
+
+Plain-key shortcuts are inert while the focus is in an input, textarea, select, the Monaco editor or a dialog (`isTypingTarget`), and with Cmd/Ctrl/Alt/Shift held. Build-mode keys live in `Canvas.svelte` `onkey`; Program-mode keys in `ProgramMode.svelte`; app-wide ones in `App.svelte` and `Shell.svelte`. Tooltips show the keys (Undo, Redo, Wire, Build/Program tabs, Verify, Upload). Mod = Cmd on macOS, Ctrl elsewhere.
+
+| Shortcut | Action | Old egui app | Now |
+|----------|--------|--------------|-----|
+| W | Start/stop wire mode (same as the palette Wire entry); W again or Esc cancels | yes | restored |
+| Esc | Cancel drawing, then disarm tool/part, then clear selection; closes dialog/menu/instrument | yes | kept |
+| R | Rotate selected part/breadboard, or the armed one | yes | kept |
+| Delete / Backspace | Remove selection | yes | kept |
+| Mod+Z, Mod+Shift+Z, Mod+Y | Undo, redo | yes | kept |
+| Mod+D | Duplicate selection | no | kept (new) |
+| Mod+1 / Mod+2 | Build / Program mode | yes | restored |
+| Mod+R / Mod+U | Verify / Upload (Program mode only) | yes | restored |
+| Mod+N / Mod+O / Mod+S | New, Open, Save project (Mod+S in Program also saves the open file) | no | kept (new) |
+| Mod+K | Focus palette search | no | kept (new) |
+| Space | Run / pause the simulation | no (was: hold Space and drag to pan) | kept; pan with a drag on empty canvas, wheel, or middle/right drag |
+| F (fit) | none in the old app; use the Fit button | no | not added |

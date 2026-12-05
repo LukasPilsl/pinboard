@@ -17,6 +17,7 @@
   import { session } from '../project/session.svelte';
   import { fromProject } from '../project/fromProject';
   import { sim } from '../sim/sim.svelte';
+  import { isMac } from '../keys';
 
   let { board }: { board: BoardInfo } = $props();
   let mode = $state<'build' | 'program'>('build');
@@ -69,6 +70,14 @@
     });
   });
   let loaded = $state(false);
+  // Cmd/Ctrl+1 Build, Cmd/Ctrl+2 Program (as in the old app).
+  function onmodekey(e: KeyboardEvent) {
+    if (!(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || session.dialog) return;
+    if (e.key === '1') mode = 'build';
+    else if (e.key === '2') mode = 'program';
+    else return;
+    e.preventDefault();
+  }
   // Dirty tracking: compare the circuit against the last saved one.
   $effect(() => {
     if (!loaded) return;
@@ -85,7 +94,7 @@
 </script>
 
 <!-- Close guard: source edits not yet written to disk (Program mode mounted, or a failed leave-save). -->
-<svelte:window onbeforeunload={(e) => { if (session.dirty || hasUnsavedWork()) { e.preventDefault(); e.returnValue = ''; } }} />
+<svelte:window onkeydown={onmodekey} onbeforeunload={(e) => { if (session.dirty || hasUnsavedWork()) { e.preventDefault(); e.returnValue = ''; } }} />
 
 <div class="shell" data-testid="shell">
   <TopBar
@@ -104,13 +113,14 @@
     <ProgramMode onleave={() => (mode = 'build')} />
   {:else}
     <div class="body" id="mode-panel" role="tabpanel" aria-labelledby="mode-tab-build">
-      <InstrumentRail />
       <ComponentsPanel {store} ontemplate={loadTemplate} />
       <div class="stage">
         <Canvas {data} {store} />
         <InstrumentFlyout {store} />
         <Toasts {store} />
       </div>
+      <!-- Last in DOM order, so Tab order follows the visual order (rail on the far right). -->
+      <InstrumentRail />
     </div>
     {#if monitorOpen}<SerialDrawer onclose={() => (monitorOpen = false)} />{/if}
     <StatusBar board={board.name} bind:monitorOpen />

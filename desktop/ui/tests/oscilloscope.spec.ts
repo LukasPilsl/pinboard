@@ -59,16 +59,16 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
   await page.mouse.move(to.x, to.y, { steps: 4 });
   await page.mouse.up();
 }
-/** Pan the canvas so every named pin sits right of the (wide) flyout. */
+/** Pan the canvas so every named pin sits left of the (wide) flyout, which is docked on the right. */
 async function clearOfFlyout(page: Page, pins: string[]) {
   const f = (await page.getByTestId('instrument-flyout').boundingBox())!;
   const pts = await Promise.all(pins.map((p) => pinAt(page, p)));
-  const minX = Math.min(...pts.map((p) => p.x));
-  if (minX < f.x + f.width + 30) {
+  const maxX = Math.max(...pts.map((p) => p.x));
+  if (maxX > f.x - 30) {
     const c = (await page.getByTestId('canvas').boundingBox())!;
-    const dx = f.x + f.width + 60 - minX;
+    const dx = maxX - (f.x - 60);
     const y = c.y + c.height - 40;
-    await drag(page, { x: c.x + c.width - 300, y }, { x: c.x + c.width - 300 + dx, y });
+    await drag(page, { x: c.x + 300, y }, { x: c.x + 300 - dx, y });
   }
 }
 async function openScope(page: Page) {
@@ -324,6 +324,19 @@ test('900x600: the fold-out fits the canvas area and every control is reachable'
   }
   await page.getByTestId('scope-run').click(); // clickable, not covered
   await expect(page.getByTestId('oscilloscope')).toHaveAttribute('data-run', 'false');
+  // The fold-out (docked right) must not cover the zoom control or the toast area, even with a toast showing.
+  await page.evaluate(() => (window as any).__pinboard.toast('Layout check toast', 'info'));
+  const toast = page.getByTestId('toast').first();
+  await expect(toast).toBeVisible();
+  const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const fb2 = (await fly.boundingBox())!;
+  const zb = (await page.getByTestId('zoom-level').boundingBox())!;
+  const tb = (await toast.boundingBox())!;
+  expect(overlaps(fb2, zb)).toBe(false);
+  expect(overlaps(fb2, tb)).toBe(false);
+  expect(zb.x + zb.width).toBeLessThanOrEqual(canvas.x + canvas.width); // zoom stays inside the canvas, left of the rail
+  await page.getByTestId('zoom-level').getByRole('button', { name: 'Zoom in' }).click(); // reachable
   await page.mouse.move(5, 590);
   await page.screenshot({ path: 'shots/oscilloscope-900x600.png' });
 });
@@ -365,4 +378,16 @@ for (const theme of ['light', 'dark']) {
     await page.mouse.move(5, 790);
     await page.screenshot({ path: `shots/oscilloscope-pwm-${theme}.png` });
   });
+  for (const [w, h] of [[1440, 900], [1100, 700], [900, 600]] as const) {
+    test(`screenshots (${theme}, ${w}x${h}): scope open with zoom control and a toast`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await open(page, theme);
+      await openScope(page);
+      await clearOfFlyout(page, ['D13']);
+      await page.evaluate(() => (window as any).__pinboard.toast('Layout check: the toast stays clear of the fold-out', 'info', 60000));
+      await expect(page.getByTestId('toast').first()).toBeVisible();
+      await page.mouse.move(5, h - 10);
+      await page.screenshot({ path: `shots/oscilloscope-layout-${theme}-${w}x${h}.png` });
+    });
+  }
 }

@@ -5,6 +5,7 @@
   import SpeedSlider from './SpeedSlider.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
   import ModeSwitch from './ModeSwitch.svelte';
+  import { shortcutLabel } from '../keys';
   import { sim } from '../sim/sim.svelte';
   import type { CircuitStore } from '../circuit/store.svelte';
 
@@ -42,8 +43,8 @@
   <div class="group centre">
     <IconButton icon={Maximize} label="Fit to view" text="Fit" onclick={() => window.dispatchEvent(new Event('pinboard:fit'))} />
     <span class="div"></span>
-    <IconButton icon={Undo2} label="Undo" disabled={!canUndo} onclick={onundo} />
-    <IconButton icon={Redo2} label="Redo" disabled={!canRedo} onclick={onredo} />
+    <IconButton icon={Undo2} label="Undo" hint="Undo ({shortcutLabel('Z')})" disabled={!canUndo} onclick={onundo} />
+    <IconButton icon={Redo2} label="Redo" hint="Redo ({shortcutLabel('Z', { shift: true })})" disabled={!canRedo} onclick={onredo} />
     <span class="div"></span>
     <IconButton icon={CircleCheck} label="Check circuit" text="Check" onclick={oncheck} />
   </div>

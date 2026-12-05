@@ -76,18 +76,18 @@ async function placeBoth(page: Page) {
   await drag(page, await centre(page, 'chip-minus'), await holeAt(page, 'a15'));
   await expect(page.getByTestId('probe-minus')).toBeVisible();
 }
-/** The flyout must not cover the holes used below (a drop on the flyout removes a probe). */
+/** The flyout (docked on the right) must not cover the holes used below (a drop on the flyout removes a probe). */
 async function clearOfFlyout(page: Page, withBoardPin = false) {
   const f = (await page.getByTestId('instrument-flyout').boundingBox())!;
   const pts = [await holeAt(page, 'a10'), await holeAt(page, 'a11'), await holeAt(page, 'a15')];
   if (withBoardPin) pts.push(await pinAt(page, 'D13'));
-  const minX = Math.min(...pts.map((p) => p.x));
-  if (minX < f.x + f.width + 24) {
-    // pan the canvas right by dragging empty space
+  const maxX = Math.max(...pts.map((p) => p.x));
+  if (maxX > f.x - 24) {
+    // pan the canvas left by dragging empty space
     const c = (await page.getByTestId('canvas').boundingBox())!;
-    const dx = f.x + f.width + 60 - minX;
+    const dx = maxX - (f.x - 60);
     const y = c.y + c.height - 40;
-    await drag(page, { x: c.x + c.width - 300, y }, { x: c.x + c.width - 300 + dx, y });
+    await drag(page, { x: c.x + 300, y }, { x: c.x + 300 - dx, y });
   }
 }
 
@@ -98,12 +98,23 @@ test('rail: toggle by click and keyboard, one flyout, Esc closes and returns foc
   const btn = page.getByTestId('instrument-multimeter');
   await expect(btn).toHaveAttribute('aria-label', 'Multimeter');
   await expect(btn).toHaveAttribute('aria-pressed', 'false');
-  expect((await rail.boundingBox())!.x).toBeLessThan(2); // far left edge
-  expect((await rail.boundingBox())!.width).toBeLessThanOrEqual(42);
+  const vw = page.viewportSize()!.width;
+  const rb = (await rail.boundingBox())!;
+  expect(rb.x + rb.width).toBeGreaterThan(vw - 2); // far right edge
+  expect(rb.x + rb.width).toBeLessThanOrEqual(vw + 0.5);
+  expect(rb.width).toBeLessThanOrEqual(42);
+  // The canvas ends where the rail begins; the rail is the last focusable column (Tab order = visual order).
+  const cb = (await page.getByTestId('canvas').boundingBox())!;
+  expect(Math.abs(cb.x + cb.width - rb.x)).toBeLessThan(1.5);
   await expect(page.getByTestId('instrument-flyout')).toHaveCount(0);
   await btn.click();
   await expect(page.getByTestId('instrument-flyout')).toBeVisible();
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
+  // The fold-out opens to the LEFT of the rail: its right edge sits at the rail's left edge (within the 8 px gutter).
+  const fb = (await page.getByTestId('instrument-flyout').boundingBox())!;
+  expect(fb.x + fb.width).toBeLessThanOrEqual(rb.x + 0.5);
+  expect(rb.x - (fb.x + fb.width)).toBeLessThanOrEqual(9);
+  expect(fb.y).toBeGreaterThanOrEqual(cb.y);
   await btn.click();
   await expect(page.getByTestId('instrument-flyout')).toHaveCount(0);
   // Keyboard: focus the rail button, Enter opens, Esc closes and keeps the focus on the button.
@@ -114,10 +125,12 @@ test('rail: toggle by click and keyboard, one flyout, Esc closes and returns foc
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('instrument-flyout')).toHaveCount(0);
   await expect(btn).toBeFocused();
+  // The rail comes after the canvas in DOM order, so Tab order follows the visual order.
+  expect(await rail.evaluate((r) => !!(document.querySelector('[data-testid="canvas"]')!.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   // Tab reaches the rail button from the page start.
   await page.locator('body').click({ position: { x: 700, y: 3 } });
   let reached = false;
-  for (let i = 0; i < 30 && !reached; i++) {
+  for (let i = 0; i < 200 && !reached; i++) {
     await page.keyboard.press('Tab');
     reached = await btn.evaluate((e) => e === document.activeElement);
   }
@@ -165,7 +178,7 @@ test('probes snap to board pins, move by dragging, and drag back onto the panel 
   // Drag the red marker from a11 to the D13 header pin: it snaps to that pin.
   const d13 = await pinAt(page, 'D13');
   const fb = (await page.getByTestId('instrument-flyout').boundingBox())!;
-  expect(d13.x).toBeGreaterThan(fb.x + fb.width);
+  expect(d13.x).toBeLessThan(fb.x); // the flyout is docked on the right
   const tip = await holeAt(page, 'a11');
   await drag(page, { x: tip.x, y: tip.y }, { x: d13.x + 3, y: d13.y + 2 });
   await expect(page.getByTestId('probe-plus')).toHaveAttribute('data-node', 'D13');
@@ -176,7 +189,7 @@ test('probes snap to board pins, move by dragging, and drag back onto the panel 
   // Dropping on empty canvas leaves the probe where it was.
   const c = (await page.getByTestId('canvas').boundingBox())!;
   const at = await pinAt(page, 'D13');
-  await drag(page, at, { x: c.x + c.width - 80, y: c.y + 60 });
+  await drag(page, at, { x: c.x + 80, y: c.y + 60 });
   await expect(page.getByTestId('probe-plus')).toHaveAttribute('data-node', 'D13');
   // Drag the marker back onto the panel: removed, reading returns to the prompt.
   await drag(page, await pinAt(page, 'D13'), await centre(page, 'mm-readout'));
@@ -265,17 +278,22 @@ test('without a simulation the readout shows a dash; reads are steady (no layout
 });
 
 for (const theme of ['light', 'dark']) {
-  test(`screenshots (${theme}): rail, open multimeter with both probes on the running circuit`, async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await open(page, theme);
-    await page.screenshot({ path: `shots/multimeter-rail-${theme}.png` });
-    await openMeter(page);
-    await clearOfFlyout(page);
-    await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await placeBoth(page);
-    await volts(page, { [A10]: 5, [A11]: 3.3, [A15]: 0 });
-    await expect.poll(() => value(page)).toBe('3.300 V');
-    await page.mouse.move(5, 790);
-    await page.screenshot({ path: `shots/multimeter-open-${theme}.png` });
-  });
+  for (const [w, h] of [[1440, 900], [1100, 700], [900, 600]] as const) {
+    test(`screenshots (${theme}, ${w}x${h}): rail, open multimeter with both probes on the running circuit, zoom control and a toast`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await open(page, theme);
+      await page.mouse.move(5, h - 10);
+      await page.screenshot({ path: `shots/multimeter-rail-${theme}-${w}x${h}.png` });
+      await openMeter(page);
+      await clearOfFlyout(page);
+      await page.getByRole('button', { name: 'Run', exact: true }).click();
+      await placeBoth(page);
+      await volts(page, { [A10]: 5, [A11]: 3.3, [A15]: 0 });
+      await expect.poll(() => value(page)).toBe('3.300 V');
+      await run(page, `s.toast('Layout check: the toast stays clear of the fold-out', 'info', 60000)`);
+      await expect(page.getByTestId('toast').first()).toBeVisible();
+      await page.mouse.move(5, h - 10);
+      await page.screenshot({ path: `shots/multimeter-open-${theme}-${w}x${h}.png` });
+    });
+  }
 }

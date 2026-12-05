@@ -14,6 +14,8 @@
   import { listSources, readSource, writeSource, validNewName } from './files';
   import { browserMock, type Diag } from './programApi';
   import { build } from './buildStore.svelte';
+  import { shortcutLabel } from '../keys';
+  import { session } from '../project/session.svelte';
   import { serial } from './serialStore.svelte';
   import { hasUnsavedWork, markSaved, restoreBuffer, saveOnLeave } from './unsaved';
 
@@ -144,9 +146,17 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && view.greyed === false) {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 's' && view.greyed === false) {
       e.preventDefault();
       saveFile(current);
+    } else if ((k === 'r' || k === 'u') && !session.dialog) {
+      // Verify / Upload (the old app's Cmd/Ctrl+R and Cmd/Ctrl+U); R must not reload the webview.
+      e.preventDefault();
+      if (view.greyed || build.running) return;
+      if (k === 'r') verify();
+      else upload();
     }
   }
 
@@ -157,8 +167,8 @@
 
 <div class="program" id="mode-panel" role="tabpanel" aria-labelledby="mode-tab-program" data-testid="program-mode">
   <div class="toolbar">
-    <button class="round" title="Verify" aria-label="Verify" disabled={view.greyed || build.running} onclick={verify} data-testid="verify"><Check size={18} strokeWidth={2.6} /></button>
-    <button class="round" title="Upload" aria-label="Upload" disabled={view.greyed || build.running} onclick={upload} data-testid="upload"><ArrowRight size={18} strokeWidth={2.6} /></button>
+    <button class="round" title="Verify ({shortcutLabel('R')})" aria-label="Verify" disabled={view.greyed || build.running} onclick={verify} data-testid="verify"><Check size={18} strokeWidth={2.6} /></button>
+    <button class="round" title="Upload ({shortcutLabel('U')})" aria-label="Upload" disabled={view.greyed || build.running} onclick={upload} data-testid="upload"><ArrowRight size={18} strokeWidth={2.6} /></button>
     <label class="board" title="Board of this project">
       <select aria-label="Board" disabled={view.greyed}><option>{boardName}</option></select><ChevronDown size={13} />
     </label>

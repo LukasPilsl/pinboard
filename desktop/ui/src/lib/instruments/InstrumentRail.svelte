@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Slim icon rail on the far left of Build mode: one toggle button per registered instrument.
+  // Slim icon rail on the far right of Build mode: one toggle button per registered instrument.
   import { onDestroy } from 'svelte';
   import './all';
   import { instrumentHost } from './host.svelte';
@@ -45,6 +45,8 @@
     gap: var(--sp-1);
     padding: var(--sp-2) 0;
     background: var(--surface-2);
+    z-index: 31;
+    position: relative;
   }
   .rb {
     display: inline-flex;
@@ -68,7 +70,7 @@
   .rb.on::before {
     content: '';
     position: absolute;
-    left: -3px;
+    left: 1px;
     top: 8px;
     bottom: 8px;
     width: 2px;
