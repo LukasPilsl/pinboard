@@ -557,6 +557,11 @@ impl Worker {
                 value,
             } => {
                 if let Some(l) = &mut self.live {
+                    // Date the change at the present bus cycle: a timed part (encoder, bouncing
+                    // button) schedules its edges from this instant, not from the last chunk.
+                    if let Some(s) = &self.session {
+                        l.circuit.sync_clock(s.mcu.with_pins(|p| p.now()));
+                    }
                     let _ = l.circuit.set_input(&component_id, &input, value);
                 }
                 self.inputs.insert((component_id, input), value);
@@ -633,7 +638,21 @@ impl Worker {
         let mut circuit_err = None;
         let mut run = |mcu: &mut Mcu, n: u64| -> Result<u64, String> {
             let start = mcu.cpu.cycles;
-            mcu.run_cycles(n).map_err(|e| e.to_string())?;
+            // K5: with an active timed part the circuit runs the MCU itself (exact edge replay
+            // and event stops); otherwise this is the plain path, unchanged.
+            let mut kept = None;
+            match live.as_mut().filter(|l| l.circuit.timed_active()) {
+                Some(l) => {
+                    l.circuit.set_keep_edges(tracer.is_some());
+                    match l.circuit.run_timed(mcu, n) {
+                        Ok(()) => {}
+                        Err(pinboard_core::circuit::RunError::Cpu(e)) => return Err(e.to_string()),
+                        Err(e) => circuit_err = Some(format!("circuit: {e}")),
+                    }
+                    kept = tracer.is_some().then(|| l.circuit.take_kept_edges());
+                }
+                None => mcu.run_cycles(n).map_err(|e| e.to_string())?,
+            }
             let done = mcu.cpu.cycles - start;
             if let Some(l) = live.as_mut() {
                 if let Some(e) = l.after_chunk(mcu, done) {
@@ -641,7 +660,7 @@ impl Worker {
                 }
             }
             if let Some(t) = tracer.as_mut() {
-                t.chunk(store, mcu, live.as_ref().map(|l| &l.circuit));
+                t.chunk(store, mcu, live.as_ref().map(|l| &l.circuit), kept);
             }
             Ok(done)
         };
@@ -714,6 +733,11 @@ impl Worker {
         };
         match Circuit::build(&s.board, lib, spec) {
             Ok(mut c) => {
+                // The old circuit hands the pin bus back (edge log off unless the scope needs it).
+                if let Some(mut old) = self.live.take() {
+                    old.circuit.release(&s.mcu, self.tracer.is_some());
+                }
+                c.set_clock(s.mcu.with_pins(|p| p.now()));
                 for ((id, input), v) in &self.inputs {
                     let _ = c.set_input(id, input, *v);
                 }

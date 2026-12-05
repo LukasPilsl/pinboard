@@ -1,0 +1,42 @@
+[component]
+name = "rotary-encoder"
+display_name = "Rotary encoder (KY-040)"
+category = "input"
+description = "Rotary encoder with push button. Turning gives clk and dt quadrature pulses, pressing pulls sw low. Drag the knob in the app."
+version = "1.0"
+
+[[pins]]
+name = "clk"
+x_mm = 0.00
+y_mm = 0.00
+
+[[pins]]
+name = "dt"
+x_mm = 2.54
+y_mm = 0.00
+
+[[pins]]
+name = "sw"
+x_mm = 5.08
+y_mm = 0.00
+
+[[pins]]
+name = "vcc"
+x_mm = 7.62
+y_mm = 0.00
+
+[[pins]]
+name = "gnd"
+x_mm = 10.16
+y_mm = 0.00
+
+# source: repo layout (2.54 mm grid); KY-040 module about 26 x 19 mm (UNVERIFIED second source).
+[footprint]
+width_mm = 25.4
+height_mm = 22.86
+
+[behavior]
+type = "rotary_encoder"
+detents = 20
+# 4 transitions per detent, 1 ms apart: UNVERIFIED typical value, real encoders vary
+step_us = 1000.0

@@ -149,6 +149,10 @@ impl PinBus {
     pub fn set_edge_log(&mut self, on: bool) {
         self.edge_log = on.then(Vec::new);
     }
+    /// True while edge logging is on.
+    pub fn edge_log_enabled(&self) -> bool {
+        self.edge_log.is_some()
+    }
     /// Take the pin changes logged since the last call (empty while logging is off).
     pub fn take_edges(&mut self) -> Vec<PinEdge> {
         self.edge_log

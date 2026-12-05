@@ -244,7 +244,7 @@ inspector (resistance, color, temperature), the mechanism `resistor@330ohm` alre
 | `buzzer-active` | Active buzzer | plus, minus | E: ~100 ohm load, tone when V>2 V | | disc, sound waves when on | K8 audio channel (or visual only first) | S | 1 | 1 |
 | `buzzer-passive` | Passive buzzer / piezo | plus, minus | E+B: measures pin toggle frequency (`tone()`) | tone | audio via WebAudio at measured frequency | K5 edge log; K8 audio | M | 1 | 3 |
 | `motor-dc` | DC motor (3-6 V) | a, b | E: R_arm + speed output ~ V (back-EMF later) | current drawn; MCU pin overload warning | spinning shaft art | K1; K3 for flyback realism | S | 2 | 1 |
-| `servo` | Hobby servo (SG90) | signal, vcc, gnd | B: measures high pulse width (1-2 ms, 20 ms period) on `signal` | `Servo` library changes angle | horn rotates, `angle_deg` output | K5 edge log | M | 1 | 2 |
+| `servo` | Hobby servo (SG90) | gnd, vcc, signal (lead order brown, red, orange) | B: measures high pulse width (1-2 ms, 20 ms period) on `signal` | `Servo` library changes angle | horn rotates, `angle_deg` output | K5 edge log | M | 1 | 2 |
 | `relay` | Relay module / 5 V relay | coil+, coil-, com, no, nc | E: coil resistor 70 ohm; contact switch by coil current > pull-in; click hysteresis | switched circuit | relay box, LED | K1 `Switch` controlled by node current (iterate) | M | 2 | 1 |
 | `lcd-hd44780-16x2` | 16x2 LCD (4-bit parallel) | vss, vdd, v0, rs, rw, e, d0-d7, a, k | B: decode E-falling edges; DDRAM, CGRAM, cursor | LiquidCrystal works | 16x2 char grid, backlight | K5 edge log, K8 framebuffer; font ROM (CC0 5x8 HD44780 font, check license) | L | 1 | 3 |
 | `lcd-i2c-16x2` | 16x2 with PCF8574 backpack | gnd, vcc, sda, scl | B: I2C slave 0x27 -> same HD44780 core | LiquidCrystal_I2C | same | K6, reuses LCD core | M after LCD | 2 | 3 |
@@ -488,3 +488,13 @@ compare to the table; for protocol parts, use the real Arduino library sources c
 4. Audio output for buzzers: acceptable to play sound from the app (WebAudio, mutable by default)?
 5. Third-party art and fonts (HD44780 font ROM, Fritzing-style part images): allowed only if CC0 or GPL-3.0 compatible; confirm that Pinboard draws its own SVG parts.
 6. Sensor datasheet values need two sources each; confirm that "typical" values are acceptable where manufacturers disagree (DHT timing, thermistor B).
+
+## K5 status
+Done (branch `feat/k5-timing-parts`): timed run loop (`core/src/circuit/timed.rs`, docs/circuit.md "K5"), parts `servo`,
+`74hc595`, `hc-sr04`, `rotary-encoder`, `pushbutton` bounce (opt-in). Tests: `core/tests/part_k5.rs`,
+`core/tests/k5_equivalence.rs` (exact f64 bits of 1000 random old-part circuits, main vs branch: identical),
+`engine/tests/k5_perf.rs`, UI `desktop/ui/tests/parts-timed.spec.ts`.
+Not done: `74hc165` (needs a load input and parallel pins, same pattern), `pir`, `dht11/22`, `ir-receiver`, `neopixel`,
+`lcd-hd44780` (need K5 plus K6/K8); the scope does not show part-driven net edges at cycle resolution; no sketch
+(pulseIn, Servo, shiftOut) was run end to end because the hex fixtures do not include them.
+Servo pulse mapping differs from the plan text (1.0 ms = 0 deg): it follows the Arduino `Servo` library 544..2400 us.

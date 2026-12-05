@@ -1,0 +1,96 @@
+[component]
+name = "74hc595"
+display_name = "74HC595 shift register"
+category = "ic"
+description = "8-bit serial-in parallel-out shift register with latch in a DIP-16. Shift bits in on ser with srclk, copy them to q0 to q7 with rclk; works with shiftOut()."
+version = "1.0"
+
+[[pins]]
+name = "q1"
+x_mm = 0.00
+y_mm = 0.00
+
+[[pins]]
+name = "q2"
+x_mm = 2.54
+y_mm = 0.00
+
+[[pins]]
+name = "q3"
+x_mm = 5.08
+y_mm = 0.00
+
+[[pins]]
+name = "q4"
+x_mm = 7.62
+y_mm = 0.00
+
+[[pins]]
+name = "q5"
+x_mm = 10.16
+y_mm = 0.00
+
+[[pins]]
+name = "q6"
+x_mm = 12.70
+y_mm = 0.00
+
+[[pins]]
+name = "q7"
+x_mm = 15.24
+y_mm = 0.00
+
+[[pins]]
+name = "gnd"
+x_mm = 17.78
+y_mm = 0.00
+
+[[pins]]
+name = "vcc"
+x_mm = 0.00
+y_mm = 7.62
+
+[[pins]]
+name = "q0"
+x_mm = 2.54
+y_mm = 7.62
+
+[[pins]]
+name = "ser"
+x_mm = 5.08
+y_mm = 7.62
+
+[[pins]]
+name = "oe"
+x_mm = 7.62
+y_mm = 7.62
+
+[[pins]]
+name = "rclk"
+x_mm = 10.16
+y_mm = 7.62
+
+[[pins]]
+name = "srclk"
+x_mm = 12.70
+y_mm = 7.62
+
+[[pins]]
+name = "srclr"
+x_mm = 15.24
+y_mm = 7.62
+
+[[pins]]
+name = "q7s"
+x_mm = 17.78
+y_mm = 7.62
+
+# source: repo layout (DIP-16, 2.54 mm pitch, 7.62 mm row spacing); pin functions from the 74HC595 datasheet (UNVERIFIED second source).
+[footprint]
+width_mm = 20.32
+height_mm = 10.16
+
+[behavior]
+type = "hc595"
+# source: docs/circuit.md MCU pin model (25 ohm). UNVERIFIED: needs two datasheet sources
+output_ohm = 25.0

@@ -1,0 +1,37 @@
+[component]
+name = "servo"
+display_name = "Servo (SG90)"
+category = "output"
+description = "Hobby servo that turns its horn to the angle set by the pulse width on signal, with a pulse every 20 ms. Needs 5 V on vcc, works with the Servo library."
+version = "1.0"
+
+# Lead order of the SG90 / Servo-library connector: brown GND, red VCC, orange signal.
+[[pins]]
+name = "gnd"
+x_mm = 0.00
+y_mm = 0.00
+
+[[pins]]
+name = "vcc"
+x_mm = 2.54
+y_mm = 0.00
+
+[[pins]]
+name = "signal"
+x_mm = 5.08
+y_mm = 0.00
+
+# source: repo layout (2.54 mm grid); body about 23 x 12 mm (SG90 datasheet outline, UNVERIFIED second source).
+[footprint]
+width_mm = 25.4
+height_mm = 15.24
+
+[behavior]
+type = "servo"
+# source: Arduino Servo library MIN_PULSE_WIDTH 544 us / MAX_PULSE_WIDTH 2400 us (Servo.h).
+# UNVERIFIED: real SG90 range differs per unit; needs two datasheet sources
+min_pulse_us = 544.0
+max_pulse_us = 2400.0
+# source: SG90 datasheet 0.1 s per 60 degrees at 4.8 V. UNVERIFIED: needs a second source
+speed_dps = 600.0
+hold_ms = 100.0

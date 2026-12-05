@@ -128,11 +128,13 @@ pub struct CircuitState {
     lone_pin_volts: Vec<(usize, f64)>,
 }
 
-struct Part {
-    id: String,
-    model: Box<dyn PartModel>,
-    nets: Vec<usize>,
-    inputs: Inputs,
+pub(super) struct Part {
+    pub(super) id: String,
+    pub(super) model: Box<dyn PartModel>,
+    pub(super) nets: Vec<usize>,
+    pub(super) inputs: Inputs,
+    /// K5: the model is a timed part (cached `PartModel::timed_capable`).
+    pub(super) timed: bool,
 }
 
 struct McuPin {
@@ -145,13 +147,15 @@ struct McuPin {
 pub struct Circuit {
     netlist: Netlist,
     class: Vec<usize>,
-    parts: Vec<Part>,
+    pub(super) parts: Vec<Part>,
     pins: Vec<McuPin>,
     rails: Vec<(usize, f64)>,
-    opts: SolverOptions,
-    dirty: bool,
-    last_version: Option<u64>,
-    state: Option<CircuitState>,
+    pub(super) opts: SolverOptions,
+    pub(super) dirty: bool,
+    pub(super) last_version: Option<u64>,
+    pub(super) state: Option<CircuitState>,
+    /// K5 run-loop state; inert (and never touched) while no timed part is active.
+    pub(super) timed: super::timed::TimedState,
 }
 
 fn find(p: &mut [usize], mut i: usize) -> usize {
@@ -230,7 +234,8 @@ impl Circuit {
         }
         let mut class: Vec<usize> = (0..nets.len()).collect();
         let mut parts = Vec::new();
-        for (pc, comp, model) in models {
+        for (pc, comp, mut model) in models {
+            model.timed_init(&pc.id);
             let pnets: Vec<usize> = comp
                 .pins
                 .iter()
@@ -247,6 +252,7 @@ impl Circuit {
                 .collect();
             parts.push(Part {
                 id: pc.id.clone(),
+                timed: model.timed_capable(),
                 model,
                 nets: pnets,
                 inputs,
@@ -299,6 +305,11 @@ impl Circuit {
             dirty: true,
             last_version: None,
             state: None,
+            timed: Default::default(),
+        })
+        .map(|mut c| {
+            c.refresh_timed();
+            c
         })
     }
 
@@ -335,6 +346,10 @@ impl Circuit {
         let v = spec.sanitize(value);
         if p.inputs.insert(input.to_string(), v) != Some(v) {
             self.dirty = true;
+            if p.timed {
+                p.model.on_input(input, v, self.timed.clock);
+                self.refresh_timed();
+            }
         }
         Ok(())
     }
@@ -497,6 +512,8 @@ impl Circuit {
     /// seen by the CPU from its next instruction on (one-step lag). Pin inputs never
     /// change the circuit's own drive, so no iteration between circuit and MCU is needed.
     pub fn update(&mut self, pins: &mut PinBus) -> Result<bool, SolveError> {
+        // Keep the timed clock current on the plain path too (inputs are dated by it).
+        self.timed.clock = pins.now();
         if !self.dirty && self.last_version == Some(pins.version()) {
             return Ok(false);
         }
@@ -523,6 +540,7 @@ impl Circuit {
         self.last_version = Some(pins.version());
         self.dirty = false;
         self.state = Some(st);
+        self.patch_timed_outputs();
         Ok(true)
     }
 

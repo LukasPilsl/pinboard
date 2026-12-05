@@ -319,8 +319,21 @@ impl Tracer {
 
     /// One chunk ran (`circuit` was updated for its final pin state). Replays the chunk's pin
     /// edges for exact transition times, then records the end state.
-    pub fn chunk(&mut self, store: &Mutex<TraceStore>, mcu: &Mcu, circuit: Option<&Circuit>) {
+    ///
+    /// `taken`: edges already consumed from the pin bus by the timed run loop (K5), which
+    /// replace the bus log for this chunk.
+    pub fn chunk(
+        &mut self,
+        store: &Mutex<TraceStore>,
+        mcu: &Mcu,
+        circuit: Option<&Circuit>,
+        taken: Option<Vec<pinboard_core::mcu::bus::PinEdge>>,
+    ) {
         let (edges, bus_end) = mcu.with_pins(|p| (p.take_edges(), p.now()));
+        let edges = match taken {
+            Some(t) => t,
+            None => edges,
+        };
         let end = mcu.cpu.cycles;
         let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
         let mut solves = 0;

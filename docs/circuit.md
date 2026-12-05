@@ -112,3 +112,50 @@ Call it after `Mcu::step` when `drain_events()` is non-empty (see `core/tests/e2
 Feedback limit: the CPU sees pushed levels from its next instruction (one-step lag), and the circuit never
 changes what an output pin drives, so no MCU/circuit iteration is needed. Output pins ignore `external`.
 Not covered yet: an INPUT_PULLUP button end to end with firmware (unit-tested on `PinBus` only).
+
+## K5: timed parts (`core/src/circuit/timed.rs`)
+Parts that observe or generate pin timing (servo, 74HC595, HC-SR04, rotary encoder, bouncing pushbutton) use one
+mechanism, built on the oscilloscope's edge log, not a parallel one.
+- **Part hooks** (`PartModel`, all default no-ops): `timed_capable`, `timed_now(inputs)` (does the part need the
+  timed loop right now), `on_input(name, value, t)`, `observe(pin voltages, vcc, t) -> drive_changed`,
+  `advance(t)`, `next_event()`, `fire(t) -> drive_changed`, `timed_outputs()`. A part keeps its own state and its
+  `stamp` reads it (digital outputs are `Element::Source`s, 25 ohm, gated by a `Supply`, so an unpowered chip is open:
+  a high is the part's own VCC net behind the resistance, a low is its GND net, so a chip on 3.3 V outputs 3.3 V).
+  Input thresholds use the part's own supply (`part::supply_of`, VCC net minus GND net: 0.6 and 0.3 of that), not
+  the board's. Times are absolute bus cycles (`PinBus::now`, 16 MHz), independent of wall clock and
+  the speed slider.
+- **Loop** (`Circuit::run_timed(&mut Mcu, cycles)`): the MCU runs to the next scheduled part event (or the end of the
+  call); the pin edge log is then replayed in time order merged with due events; after each distinct time the
+  circuit is solved with that instant's pin state and part drive, each timed part observes the net voltages of its
+  pins (logic level via `part::schmitt`: high at 0.6 VCC, low at 0.3 VCC, hysteresis, floating keeps the previous
+  level) and a part whose drive changed makes the loop solve again (a cascade 595 Q7S into the next SER settles in
+  one instant, and all parts sample from the same pre-change solve, like the chip). Finally `Circuit::update`
+  pushes levels to MCU input pins.
+- **Exactness:** a scheduled change lands on the first instruction boundary at or after its cycle (at most 4 cycles,
+  0.25 us, late for the MCU, exact in the part's own timeline); widths measured from edges are exact to the cycle.
+  The result does not depend on how a run is split into calls: the MCU runs to an absolute target, never past the
+  next scheduled part event, and in steps no longer than the shortest reaction delay of any part
+  (`PartModel::min_event_latency`, HC-SR04: trigger fall to echo rise, less the longest instruction), so an event a
+  part is about to schedule from an edge in the same call is known before the MCU reaches its cycle. Pinned for
+  calls of 1, 37, 777, 4000, 5000 and 100000 cycles.
+- **Equal timestamps:** at one cycle the pin edges are applied first, then the part events (`te <= x`), so a part
+  reacts to the MCU's state of that very cycle before its own event fires.
+- **Guards:** a part whose `fire` never clears its event ends the call with `RunError::StuckEvent` (after 10000 firings
+  in one service), and a cascade that still changes after `SETTLE_PASSES` (8) solves ends it with
+  `RunError::SettleLimit`; the engine shows both as `circuit: ...` errors. Never an infinite loop.
+- **Zero overhead without timed parts:** the engine calls `run_timed` only while `Circuit::timed_active()`; otherwise
+  it is the old `run_cycles` + `update` path (no edge log, no extra solves). The edge log is switched on by the loop
+  only while active (and handed to the scope through `set_keep_edges`/`take_kept_edges`).
+  Idle encoder and pushbutton are not active; servo, 74HC595 and HC-SR04 are while on the board.
+- **Limits:** one solve per distinct edge time (a 74HC595 shifted at full speed costs about one solve per
+  pin edge); the oscilloscope shows part-driven nets at chunk resolution (125 us), MCU pins exactly.
+  Input changes made between runs are dated at the bus time of the last `Circuit::update` or service (kept current
+  on the plain path too) and the engine calls `Circuit::sync_clock` with the exact bus time before every `SetInput`,
+  so an idle encoder or button turns into edges from "now", not from the past. When a circuit is replaced the engine
+  calls `Circuit::release` so the edge log is off again unless the scope needs it.
+- **Parts:** `servo` (pins in lead order `gnd`, `vcc`, `signal` = brown, red, orange; pulse 544 to 2400 us = 0 to 180 deg like the Arduino `Servo` library, 600 deg/s, holds without
+  pulses, outputs `angle`, `target`, `pulse_us`, `active`), `74hc595` (`ser srclk rclk oe srclr q0..q7 q7s`), `hc-sr04`
+  (input `distance_cm` 2..400, echo 0.3 ms after a trigger of at least 10 us, width 58.3 us per cm),
+  `rotary-encoder` (input `position` 0..100, one quadrature cycle of 4 transitions 1 ms apart per detent, A leads B
+  clockwise; `pressed` for SW), `pushbutton` input `bounce_ms` (0..50) or TOML `bounce_ms`: seeded chatter (id hash)
+  of 1, 3 or 5 toggles inside the window, ending on the new state; off by default and then byte-identical.

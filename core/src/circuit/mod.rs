@@ -10,6 +10,7 @@ pub mod netlist;
 pub mod part;
 pub mod parts;
 pub mod solver;
+pub mod timed;
 
 pub use breadboard::{
     Breadboard, BreadboardId, BreadboardPreset, BreadboardSpec, Hole, Polarity, RailSide,
@@ -18,3 +19,4 @@ pub use circuit::{Circuit, CircuitError, CircuitSpec, CircuitState, PlacedCompon
 pub use grid::{GridError, GridPos, Workspace, PITCH_MM};
 pub use netlist::{Netlist, NetlistError, NetlistSpec, Node, PinRef, Pinned, Wire};
 pub use solver::{Element, Solution, SolveError, SolverOptions};
+pub use timed::RunError;

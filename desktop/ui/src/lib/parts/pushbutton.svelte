@@ -3,7 +3,21 @@
   import type { PartMeta } from './types';
   export const part: PartMeta = {
     icon: CircleDot,
-    inputs: [{ name: 'pressed', label: 'Pushbutton', min: 0, max: 1, default: 0, gesture: 'press' }],
+    inputs: [
+      { name: 'pressed', label: 'Pushbutton', min: 0, max: 1, default: 0, gesture: 'press' },
+      // Contact bounce (K5), off by default: inspector slider only, never grabbed on the canvas.
+      {
+        name: 'bounce_ms',
+        label: 'Contact bounce',
+        min: 0,
+        max: 50,
+        default: 0,
+        gesture: 'drag-linear',
+        step: 1,
+        grab: { r: -1 },
+        format: (v) => (Math.round(v) > 0 ? `${Math.round(v)} ms chatter` : 'off'),
+      },
+    ],
   };
 </script>
 

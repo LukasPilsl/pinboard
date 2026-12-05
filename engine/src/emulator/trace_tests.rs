@@ -403,3 +403,182 @@ fn bench_trace_overhead() {
     }
     println!("blink max speed Mcycles/s  trace off: {off:.1?}  trace on: {on:.1?}");
 }
+
+// ---- K5 timed parts through the real engine ----
+
+/// Times (s) at which a channel crosses the mid level (or flips between open and driven).
+fn transitions(c: &TraceChannel) -> Vec<f64> {
+    let mut out = Vec::new();
+    let mut last: Option<bool> = None;
+    for (&t, v) in c.t.iter().zip(&c.v) {
+        let lvl = v.map(|x| x > 2.5);
+        if t > 0.0 && last.is_some() && lvl != last {
+            out.push(t);
+        }
+        last = lvl;
+    }
+    out
+}
+
+fn enc_spec() -> CircuitSpec {
+    CircuitSpec {
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
+        wires: vec![
+            wire(bp("D2"), strip('a', 10)),
+            wire(bp("D3"), strip('a', 11)),
+            wire(bp("D4"), strip('a', 12)),
+            wire(bp("5V"), strip('a', 13)),
+            wire(bp("GND"), strip('a', 14)),
+        ],
+        components: vec![part(
+            "enc1",
+            "rotary-encoder",
+            &[('b', 10), ('b', 11), ('b', 12), ('b', 13), ('b', 14)],
+        )],
+    }
+}
+
+fn sim_now(w: &Worker) -> f64 {
+    w.store().now_cycles() as f64 / CLOCK_HZ
+}
+
+fn set_input(w: &mut Worker, id: &str, input: &str, value: f64) {
+    w.handle(Command::SetInput {
+        component_id: id.into(),
+        input: input.into(),
+        value,
+    });
+}
+
+#[test]
+fn encoder_turn_after_a_long_idle_reaches_the_pins_with_exact_spacing() {
+    let mut w = worker(
+        enc_spec(),
+        "blink_classic",
+        &[("a", bp("D2")), ("b", bp("D3"))],
+    );
+    // The idle encoder is not timed-active: the engine runs the plain path for half a second.
+    run_until(&mut w, 0.5);
+    let t0 = sim_now(&w);
+    set_input(&mut w, "enc1", "position", 52.0); // two detents clockwise
+    run_until(&mut w, t0 + 0.03);
+    let ch = pull(&w, 0.05);
+    let (a, b) = (transitions(&ch[0]), transitions(&ch[1]));
+    assert_eq!((a.len(), b.len()), (4, 4), "A {a:?} B {b:?}");
+    // Eight transitions 1 ms apart starting 1 ms after the turn: A falls first, B follows 1 ms
+    // later (the scope samples part-driven nets every 125 us).
+    let tol = 0.0004;
+    for (i, &t) in a.iter().enumerate() {
+        let want = t0 + 0.001 + 0.002 * i as f64;
+        assert!((t - want).abs() < tol, "A[{i}] at {t}, want {want}");
+    }
+    for (i, &t) in b.iter().enumerate() {
+        let want = t0 + 0.002 + 0.002 * i as f64;
+        assert!((t - want).abs() < tol, "B[{i}] at {t}, want {want}");
+    }
+}
+
+fn button_spec() -> CircuitSpec {
+    CircuitSpec {
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
+        wires: vec![
+            wire(bp("D2"), strip('a', 10)),
+            wire(bp("5V"), strip('a', 30)),
+            wire(bp("GND"), strip('a', 20)),
+        ],
+        components: vec![
+            part(
+                "btn1",
+                "pushbutton",
+                &[('b', 10), ('b', 11), ('b', 20), ('b', 21)],
+            ),
+            part("pull", "resistor", &[('c', 10), ('c', 30)]),
+        ],
+    }
+}
+
+#[test]
+fn pushbutton_bounce_after_a_long_idle_chatters_on_the_pin() {
+    let mut w = worker(button_spec(), "blink_classic", &[("d2", bp("D2"))]);
+    set_input(&mut w, "btn1", "bounce_ms", 5.0);
+    run_until(&mut w, 0.5);
+    let t0 = sim_now(&w);
+    set_input(&mut w, "btn1", "pressed", 1.0);
+    run_until(&mut w, t0 + 0.03);
+    let ch = pull(&w, 0.05);
+    let tr: Vec<f64> = transitions(&ch[0])
+        .into_iter()
+        .filter(|&t| t > t0)
+        .collect();
+    assert!(tr.len() >= 3, "seeded chatter expected, got {tr:?}");
+    assert!(
+        tr.iter().all(|&t| t - t0 < 0.0065),
+        "chatter stays inside bounce_ms: {tr:?}"
+    );
+    assert!(
+        level_at(&ch[0], t0 + 0.02).is_some_and(|v| v < 2.5),
+        "settles pressed (low)"
+    );
+}
+
+/// Servo on D9 (lead order gnd, vcc, signal).
+fn servo_spec() -> CircuitSpec {
+    CircuitSpec {
+        breadboards: vec![BreadboardSpec::new(0, BreadboardPreset::Full)],
+        wires: vec![
+            wire(bp("GND"), strip('a', 10)),
+            wire(bp("5V"), strip('a', 11)),
+            wire(bp("D9"), strip('a', 12)),
+        ],
+        components: vec![part("s1", "servo", &[('b', 10), ('b', 11), ('b', 12)])],
+    }
+}
+
+/// Like `run_until` but by CPU cycles (the trace store only advances while a scope is on).
+fn run_cpu_until(w: &mut Worker, sim_s: f64) {
+    let t = Instant::now();
+    while (w.session.as_ref().unwrap().mcu.cpu.cycles as f64) < sim_s * CLOCK_HZ {
+        w.slice();
+        assert!(t.elapsed() < Duration::from_secs(90), "too slow");
+    }
+}
+
+fn log_state(w: &Worker) -> (bool, usize) {
+    w.session
+        .as_ref()
+        .unwrap()
+        .mcu
+        .with_pins(|p| (p.edge_log_enabled(), p.take_edges().len()))
+}
+
+#[test]
+fn edge_log_is_released_when_the_timed_circuit_is_replaced() {
+    let mut w = worker(servo_spec(), "millis_pwm", &[]);
+    run_cpu_until(&mut w, 0.05);
+    assert!(log_state(&w).0, "servo circuit logs edges");
+    w.handle(Command::SetCircuit {
+        spec: Box::new(pwm_spec()),
+        extra: vec![],
+    });
+    assert!(!log_state(&w).0, "edge log must be off after the drop");
+    // A PWM sketch for 0.3 s (4.8M cycles, ~300 pin edges) must not accumulate anything.
+    run_cpu_until(&mut w, 0.35);
+    assert_eq!(log_state(&w), (false, 0));
+}
+
+#[test]
+fn edge_log_stays_on_and_drained_with_a_scope_after_the_swap() {
+    let mut w = worker(servo_spec(), "millis_pwm", &[("d9", bp("D9"))]);
+    run_until(&mut w, 0.05);
+    w.handle(Command::SetCircuit {
+        spec: Box::new(pwm_spec()),
+        extra: vec![],
+    });
+    run_until(&mut w, 0.35);
+    let (on, pending) = log_state(&w);
+    assert!(on, "the scope needs the log");
+    assert!(
+        pending < 20,
+        "the scope drains the log every chunk: {pending}"
+    );
+}
