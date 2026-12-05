@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
+// Budget: 90 s per test, same load allowance as hitbox.spec.ts (default 30 s). Slowness is still visible: the list
+// reporter prints every test's duration. Measured on this file at load ~6 with the 5620 preview: slowest "overlap with a free part is refused" 14.2 s; most cases 1 to 3 s.
+test.setTimeout(90_000);
+
 // Free-standing parts: big or module parts (batteries, bench supply, servo, ...) stand on the canvas ground,
 // snap to the 2.54 mm grid and connect through wires. Everything below uses the REAL mouse and keyboard; the store
 // is only used to set up breadboard parts and to read results. The engine side (netlist with holeless parts,

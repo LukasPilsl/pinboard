@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync, readdirSync } from 'node:fs';
 
+// Budget: 90 s per test (default 30 s). Under machine load ~27 the rotary-encoder, seven-segment-anode and
+// potentiometer knob cases exceeded 30 s; this is a load allowance, not a fix for slowness. Assertions are unchanged.
+// Per-test durations: the list reporter prints each test's time (e.g. "✓ ... (12.3s)"). Measured on this file
+// at load ~6 with the 5620 preview: hitbox + free-parts 65 tests passed in 7.4 min; typical hitbox case 7 to 9 s, slowest seven-segment-anode 11.7 s.
+test.setTimeout(90_000);
+
 // Every component in components/*: art bounds = hit box = footprint, pin targets sit on the drawn pins,
 // clicks just outside do not select, and the interactive parts work at zoom 0.5, 1 and 3 (px per mm)
 // for every rotation the app can place. Hit testing is geometric (store.geom), so the art is compared with it.

@@ -1,6 +1,11 @@
-//! Equivalence probe: 500 pseudo-random old-style circuits (every part on a breadboard); prints one
-//! FNV hash over the exact f64 bits of every solved voltage and current. Run on two revisions and
-//! diff the output: `cargo test -p pinboard-core --test equiv_hash -- --nocapture`.
+//! Golden equivalence test: 500 pseudo-random old-style circuits (every part on a breadboard). One
+//! FNV hash covers the exact f64 bits of every solved voltage and current (and every error text) and
+//! must equal `GOLDEN`. Any solved value that moves, even by 1 ulp, fails this test.
+//!
+//! The generator draws only from the fixed `kinds` list below, not from the whole component library,
+//! so adding new parts does not change these circuits or the hash. Update `GOLDEN` only for an
+//! intentional change to the solver or to these eight parts' models. To print the new value, run
+//! `cargo test -p pinboard-core --test equiv_hash -- --nocapture` and read the `TOTAL` line.
 use pinboard_core::board::Board;
 use pinboard_core::circuit::component_loader::ComponentLibrary;
 use pinboard_core::circuit::{
@@ -27,6 +32,8 @@ fn fnv(h: &mut u64, v: u64) {
         *h = h.wrapping_mul(0x100000001b3);
     }
 }
+
+const GOLDEN: u64 = 0xc2e2_3178_8f98_ba8f;
 
 #[test]
 fn old_style_circuits_hash() {
@@ -127,4 +134,8 @@ fn old_style_circuits_hash() {
         println!("circuit {n} {h:016x}");
     }
     println!("TOTAL {total:016x}");
+    assert_eq!(
+        total, GOLDEN,
+        "solved values changed; if intended, set GOLDEN to {total:#018x}"
+    );
 }

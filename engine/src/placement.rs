@@ -218,78 +218,6 @@ pub fn dist_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     ((p.0 - (a.0 + t * dx)).powi(2) + (p.1 - (a.1 + t * dy)).powi(2)).sqrt()
 }
 
-// ---------------------------------------------------------------- free-standing parts
-
-/// Axis-aligned box in world mm: (x0, y0, x1, y1).
-pub type MmRect = (f64, f64, f64, f64);
-
-/// Snap a world coordinate to the ground grid (2.54 mm), so pin tips land on grid points.
-pub fn snap_ground(v: f64) -> f64 {
-    (v / PITCH_MM).round() * PITCH_MM
-}
-
-/// Box a free-standing part occupies with pin 0 at `pos`: its body plus every pin.
-pub fn ground_rect(def: &Component, pos: (f64, f64), rot: Rotation) -> MmRect {
-    let g = Geom::of(def, rot);
-    let (mut x0, mut y0) = (g.center.0 - g.half.0, g.center.1 - g.half.1);
-    let (mut x1, mut y1) = (g.center.0 + g.half.0, g.center.1 + g.half.1);
-    for &(x, y) in &g.pins {
-        x0 = x0.min(x);
-        y0 = y0.min(y);
-        x1 = x1.max(x);
-        y1 = y1.max(y);
-    }
-    (x0 + pos.0, y0 + pos.1, x1 + pos.0, y1 + pos.1)
-}
-
-/// Whether two boxes overlap (touching is fine).
-pub fn rects_overlap(a: MmRect, b: MmRect) -> bool {
-    const EPS: f64 = 1e-9;
-    a.0 < b.2 - EPS && b.0 < a.2 - EPS && a.1 < b.3 - EPS && b.1 < a.3 - EPS
-}
-
-/// Everything a free-standing part must not overlap: the board box (`board_mm` = width, height
-/// at the world origin), every breadboard and every other free-standing part except `ignore`.
-pub fn ground_blockers(
-    board_mm: (f64, f64),
-    boards: &[BreadboardSpec],
-    parts: &[PlacedPart],
-    lib: &ComponentLibrary,
-    ignore: Option<&str>,
-) -> Vec<MmRect> {
-    let mut out = vec![(0.0, 0.0, board_mm.0, board_mm.1)];
-    for b in boards {
-        let (w, h) = b.size_cells();
-        let (x, y) = b.origin_cell.to_mm();
-        out.push((
-            x,
-            y,
-            x + f64::from(w) * PITCH_MM,
-            y + f64::from(h) * PITCH_MM,
-        ));
-    }
-    for p in parts {
-        let (Some(g), Some(def)) = (p.ground, lib.get(&p.component)) else {
-            continue;
-        };
-        if Some(p.id.as_str()) != ignore {
-            out.push(ground_rect(def, (g.x_mm, g.y_mm), p.rotation));
-        }
-    }
-    out
-}
-
-/// Index into `blockers` of the first box a part at `pos` overlaps, or `None` when it fits.
-pub fn ground_check(
-    def: &Component,
-    pos: (f64, f64),
-    rot: Rotation,
-    blockers: &[MmRect],
-) -> Option<usize> {
-    let r = ground_rect(def, pos, rot);
-    blockers.iter().position(|b| rects_overlap(r, *b))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -485,35 +413,14 @@ mod tests {
     }
 
     #[test]
-    fn ground_parts_snap_collide_and_ignore_breadboard_occupancy() {
+    fn ground_parts_never_take_breadboard_holes() {
         let l = lib();
-        let bat = l.get("battery-9v").unwrap();
-        assert!((snap_ground(3.5) - 2.54).abs() < 1e-9);
-        assert!((snap_ground(-3.5) + 2.54).abs() < 1e-9);
         let boards = [BreadboardSpec::new(0, BreadboardPreset::Full)
             .at(pinboard_core::circuit::GridPos::new(30, 0), 0)];
-        let mut parts = vec![PlacedPart::on_ground("b1", "battery-9v", 0.0, 100.0, R0)];
-        let blockers = ground_blockers((68.6, 53.3), &boards, &parts, &l, None);
-        // board, one breadboard, one free part
-        assert_eq!(blockers.len(), 3);
-        // Far from everything: fits; on the board, on the breadboard and on b1: refused.
-        assert!(ground_check(bat, (200.0, 200.0), R0, &blockers).is_none());
-        assert_eq!(ground_check(bat, (10.0, 10.0), R0, &blockers), Some(0));
-        assert_eq!(ground_check(bat, (100.0, 10.0), R0, &blockers), Some(1));
-        assert_eq!(ground_check(bat, (5.08, 100.0), R0, &blockers), Some(2));
-        // Moving b1 itself ignores its own box; touching boxes are fine.
-        let own = ground_blockers((68.6, 53.3), &boards, &parts, &l, Some("b1"));
-        assert!(ground_check(bat, (0.0, 100.0), R0, &own).is_none());
-        let r = ground_rect(bat, (0.0, 100.0), R0);
-        let touch = (r.2, r.1, r.2 + 5.0, r.3);
-        assert!(!rects_overlap(r, touch));
-        // All four rotations stay a valid box; a rotated box is not wider than tall by the same.
-        for rot in [R0, R90, R180, R270] {
-            let b = ground_rect(bat, (0.0, 0.0), rot);
-            assert!(b.2 > b.0 && b.3 > b.1);
-        }
-        // Ground parts never take breadboard holes.
-        parts.push(PlacedPart::new("led1", "led", h('b', 3), R0));
+        let parts = vec![
+            PlacedPart::on_ground("b1", "battery-9v", 0.0, 100.0, R0),
+            PlacedPart::new("led1", "led", h('b', 3), R0),
+        ];
         let occ = occupancy(&boards, &parts, &l);
         assert_eq!(occ.len(), 2);
     }

@@ -352,7 +352,7 @@ export interface MmRect {
 }
 /** Touching is fine. */
 export const mmOverlap = (a: MmRect, b: MmRect) => a.x0 < b.x1 - 1e-9 && b.x0 < a.x1 - 1e-9 && a.y0 < b.y1 - 1e-9 && b.y0 < a.y1 - 1e-9;
-/** The space a free-standing part takes: its body box plus every pin (engine: placement::ground_rect). */
+/** The space a free-standing part takes: its body box plus every pin. Only the UI checks this (see docs/project-format.md). */
 export function groundRect(g: PartGeom): MmRect {
   const r = { x0: g.centre[0] - g.half[0], y0: g.centre[1] - g.half[1], x1: g.centre[0] + g.half[0], y1: g.centre[1] + g.half[1] };
   for (const p of g.pins) {
