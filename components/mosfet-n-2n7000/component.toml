@@ -24,7 +24,7 @@ y_mm = 0.0
 # source: repo layout (2.54 mm grid), TO-92 body about 4.8 mm wide; not an electrical value.
 [footprint]
 width_mm = 6.35
-height_mm = 6.0
+height_mm = 7.0
 
 [behavior]
 type = "mosfet"

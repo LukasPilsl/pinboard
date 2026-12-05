@@ -282,6 +282,8 @@ fn opamp(inp: usize, inn: usize, out: usize, vpos: usize, vneg: usize) -> Elemen
         drop_hi: 1.5,
         drop_lo: 0.01,
         min_supply: 3.0,
+        source_limit: 0.03,
+        sink_limit: 0.02,
     }
 }
 
@@ -570,4 +572,40 @@ fn opamp_feedback_from_a_non_ideal_input_does_not_bang_between_rails() {
     let s = solve(5, &[(0, 0.0), (1, 5.0)], &els, &opts()).unwrap();
     near(s.voltages[4], 2.00003 * 1.01 * 1.0, 3e-3);
     near(s.voltages[3], s.voltages[2], 1e-4);
+}
+
+#[test]
+fn opamp_source_current_limit() {
+    // 0 = vcc 9 V, 1 = gnd, 2 = input 5 V, 3 = out (follower) into 10 ohm: unlimited would be 125 mA.
+    let els = [opamp(2, 3, 3, 0, 1), res(3, 1, 10.0)];
+    let s = solve(4, &[(0, 9.0), (1, 0.0), (2, 5.0)], &els, &opts()).unwrap();
+    near(s.voltages[3], 0.3, 1e-6);
+    near(s.currents[0], 0.03, 1e-6);
+    // Light load unchanged: 0.2 V into 10 ohm is 20 mA, follows the input exactly as before.
+    let s = solve(4, &[(0, 9.0), (1, 0.0), (2, 0.2)], &els, &opts()).unwrap();
+    near(s.voltages[3], 0.2, 1e-3);
+    // Just below / above the limit: 0.29 V follows, 0.31 V is held at 0.3 V.
+    let s = solve(4, &[(0, 9.0), (1, 0.0), (2, 0.29)], &els, &opts()).unwrap();
+    near(s.voltages[3], 0.29, 1e-3);
+    let s = solve(4, &[(0, 9.0), (1, 0.0), (2, 0.31)], &els, &opts()).unwrap();
+    near(s.voltages[3], 0.3, 1e-6);
+}
+
+#[test]
+fn opamp_sink_current_limit() {
+    // Follower of 0 V pulled up from 9 V through 100 ohm: wants 90 mA, sinks 20 mA, out = 9 - 2 = 7 V.
+    let els = [opamp(2, 3, 3, 0, 1), res(0, 3, 100.0)];
+    let s = solve(4, &[(0, 9.0), (1, 0.0), (2, 0.0)], &els, &opts()).unwrap();
+    near(s.voltages[3], 7.0, 1e-6);
+    near(s.currents[0], -0.02, 1e-6);
+}
+
+#[test]
+fn opamp_comparator_drives_led_through_220_ohm_unlimited() {
+    // High output 7.5 V, LED 2 V, 220 + 50 ohm: about 20 mA, below the 30 mA limit.
+    let els = [opamp(2, 4, 3, 0, 1), res(3, 5, 220.0), led(5, 1)];
+    let s = solve(6, &[(0, 9.0), (1, 0.0), (2, 3.0), (4, 1.0)], &els, &opts()).unwrap();
+    let i = 5.5 / 271.0;
+    near(s.currents[0], i, 1e-3);
+    near(s.voltages[3], 7.5 - 50.0 * i, 1e-3);
 }

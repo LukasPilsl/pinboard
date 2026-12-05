@@ -69,4 +69,10 @@ low_drop_v = 0.02
 # source: LM358 supply range 3 to 32 V (datasheet).
 # UNVERIFIED: needs two datasheet sources
 min_supply_v = 3.0
+# source: LM358 output source current about 30 mA typical (datasheet: ~20-40 mA, short circuit ~40 mA), quoted from memory.
+# UNVERIFIED: needs two datasheet sources
+source_limit_ma = 30.0
+# source: LM358 output sink current about 20 mA typical (datasheet), quoted from memory.
+# UNVERIFIED: needs two datasheet sources
+sink_limit_ma = 20.0
 rail_to_rail = false

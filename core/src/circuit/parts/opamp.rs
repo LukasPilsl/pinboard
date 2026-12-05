@@ -3,7 +3,8 @@
 //! differential VCVS (`gain`) behind `output_ohm`, clamped to [gnd + `low_drop_v`, vcc - `high_drop_v`]
 //! (LM358: output reaches about Vcc - 1.5 V; `rail_to_rail = true` swaps in 0.05 V drops). The inputs draw
 //! no current and there is no offset. The output stage is off (high impedance) while the supply is below
-//! `min_supply_v`. Outputs `out1_volts`, `out2_volts`.
+//! `min_supply_v`. The output current is limited to `source_limit_ma` (default 30) out of vcc and
+//! `sink_limit_ma` (default 20) into gnd (constant-current beyond the limit). Outputs `out1_volts`, `out2_volts`.
 use crate::circuit::component::Component;
 use crate::circuit::part::{self, Inputs, Outputs, PartModel, PartType};
 use crate::circuit::solver::{Element, Solution, SolverOptions};
@@ -29,6 +30,12 @@ fn default_lo() -> f64 {
 fn default_min() -> f64 {
     3.0
 }
+fn default_source() -> f64 {
+    30.0
+}
+fn default_sink() -> f64 {
+    20.0
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +50,10 @@ struct Params {
     low_drop_v: f64,
     #[serde(default = "default_min")]
     min_supply_v: f64,
+    #[serde(default = "default_source")]
+    source_limit_ma: f64,
+    #[serde(default = "default_sink")]
+    sink_limit_ma: f64,
     #[serde(default)]
     rail_to_rail: bool,
 }
@@ -54,6 +65,8 @@ struct OpAmp {
     hi: f64,
     lo: f64,
     min: f64,
+    source_a: f64,
+    sink_a: f64,
 }
 
 const NAMES: [&str; 8] = [
@@ -85,6 +98,8 @@ fn parse(t: &toml::Table, c: &Component) -> Result<Box<dyn PartModel>, String> {
     {
         return Err("min_supply_v must exceed the two drops by 0.1 and be at most 40".into());
     }
+    part::positive("source_limit_ma", p.source_limit_ma, 1e4)?;
+    part::positive("sink_limit_ma", p.sink_limit_ma, 1e4)?;
     let mut pins = [0usize; 8];
     for (slot, name) in pins.iter_mut().zip(NAMES) {
         *slot = part::pin_index(c, name)?;
@@ -101,6 +116,8 @@ fn parse(t: &toml::Table, c: &Component) -> Result<Box<dyn PartModel>, String> {
         hi,
         lo,
         min: p.min_supply_v,
+        source_a: p.source_limit_ma * 1e-3,
+        sink_a: p.sink_limit_ma * 1e-3,
     }))
 }
 
@@ -119,6 +136,8 @@ impl PartModel for OpAmp {
                 drop_hi: self.hi,
                 drop_lo: self.lo,
                 min_supply: self.min,
+                source_limit: self.source_a,
+                sink_limit: self.sink_a,
             });
         }
     }

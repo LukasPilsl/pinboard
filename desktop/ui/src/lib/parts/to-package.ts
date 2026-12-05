@@ -65,3 +65,18 @@ export function to220(pins: Pin[]) {
     legs: pins.map((p) => ({ x: p.x, y0: bodyBottom, y1: p.y })),
   };
 }
+
+/**
+ * Pin letters for a leaded part, left to right as drawn: first letter of each pin name (emitter -> E,
+ * gate -> G). `y` is the text baseline, below the pin row and inside the footprint box (the box
+ * reaches 2.2 mm under the pins, clear of the pin rings). `title` is the accessible tooltip.
+ */
+export function pinLetters(pins: { name: string; x: number }[]) {
+  const sorted = [...pins].sort((a, b) => a.x - b.x);
+  return {
+    y: 1.95,
+    size: 0.9,
+    letters: sorted.map((p) => ({ x: p.x, ch: p.name.charAt(0).toUpperCase(), name: p.name })),
+    title: 'Pins left to right: ' + sorted.map((p) => p.name).join(', '),
+  };
+}

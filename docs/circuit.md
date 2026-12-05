@@ -71,7 +71,12 @@ component's pin order. `build_with` takes `SolverOptions`.
     of the output range, behind `rout`, clamped to [Vneg + `drop_lo`, Vpos - `drop_hi`] (LM358: Vcc - 1.5 V and 0.02 V; the
     TOML option `rail_to_rail = true` makes both drops 0.05 V). Inputs draw nothing, no offset, so an unused amplifier with
     equal inputs idles mid-range. Output is high impedance below `min_supply` (3 V). The output current is drawn from
-    Vpos when sourcing and returned to Vneg when sinking. A clamped output leaves its clamp through the linear region
+    Vpos when sourcing and returned to Vneg when sinking. Output current limit: `source_limit` and `sink_limit` (A; TOML
+    `source_limit_ma` default 30, `sink_limit_ma` default 20, LM358 typical, UNVERIFIED) turn the output into a constant
+    current source at the limit when the unlimited solution would exceed it (`I = clamp((target - Vout) / rout, -sink,
+    source)`, continuous). A new limit is only judged when the clamp region did not change on that pass, and a limit is
+    left through the unlimited state, never straight into the opposite limit. A follower of 5 V from 9 V into 10 ohm
+    therefore holds 0.3 V / 30 mA instead of 125 mA; circuits below the limits solve exactly as without it. A clamped output leaves its clamp through the linear region
     (a stable follower never bangs between the rails). Part type `opamp` (DIP-8 `opamp-lm358`, two amplifiers
     on shared supply pins out1 in1- in1+ gnd in2+ in2- out2 vcc; outputs `out1_volts`, `out2_volts`).
   - `Regulator { vin, gnd, out, volts, dropout, rout, ilimit, iq }`: out = min(`volts`, Vin - `dropout`) above `gnd` behind
@@ -85,6 +90,16 @@ component's pin order. `build_with` takes `SolverOptions`.
     vector (a cycle) or more than 25 iterations switches to serial updates (one change per pass). Still
     unsettled after `max_iterations`: `NoConvergence`, never NaN or a panic. A random sweep of 4000 wired circuits
     mixing every K3 element converges in about 96 percent; the rest are positive-feedback or conflicting nets.
+  - Flip-flop winner rule: in a multistable circuit (cross-coupled BJTs, a latch) the first part in spec/placement
+    order turns on. This is deterministic across rebuilds while the spec order is stable; with the elements reversed
+    0.4 percent of random converged circuits land in a different stable state (multistable circuits only).
+  - No hysteresis: the solver is stateless, so a CMOS two-inverter latch or an op-amp Schmitt trigger inside its
+    hysteresis window returns the unstable midpoint instead of one of the rails (the previous state is not remembered).
+  - MOSFETs have no body diode: with the gate below threshold a reversed Vds conducts nothing (a real part would
+    conduct through its body diode at about 0.7 V); only a turned-on channel conducts, in either direction. The
+    inductive-load path belongs to K4.
+  - `NoConvergence` surfaces as a `circuit:` error line (`Snapshot::circuit_error`, from `Live::after_chunk` in
+    `engine/src/emulator.rs`); the simulation keeps running with the last solved state.
   - Known limits: no transient behaviour, no Early effect or beta roll-off, no flyback, MOSFET body diode absent (an
     inductive load needs the K4 diode path later), op-amp bandwidth and slew are infinite.
 - Every node gets 1e-12 S to ground, so floating subnets give 0 V instead of a singular matrix.

@@ -145,6 +145,10 @@ pub enum Element {
         drop_hi: f64,
         drop_lo: f64,
         min_supply: f64,
+        /// Output current limits in A (source out of `vpos`, sink into `vneg`): beyond them the output
+        /// stage acts as a constant current source at the limit (continuous in the output voltage).
+        source_limit: f64,
+        sink_limit: f64,
     },
     /// K3 linear regulator: `out` = min(`volts`, V(vin) - V(gnd) - `dropout`) above `gnd` behind `rout`,
     /// current limit `ilimit` (constant current, output sags), input current = output + `iq`, cannot sink
@@ -290,6 +294,8 @@ const IQ_LINEAR: u8 = 16;
 const HIGH: u8 = 3;
 const LOW: u8 = 4;
 const SINK: u8 = 8;
+/// Op-amp output at its current limit (combines with `SINK` for the direction).
+const OPAMP_LIMITED: u8 = 32;
 /// MOSFET channel-length modulation (1/V) and Newton step limit (V).
 /// Cut-off BJT leakage (S): far below GMIN, so floating pins never look forward biased through it.
 const BJT_LEAK: f64 = 1e-15;
@@ -614,7 +620,14 @@ pub fn solve(
                 drop_hi,
                 drop_lo,
                 min_supply,
+                source_limit,
+                sink_limit,
             } => {
+                for (l, what) in [(source_limit, "source limit"), (sink_limit, "sink limit")] {
+                    if finite(*l, what)? <= 0.0 {
+                        return Err(SolveError::InvalidValue(format!("{what} {l}")));
+                    }
+                }
                 if !(finite(*gain, "gain")? > 0.0 && *gain <= 1e9) {
                     return Err(SolveError::InvalidValue(format!("gain {gain}")));
                 }
@@ -781,10 +794,18 @@ pub fn solve(
                     gain,
                     drop_hi,
                     drop_lo,
+                    source_limit,
+                    sink_limit,
                     ..
                 } => {
                     let st = states[k];
-                    if st != OFF {
+                    if st & OPAMP_LIMITED != 0 {
+                        if st & SINK != 0 {
+                            sys.flow(Some(vneg), Some(out), &[], -sink_limit);
+                        } else {
+                            sys.flow(Some(vpos), Some(out), &[], source_limit);
+                        }
+                    } else if st != OFF {
                         let from = Some(if st & SINK != 0 { vneg } else { vpos });
                         let ga = g * gain;
                         match st & !SINK {
@@ -913,6 +934,8 @@ pub fn solve(
                     drop_hi,
                     drop_lo,
                     min_supply,
+                    source_limit,
+                    sink_limit,
                 } => {
                     let (hi, lo) = (v[vpos] - drop_hi, v[vneg] + drop_lo);
                     if v[vpos] - v[vneg] < min_supply {
@@ -921,7 +944,7 @@ pub fn solve(
                         let t = gain * (v[inp] - v[inn]) + 0.5 * (hi + lo);
                         // A clamped output leaves its clamp through the linear region, never straight to
                         // the other rail (that would bang between the rails around a stable follower).
-                        let region = match states[k] & !SINK {
+                        let region = match states[k] & !SINK & !OPAMP_LIMITED {
                             HIGH if t < hi && (cycling || t > lo) => ON,
                             LOW if t > lo && (cycling || t < hi) => ON,
                             _ if t >= hi => HIGH,
@@ -935,14 +958,31 @@ pub fn solve(
                             _ => t,
                         };
                         let i = (t - v[out]) / rout;
-                        let sink = if i > 1e-12 {
+                        // The limit test sees the output node only within the supply range: an
+                        // unclamped excursion of an earlier pass must not trigger it. Like the clamp
+                        // regions, a limit is left through the unlimited state, never straight into the
+                        // opposite limit (a pure current source into a light load would swing between).
+                        let vo = v[out].clamp(v[vneg], v[vpos]);
+                        let il = (t - vo) / rout;
+                        let was = states[k];
+                        let was_lim = was & OPAMP_LIMITED != 0;
+                        // A new limit is judged only when the region itself did not change this pass, so
+                        // it never acts on the transient output of the previous region; a held limit
+                        // survives region changes (a follower at the knee moves from linear to a clamp).
+                        let settled = was_lim || region == was & !SINK;
+                        let src_lim = settled && il > source_limit && (!was_lim || was & SINK == 0);
+                        let snk_lim = settled && -il > sink_limit && (!was_lim || was & SINK != 0);
+                        let limited = if src_lim || snk_lim { OPAMP_LIMITED } else { 0 };
+                        let sink = if snk_lim {
+                            SINK
+                        } else if src_lim || i > 1e-12 {
                             0
                         } else if i < -1e-12 {
                             SINK
                         } else {
-                            states[k] & SINK
+                            was & SINK
                         };
-                        region | sink
+                        region | sink | limited
                     }
                 }
                 Element::Regulator {
@@ -1102,11 +1142,19 @@ pub fn solve(
                 gain,
                 drop_hi,
                 drop_lo,
+                source_limit,
+                sink_limit,
                 ..
             } => {
                 let st = states[k];
                 if st == OFF {
                     (0.0, None)
+                } else if st & OPAMP_LIMITED != 0 {
+                    let sink = st & SINK != 0;
+                    (
+                        if sink { -sink_limit } else { source_limit },
+                        Some((out, if sink { vneg } else { vpos })),
+                    )
                 } else {
                     let (hi, lo) = (v[vpos] - drop_hi, v[vneg] + drop_lo);
                     let t = match st & !SINK {
