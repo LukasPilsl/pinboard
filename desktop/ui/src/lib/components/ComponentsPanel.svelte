@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Search, Cable, Grid3x3, ChevronRight, FileCode } from '@lucide/svelte';
+  import { Search, Cable, Grid3x3, ChevronRight, ChevronDown, FileCode } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import { categoryIcon, registry } from '../parts/registry';
   import { TEMPLATES } from '../api';
+  import { categoryLabel, orderCategories } from './paletteOrder';
   import type { Armed, CircuitStore } from '../circuit/store.svelte';
 
   let { store, ontemplate }: { store: CircuitStore; ontemplate?: (id: string) => void } = $props();
@@ -21,7 +22,6 @@
     category: string;
     icon: Component<any>;
   }
-  const CATEGORY: Record<string, string> = { wiring: 'Wiring', passive: 'Passive', input: 'Input', output: 'Output', breadboard: 'Breadboards' };
 
   // Real parts from component_library(); the jumper is not listed (wires become a tool).
   const items = $derived<Item[]>([
@@ -53,15 +53,31 @@
       return !q || i.name.toLowerCase().includes(q) || i.id.includes(q);
     }),
   );
-  const groups = $derived.by(() => {
-    const order = ['wiring', 'passive', 'input', 'output', 'breadboard'];
-    const cats = [...new Set(shown.map((i) => i.category))].sort((a, b) => {
-      const ia = order.indexOf(a);
-      const ib = order.indexOf(b);
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
-    });
-    return cats.map((c) => ({ category: c, label: CATEGORY[c] ?? c[0].toUpperCase() + c.slice(1), items: shown.filter((i) => i.category === c) }));
-  });
+  const groups = $derived(
+    orderCategories(shown.map((i) => i.category)).map((c) => ({ category: c, label: categoryLabel(c), items: shown.filter((i) => i.category === c) })),
+  );
+
+  // Collapsed sections are remembered per category; a search forces every matching section open.
+  const KEY = 'pinboard.palette.collapsed';
+  function loadCollapsed(): string[] {
+    try {
+      const v = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+  let collapsed = $state<string[]>(loadCollapsed());
+  const searching = $derived(query.trim() !== '');
+  const isOpen = (c: string) => searching || !collapsed.includes(c);
+  function toggle(c: string) {
+    collapsed = collapsed.includes(c) ? collapsed.filter((x) => x !== c) : [...collapsed, c];
+    try {
+      localStorage.setItem(KEY, JSON.stringify(collapsed));
+    } catch {
+      /* storage unavailable: the state just is not remembered */
+    }
+  }
 
   // Click arms the tool (click again or Esc to stop); press and drag onto the canvas drops one part.
   let press: { item: Item; x: number; y: number; moved: boolean } | null = null;
@@ -145,8 +161,14 @@
 
   {#each groups as g (g.category)}
     <section>
-      <h3>{g.label}</h3>
-      <ul>
+      <h3>
+        <button class="sec" aria-expanded={isOpen(g.category)} aria-controls={`sec-${g.category}`} data-testid={`section-${g.category}`} onclick={() => toggle(g.category)}>
+          <ChevronDown size={14} class={['sec-chev', !isOpen(g.category) && 'shut']} />
+          <span class="sec-name">{g.label}</span>
+          <span class="count" data-testid={`section-count-${g.category}`}>{g.items.length}</span>
+        </button>
+      </h3>
+      <ul id={`sec-${g.category}`} hidden={!isOpen(g.category)}>
         {#each g.items as p (p.kind + p.id)}
           <li>
             <button
@@ -210,12 +232,61 @@
     color: var(--text-3);
   }
   h3 {
-    margin: 6px 4px 4px;
+    margin: 0;
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-3);
+  }
+  .fly h3 {
+    margin: 2px 4px 4px;
+  }
+  /* Section headings stay pinned while their list scrolls. */
+  section > h3 {
+    position: sticky;
+    top: calc(-1 * var(--sp-4));
+    z-index: 1;
+    padding-top: var(--sp-4);
+    margin-top: calc(-1 * var(--sp-3));
+    background: var(--surface);
+  }
+  .sec {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 28px;
+    padding: 0 4px;
+    border-radius: var(--radius-sm);
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+    text-align: left;
+    transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+  }
+  .sec:hover {
+    background: var(--field);
+    color: var(--text-2);
+  }
+  .sec-name {
+    flex: none;
+  }
+  .count {
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--text-3);
+  }
+  :global(.sec-chev) {
+    flex: none;
+    transition: transform var(--dur) var(--ease);
+  }
+  :global(.sec-chev.shut) {
+    transform: rotate(-90deg);
+  }
+  ul[hidden] {
+    display: none;
   }
   .search {
     display: flex;
@@ -332,8 +403,5 @@
     background: var(--surface);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-pop);
-  }
-  .fly h3 {
-    margin-top: 2px;
   }
 </style>

@@ -14,7 +14,7 @@
   let { icon: Icon, label, hint, text, variant = 'ghost', disabled = false, onclick }: Props = $props();
 </script>
 
-<button class="ib {variant}" class:has-text={!!text} title={hint ?? label} aria-label={label} {disabled} {onclick}>
+<button class="ib {variant}" class:has-text={!!text} title={hint ?? label} aria-label={label} {disabled} aria-disabled={disabled || undefined} {onclick}>
   <Icon size={16} strokeWidth={1.75} />
   {#if text}<span>{text}</span>{/if}
 </button>
@@ -43,7 +43,7 @@
   }
   .ib:disabled {
     opacity: 0.4;
-    cursor: default;
+    cursor: not-allowed;
   }
   .primary {
     background: var(--accent);
@@ -61,6 +61,12 @@
     background: var(--success);
     color: var(--accent-text);
     filter: brightness(0.92);
+  }
+  /* A dimmed green is a pale mint with washed-out white text; disabled Run is a flat tonal control instead. */
+  .run:disabled {
+    opacity: 1;
+    background: var(--field);
+    color: var(--text-3);
   }
   .danger:hover:not(:disabled) {
     color: var(--danger);
