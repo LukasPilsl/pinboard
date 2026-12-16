@@ -3,6 +3,7 @@
   import Logo from './Logo.svelte';
   import LicensesPanel from './LicensesPanel.svelte';
   import { focusTrap } from '../a11y/focusTrap';
+  import { updates, openRelease } from '../update/store.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -10,6 +11,12 @@
   const REPO = 'https://github.com/lukaspilsl/pinboard';
   let licences = $state(false);
   let copied = $state(false);
+  let note = $state<'' | 'checking' | 'current' | 'update' | 'error'>('');
+  async function checkNow() {
+    note = 'checking';
+    const r = await updates.check(true);
+    note = r.kind;
+  }
 
   function onkey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
@@ -67,6 +74,25 @@
           </button>
         </dd>
       </dl>
+
+      {#if updates.available}
+        <div class="upd" data-testid="about-update">
+          <div class="row">
+            <button type="button" class="ghost" data-testid="about-check-update" disabled={note === 'checking'} onclick={checkNow}>Check for updates</button>
+            <span class="res" role="status" data-testid="about-update-result">
+              {#if note === 'checking'}Checking…
+              {:else if note === 'current'}You are up to date.
+              {:else if note === 'update' && updates.result?.kind === 'update'}
+                <button type="button" class="link" data-testid="about-update-link" onclick={() => updates.result?.kind === 'update' && void openRelease(updates.result.url)}>Update available: v{updates.result.version}</button>
+              {:else if note === 'error'}Could not check for updates.{/if}
+            </span>
+          </div>
+          <label class="opt">
+            <input type="checkbox" data-testid="about-update-setting" checked={updates.enabled} onchange={(e) => updates.setEnabled(e.currentTarget.checked)} />
+            <span>Check for updates on startup <span class="hint">Contacts api.github.com; no personal data.</span></span>
+          </label>
+        </div>
+      {/if}
 
       <p class="disclaimer" data-testid="about-disclaimer">
         Arduino is a registered trademark of Arduino S.r.l./Arduino SA. Pinboard is not affiliated with or endorsed by
@@ -170,6 +196,34 @@
     border-radius: var(--radius-md);
     color: var(--text-2);
     font-size: var(--fs-sm);
+  }
+  .upd {
+    margin-top: var(--sp-4);
+    font-size: var(--fs-sm);
+    color: var(--text-2);
+  }
+  .upd .row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+  }
+  .upd .ghost:disabled {
+    opacity: 0.6;
+  }
+  .link {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+  }
+  .opt {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-2);
+    margin-top: var(--sp-2);
+  }
+  .opt .hint {
+    display: block;
+    color: var(--text-3);
   }
   .btns {
     display: flex;

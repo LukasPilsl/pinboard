@@ -171,6 +171,13 @@ Run the Rust tests from the repository root (see [CONTRIBUTING.md](CONTRIBUTING.
 | IDE upload over the virtual port | Implemented on macOS and Linux (STK500 bootloader protocol); run on macOS only. |
 | Installers | Unsigned pre-release builds from CI. Code signing and notarization: not done. |
 
+## Privacy
+
+Pinboard collects no data. The only network request it makes is an optional update check: a
+single GET to `api.github.com` (the public releases list of this repository) a few seconds after
+start, with no account, cookies or identifiers. Turn it off under About, "Check for updates on
+startup".
+
 ## Licenses and attribution
 
 - **`core/`** (`pinboard-core`): MIT OR Apache-2.0. See `core/LICENSE-MIT` and `core/LICENSE-APACHE`.

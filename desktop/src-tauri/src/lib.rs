@@ -80,6 +80,44 @@ fn ping() -> String {
     "pong".to_string()
 }
 
+/// True for `https://github.com/LukasPilsl/pinboard` and paths below it (owner/repo compared case-insensitively).
+fn is_release_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://github.com/") else {
+        return false;
+    };
+    if rest
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
+        return false;
+    }
+    let rest = rest.to_ascii_lowercase();
+    let base = "lukaspilsl/pinboard";
+    rest == base
+        || rest
+            .strip_prefix(base)
+            .is_some_and(|t| t.starts_with('/') || t.starts_with('?') || t.starts_with('#'))
+}
+
+/// Opens a Pinboard release page in the system browser (update pill). Only the project's own GitHub URLs.
+#[tauri::command]
+fn open_release_page(url: String) -> Result<(), String> {
+    if !is_release_url(&url) {
+        return Err("refusing to open a URL outside github.com/LukasPilsl/pinboard".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(target_os = "windows")]
+    let program = "explorer";
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let program = "xdg-open";
+    std::process::Command::new(program)
+        .arg(&url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 pub fn run() {
     selftest::isolate_env();
     let app = tauri::Builder::default()
@@ -105,6 +143,7 @@ pub fn run() {
             list_boards,
             get_board,
             ping,
+            open_release_page,
             selftest::log_frontend,
             selftest::selftest_report,
             selftest::selftest_info,
@@ -185,6 +224,23 @@ mod tests {
     fn boards_listed() {
         assert_eq!(list_boards().len(), 2);
         assert_eq!(ping(), "pong");
+    }
+
+    #[test]
+    fn release_urls_only_the_project_repo() {
+        assert!(is_release_url(
+            "https://github.com/LukasPilsl/pinboard/releases/tag/v0.2.0"
+        ));
+        assert!(is_release_url("https://github.com/lukaspilsl/pinboard"));
+        assert!(!is_release_url("http://github.com/LukasPilsl/pinboard"));
+        assert!(!is_release_url(
+            "https://github.com/LukasPilsl/pinboard-evil"
+        ));
+        assert!(!is_release_url(
+            "https://github.com.evil.com/LukasPilsl/pinboard"
+        ));
+        assert!(!is_release_url("https://github.com/other/pinboard"));
+        assert!(!is_release_url("file:///etc/passwd"));
     }
 
     #[test]
