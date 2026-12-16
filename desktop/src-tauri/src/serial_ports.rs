@@ -8,6 +8,7 @@
 //! Windows: stub, needs com0com (see docs/serial-ports.md).
 use crate::state::Backend;
 use pinboard_discovery::state::{self as pstate, Board as DBoard};
+#[cfg(unix)]
 use pinboard_engine::bootloader::{Protocol, Router};
 use pinboard_engine::emulator::Command;
 use serde::Serialize;
@@ -379,6 +380,7 @@ mod pty {
 const SYNC_IDLE: std::time::Duration = std::time::Duration::from_millis(600);
 
 /// Send to USART0 in chunks.
+#[cfg(unix)]
 fn to_usart(tx: &Sender<Command>, bytes: Vec<u8>) {
     for c in bytes.chunks(256) {
         let _ = tx.send(Command::SerialRx {
@@ -727,7 +729,7 @@ impl Backend {
         pinboard_discovery::install::uninstall(&sk).map_err(|e| e.to_string())
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn set_serial_config(&self, cfg: SerialConfig) {
         self.serial.lock().unwrap().cfg = cfg;
     }

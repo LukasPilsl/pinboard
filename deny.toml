@@ -2,7 +2,7 @@
 # Whole workspace (GPL-3.0 engine/desktop/discovery link permissive and MPL crates):
 #   cargo deny check licenses bans sources
 # Strict check that core/ (MIT OR Apache-2.0) has no copyleft dependency:
-#   cargo deny --manifest-path core/Cargo.toml check --config deny-core.toml licenses
+#   cargo deny --manifest-path core/Cargo.toml --config deny-core.toml check licenses
 [graph]
 all-features = false
 

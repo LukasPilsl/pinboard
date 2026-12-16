@@ -71,7 +71,7 @@ jobs:
       - name: licenses, bans, sources (whole workspace, deny.toml)
         run: cargo deny check
       - name: core stays free of copyleft (MIT OR Apache-2.0)
-        run: cargo deny --manifest-path core/Cargo.toml check --config deny-core.toml licenses
+        run: cargo deny --manifest-path core/Cargo.toml --config deny-core.toml check licenses
 
   gitleaks:
     if: github.event_name != 'schedule'

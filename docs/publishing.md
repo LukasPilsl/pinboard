@@ -15,7 +15,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 cargo deny check                        # needs cargo-deny; same as the CI job
-cargo deny --manifest-path core/Cargo.toml check --config deny-core.toml licenses   # core stays MIT/Apache only
+cargo deny --manifest-path core/Cargo.toml --config deny-core.toml check licenses   # core stays MIT/Apache only
 gitleaks dir . --no-banner              # working tree
 (cd desktop/ui && npm ci && npm test)
 ```
