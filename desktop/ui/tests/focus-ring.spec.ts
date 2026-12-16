@@ -164,11 +164,28 @@ async function tabIntoEditor(page: Page) {
   expect((await editorRing(page)).width).toBe('2px');
 }
 
+/** Bounding box of editor line n once Monaco has laid it out (rows are re-rendered, so poll rather than sleep). */
+async function lineBox(page: Page, n: number) {
+  const lines = page.locator('[data-testid="editor"] .view-line');
+  await expect.poll(async () => await lines.count(), { message: `editor has more than ${n} lines` }).toBeGreaterThan(n);
+  await expect(lines.nth(n)).toBeVisible();
+  let box: { x: number; y: number; width: number; height: number } | null = null;
+  await expect
+    .poll(
+      async () => {
+        box = await lines.nth(n).boundingBox();
+        return box !== null && box.width > 0 && box.height > 0;
+      },
+      { message: `editor line ${n} has a stable box` },
+    )
+    .toBe(true);
+  return box!;
+}
+
 test('Program editor: a mouse click after a Tab clears the focus ring', async ({ page }) => {
   await boot(page, 'light');
   await tabIntoEditor(page);
-  const line = page.locator('[data-testid="editor"] .view-line').first();
-  const b = (await line.boundingBox())!;
+  const b = await lineBox(page, 0);
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
   expect((await editorRing(page)).width).toBe('0px');
 });
@@ -176,9 +193,8 @@ test('Program editor: a mouse click after a Tab clears the focus ring', async ({
 test('Program editor: a mouse drag-select after a Tab clears the focus ring', async ({ page }) => {
   await boot(page, 'light');
   await tabIntoEditor(page);
-  const lines = page.locator('[data-testid="editor"] .view-line');
-  const first = (await lines.nth(0).boundingBox())!;
-  const second = (await lines.nth(1).boundingBox())!;
+  const first = await lineBox(page, 0);
+  const second = await lineBox(page, 1);
   await page.mouse.move(first.x + 2, first.y + first.height / 2);
   await page.mouse.down();
   await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2, { steps: 6 });
