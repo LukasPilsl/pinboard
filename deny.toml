@@ -1,0 +1,26 @@
+# cargo-deny configuration. Not legal advice; see docs/legal-audit.md.
+# Whole workspace (GPL-3.0 engine/desktop/discovery link permissive and MPL crates):
+#   cargo deny check licenses bans sources
+# Strict check that core/ (MIT OR Apache-2.0) has no copyleft dependency:
+#   cargo deny --manifest-path core/Cargo.toml check --config deny-core.toml licenses
+[graph]
+all-features = false
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+  "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+  "ISC", "Zlib", "Unicode-3.0", "Unlicense", "0BSD", "CC0-1.0",
+  "MPL-2.0",     # file-level copyleft (cssparser, selectors via Tauri); fine in the GPL-3.0 app
+  "GPL-3.0-only", # our own engine/desktop/discovery crates
+]
+# Workspace crates with no explicit expression are not expected; all declare one.
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

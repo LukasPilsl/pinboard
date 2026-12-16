@@ -8,3 +8,9 @@ desktop/ui/dist
 desktop/ui/shots
 desktop/src-tauri/gen
 desktop/src-tauri/binaries
+
+.DS_Store
+**/.DS_Store
+
+# Reference material (third-party datasheets, emulator sources): local only, never publish
+reference/

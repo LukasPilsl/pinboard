@@ -1,0 +1,10 @@
+# Strict policy for the MIT OR Apache-2.0 core crate: no copyleft of any kind.
+[graph]
+all-features = false
+
+[licenses]
+confidence-threshold = 0.9
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "Unicode-3.0", "Unlicense", "BSD-3-Clause", "ISC", "Zlib", "0BSD", "CC0-1.0"]
+
+[bans]
+multiple-versions = "allow"

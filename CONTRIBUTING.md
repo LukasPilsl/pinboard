@@ -4,6 +4,18 @@ Thanks for helping. Pinboard is a simulator, so most of the work is making the e
 hardware behave like the real chip and board. Start with [README.md](README.md) for what the
 app does, and [ROADMAP.md](ROADMAP.md) for what is planned.
 
+## Licensing of contributions and sign-off
+
+By contributing you agree that your work is licensed under the licence of the directory you
+change (table below: `core/` and `tools/board-art/` MIT OR Apache-2.0, everything else
+GPL-3.0-only, board art CC BY-SA 4.0). We use the
+[Developer Certificate of Origin](https://developercertificate.org): sign every commit with
+`git commit -s` (adds `Signed-off-by: Name <email>`). No CLA is required.
+
+Do not paste code from GPL projects (for example simavr) into `core/`, and do not add GPL or
+LGPL dependencies to `core/`. Check new crates with `cargo deny check licenses`. Please follow
+the [Code of Conduct](CODE_OF_CONDUCT.md). This section is not legal advice.
+
 ## Repository layout
 
 | Path | What lives there | License |

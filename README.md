@@ -130,5 +130,10 @@ Run the Rust tests from the repository root (see [CONTRIBUTING.md](CONTRIBUTING.
   bundle or link it.
 - Arduino and the Arduino logo are trademarks of Arduino. Pinboard is not endorsed by
   Arduino.
+- Full texts: [LICENSE](LICENSE) (GPL-3.0), [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE).
+  Dependencies: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Overview: [NOTICE](NOTICE).
+  Pre-publication review notes (not legal advice): [docs/legal-audit.md](docs/legal-audit.md).
+- **AI assistance:** much of this code was written with Claude (Anthropic) under human direction;
+  commits carry `Co-Authored-By` trailers.
 
 Contributions to `core/` must not add GPL dependencies. See [CONTRIBUTING.md](CONTRIBUTING.md).
