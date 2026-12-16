@@ -10,6 +10,11 @@ Licence map (not legal advice; the LICENSE files are authoritative):
   firmware/                   Example sketches; compiled .hex files contain the Arduino AVR core (LGPL-2.1-or-later)
                               and avr-libc (BSD-style). Source: https://github.com/arduino/ArduinoCore-avr (tag 1.8.6)
                               and https://github.com/avrdudes/avr-libc . See firmware/README.md.
+                              Eight of the .hex files (the Templates) are bundled in the installers; rebuild
+                              them with scripts/build-firmware.sh (reproducible, arduino:avr@1.8.6).
+                              Full texts: licenses/LGPL-2.1.txt (LGPL-2.1) and licenses/avr-libc-LICENSE.txt
+                              (avr-libc), both shipped in the app's licences folder; firmware/README.md
+                              (also shipped) gives the toolchain versions and the rebuild/source instructions.
   Third-party dependencies    see THIRD_PARTY_LICENSES.md
 
 Arduino(R) is a trademark of Arduino S.r.l. Pinboard is an independent project and is not affiliated

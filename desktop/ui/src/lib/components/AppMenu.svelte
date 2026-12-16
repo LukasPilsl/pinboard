@@ -1,14 +1,18 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight, FilePlus, FolderOpen, Save, LayoutTemplate, BookOpen, Cpu, Home } from '@lucide/svelte';
+  import { ChevronDown, ChevronRight, FilePlus, FolderOpen, Save, LayoutTemplate, BookOpen, Cpu, Home, Info } from '@lucide/svelte';
   import { Pencil, Copy, Clock } from '@lucide/svelte';
+  import { tick } from 'svelte';
   import Logo from './Logo.svelte';
+  import AboutDialog from './AboutDialog.svelte';
   import { dialogPickProject, TEMPLATES } from '../api';
   import { session } from '../project/session.svelte';
   import { ago } from '../project/recents';
 
   let { onhome: _onhome, ontemplate, onloadhex }: { onhome?: () => void; ontemplate?: (id: string) => void; onloadhex?: () => void } = $props();
   let open = $state(false);
+  let about = $state(false);
   let root: HTMLElement;
+  let trigger: HTMLButtonElement;
 
   const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 
@@ -17,6 +21,11 @@
   }
   function onkey(e: KeyboardEvent) {
     if (e.key === 'Escape') open = false;
+  }
+  async function closeAbout() {
+    about = false;
+    await tick();
+    trigger?.focus(); // the menu item that opened About is gone: return focus to the menu button
   }
   function pick(fn?: () => void) {
     open = false;
@@ -27,7 +36,7 @@
 <svelte:window onclick={onwindow} onkeydown={onkey} />
 
 <div class="wrap" bind:this={root}>
-  <button class="trigger" class:open data-testid="menu-button" aria-haspopup="menu" aria-expanded={open} onclick={() => (open = !open)}>
+  <button class="trigger" bind:this={trigger} class:open data-testid="menu-button" aria-haspopup="menu" aria-expanded={open} onclick={() => (open = !open)}>
     <Logo />
     <ChevronDown size={14} />
   </button>
@@ -64,9 +73,12 @@
       <button role="menuitem" data-testid="menu-load-hex" onclick={() => pick(onloadhex)}><Cpu size={16} />Load hex…</button>
       <div class="sep"></div>
       <button role="menuitem" data-testid="menu-home" onclick={() => pick(session.backToStart)}><Home size={16} />Back to start screen</button>
+      <button role="menuitem" data-testid="menu-about" onclick={() => pick(() => (about = true))}><Info size={16} />About Pinboard</button>
     </div>
   {/if}
 </div>
+
+{#if about}<AboutDialog onclose={closeAbout} />{/if}
 
 <style>
   .wrap {

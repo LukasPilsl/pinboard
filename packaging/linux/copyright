@@ -11,6 +11,18 @@ License: GPL-3
  The desktop application is licensed under the GNU General Public License,
  version 3. On Debian systems the full text is in /usr/share/common-licenses/GPL-3.
 
+Files: usr/lib/Pinboard/firmware/*
+Copyright: Arduino SA and contributors (Arduino AVR core 1.8.6);
+ avr-libc contributors (see avr-libc-LICENSE.txt)
+License: LGPL-2.1+
+ The example firmware images (.hex) contain the Arduino AVR core, licensed under
+ the GNU Lesser General Public License, version 2.1 or later, and avr-libc
+ (modified BSD). Corresponding source: https://github.com/arduino/ArduinoCore-avr
+ (tag 1.8.6) and https://github.com/avrdudes/avr-libc; rebuild with
+ scripts/build-firmware.sh. On Debian systems the full LGPL text is in
+ /usr/share/common-licenses/LGPL-2.1; it is also shipped as licenses/LGPL-2.1.txt
+ in the application's resource directory, together with avr-libc-LICENSE.txt.
+
 Files: core/*
 Copyright: 2026 Lukas Pilsl and the Pinboard contributors
 License: MIT or Apache-2.0

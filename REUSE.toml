@@ -16,6 +16,12 @@ SPDX-FileCopyrightText = "2026 Lukas Pilsl and the Pinboard contributors"
 SPDX-License-Identifier = "GPL-3.0-only"
 
 [[annotations]]
+path = ["licenses/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "Free Software Foundation, Inc.; AVR-LibC contributors (licence texts reproduced unmodified)"
+SPDX-License-Identifier = "LicenseRef-Licence-text"
+
+[[annotations]]
 path = ["boards/*/art.json", "tools/board-art/preview/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "Arduino (original design); adaptation 2026 Lukas Pilsl and the Pinboard contributors"

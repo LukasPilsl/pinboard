@@ -1,6 +1,9 @@
 //! Pinboard desktop shell (Tauri 2). Thin command glue; mock data until the
 //! `engine` crate lands.
 
+#[cfg(test)]
+#[path = "../build_support.rs"]
+mod build_support;
 mod circuit_cmds;
 
 use serde::Serialize;
@@ -82,6 +85,14 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // Installed builds: bundled boards/components/template firmware live in the resource dir.
+            if std::env::var_os("PINBOARD_DATA_DIR").is_none() {
+                if let Ok(res) = app.path().resource_dir() {
+                    if res.join("boards").is_dir() {
+                        std::env::set_var("PINBOARD_DATA_DIR", &res);
+                    }
+                }
+            }
             app.manage(state::Backend::with_defaults()?);
             sim_cmds::start_snapshot_pump(app.handle().clone());
             selftest::start(app.handle());

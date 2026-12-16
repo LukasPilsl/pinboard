@@ -200,14 +200,28 @@ pub fn data_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("PINBOARD_DATA_DIR") {
         return PathBuf::from(d);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        for a in exe.ancestors().skip(1) {
-            if a.join("boards").is_dir() {
-                return a.to_path_buf();
-            }
-        }
+    if let Some(d) = std::env::current_exe()
+        .ok()
+        .and_then(|e| data_dir_for_exe(&e))
+    {
+        return d;
     }
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+}
+
+/// First ancestor of `exe` that contains `boards/`, skipping Cargo target directories: tauri-build
+/// copies the bundled resources next to the dev binary (`target/<profile>`), and that partial copy
+/// must not shadow the repository root. A target dir is recognised by the `CACHEDIR.TAG` file
+/// cargo writes in it (so a repo under a directory named `target` or a custom `CARGO_TARGET_DIR`
+/// both work), checked on the candidate and its two parents.
+fn data_dir_for_exe(exe: &std::path::Path) -> Option<PathBuf> {
+    exe.ancestors().skip(1).find_map(|a| {
+        let in_target = a
+            .ancestors()
+            .take(3)
+            .any(|p| p.join("CACHEDIR.TAG").is_file());
+        (!in_target && a.join("boards").is_dir()).then(|| a.to_path_buf())
+    })
 }
 
 pub fn board_toml(data: &std::path::Path, board: &str) -> PathBuf {
@@ -217,6 +231,74 @@ pub fn board_toml(data: &std::path::Path, board: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Fresh scratch dir under the system temp dir.
+    fn scratch(name: &str) -> PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("pinboard-datadir-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn mk(p: &std::path::Path) {
+        std::fs::create_dir_all(p).unwrap();
+    }
+
+    fn tag(p: &std::path::Path) {
+        mk(p);
+        std::fs::write(
+            p.join("CACHEDIR.TAG"),
+            "Signature: 8a477f597d28d172789f06886806bc55\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn data_dir_repo_root() {
+        let r = scratch("repo");
+        mk(&r.join("boards"));
+        tag(&r.join("target"));
+        mk(&r.join("target/debug/boards")); // tauri-build's partial copy
+        let exe = r.join("target/debug/pinboard-desktop");
+        assert_eq!(data_dir_for_exe(&exe), Some(r.clone()));
+        let _ = std::fs::remove_dir_all(r);
+    }
+
+    #[test]
+    fn data_dir_repo_under_dir_named_target() {
+        let base = scratch("named");
+        let r = base.join("target/checkout");
+        mk(&r.join("boards"));
+        tag(&r.join("target"));
+        mk(&r.join("target/release/boards"));
+        let exe = r.join("target/release/pinboard-desktop");
+        assert_eq!(data_dir_for_exe(&exe), Some(r.clone()));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn data_dir_installed_bundle_inside_target() {
+        let t = scratch("bundle");
+        tag(&t);
+        let res = t.join("Pinboard.app/Contents/Resources");
+        mk(&res.join("boards"));
+        let exe = res.join("Pinboard"); // exe next to boards, as in the Linux layout
+        assert_eq!(data_dir_for_exe(&exe), Some(res));
+        let _ = std::fs::remove_dir_all(t);
+    }
+
+    #[test]
+    fn data_dir_custom_cargo_target_dir() {
+        let r = scratch("custom");
+        mk(&r.join("boards"));
+        let t = r.join("elsewhere/build-out");
+        tag(&t);
+        mk(&t.join("debug/boards"));
+        let exe = t.join("debug/pinboard-desktop");
+        assert_eq!(data_dir_for_exe(&exe), Some(r.clone()));
+        let _ = std::fs::remove_dir_all(r);
+    }
 
     #[test]
     fn panel_prefs_sanitized() {

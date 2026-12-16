@@ -1,0 +1,47 @@
+name: DCO
+
+# Developer Certificate of Origin (https://developercertificate.org/): every commit in a pull request
+# must carry a `Signed-off-by:` trailer that matches the commit author. Plain bash over `git log`,
+# no third-party action.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check Signed-off-by on every commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          bad=0
+          # Merge commits are exempt; bot-authored dependabot commits are signed off by the bot.
+          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            author=$(git log -1 --format='%an <%ae>' "$sha")
+            trailers=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha")
+            if grep -Fxq "$author" <<<"$trailers"; then
+              continue
+            fi
+            echo "::error::commit ${sha:0:12} ($(git log -1 --format=%s "$sha")) has no Signed-off-by matching its author: $author"
+            bad=1
+          done
+          if [ "$bad" -ne 0 ]; then
+            cat <<'MSG'
+
+          Every commit needs a DCO sign-off ("Signed-off-by: Name <email>") that matches the commit author.
+          Fix the last commit:        git commit --amend -s --no-edit
+          Fix every PR commit:        git rebase --signoff origin/main
+          Then update the PR branch:  git push --force-with-lease
+          Use `git commit -s` for future commits. See CONTRIBUTING.md.
+          MSG
+            exit 1
+          fi
+          echo "All commits are signed off."

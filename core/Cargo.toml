@@ -2,6 +2,7 @@
 name = "pinboard-core"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.94"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/lukaspilsl/pinboard"
 description = "Pinboard core: board definitions and AVR emulation. Part of Pinboard, a circuit simulator for Arduino boards. Not affiliated with Arduino."

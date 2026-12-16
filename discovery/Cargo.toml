@@ -2,6 +2,7 @@
 name = "pinboard-discovery"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.94"
 license = "GPL-3.0-only"
 repository = "https://github.com/lukaspilsl/pinboard"
 description = "Arduino pluggable-discovery tool that lists Pinboard virtual serial ports. Part of Pinboard, a circuit simulator for Arduino boards. Not affiliated with Arduino."

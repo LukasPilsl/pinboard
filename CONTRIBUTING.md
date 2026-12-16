@@ -10,7 +10,8 @@ By contributing you agree that your work is licensed under the licence of the di
 change (table below: `core/` and `tools/board-art/` MIT OR Apache-2.0, everything else
 GPL-3.0-only, board art CC BY-SA 4.0). We use the
 [Developer Certificate of Origin](https://developercertificate.org): sign every commit with
-`git commit -s` (adds `Signed-off-by: Name <email>`). No CLA is required.
+`git commit -s` (adds `Signed-off-by: Name <email>`). No CLA is required. CI (`dco.yml`) fails a pull request when a commit lacks a matching
+`Signed-off-by:`; fix it with `git commit --amend -s` or `git rebase --signoff origin/main`.
 
 Do not paste code from GPL projects (for example simavr) into `core/`, and do not add GPL or
 LGPL dependencies to `core/`. Check new crates with `cargo deny check licenses`. Please follow

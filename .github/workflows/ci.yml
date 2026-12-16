@@ -1,0 +1,139 @@
+name: CI
+
+# Inert until the repository has a GitHub remote. Nothing here needs secrets.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Weekly: also rebuilds the firmware fixtures (job "firmware", see firmware/README.md).
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: rust (${{ matrix.os }}, ${{ matrix.toolchain }})
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14, windows-latest]
+        # 1.94 is the declared rust-version of every crate (MSRV lane).
+        toolchain: [stable, '1.94']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.toolchain }}
+      - name: Linux system libraries (Tauri / WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop/ui/package-lock.json
+      - name: Build frontend (embedded by the desktop crate)
+        working-directory: desktop/ui
+        run: |
+          npm ci
+          npm run build
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: cargo test
+        id: test
+        shell: bash
+        # Known timing flakes are retried once by scripts/ci-test.sh (only the three known tests).
+        run: bash scripts/ci-test.sh
+
+  deny:
+    name: cargo deny
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-deny
+      - name: licenses, bans, sources (whole workspace, deny.toml)
+        run: cargo deny check
+      - name: core stays free of copyleft (MIT OR Apache-2.0)
+        run: cargo deny --manifest-path core/Cargo.toml check --config deny-core.toml licenses
+
+  gitleaks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  ui:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop/ui/package-lock.json
+      - name: Install, unit tests, build
+        working-directory: desktop/ui
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('desktop/ui/package-lock.json') }}
+      - name: Playwright (chromium)
+        working-directory: desktop/ui
+        env:
+          PB_PORT: '4173'
+          PB_BASE: http://localhost:4173
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-output
+          path: desktop/ui/shots/.pw
+          if-no-files-found: ignore
+
+  # Rebuilds the committed firmware fixtures from the .ino sources with a pinned core and uploads
+  # them as an artifact for comparison. Manual or weekly only; never gates a PR.
+  firmware:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+        with:
+          version: 1.6.0
+      - run: bash scripts/build-firmware.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-hex
+          path: |
+            firmware/out/*.hex
+            firmware/out/SHA256SUMS

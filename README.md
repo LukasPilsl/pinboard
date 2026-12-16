@@ -80,7 +80,48 @@ Blink/
 
 Build mode and simulation need no external tools.
 
-## Install and run from source
+## Install
+
+Pinboard is a circuit simulator for Arduino boards. Pre-release builds are attached to the
+[GitHub releases](https://github.com/lukaspilsl/pinboard/releases) of this repository. They are
+**not code-signed** yet, so each OS asks for a one-time confirmation on first launch. Check the
+download against `SHA256SUMS` from the same release. More detail: [docs/release.md](docs/release.md).
+
+**macOS** (`Pinboard_<version>_aarch64.dmg` for Apple silicon, `_x64.dmg` for Intel, `_universal.dmg` for both):
+open the dmg and drag Pinboard to Applications. On first launch right-click the app, choose
+**Open**, then **Open** again. If macOS still refuses ("is damaged" or "cannot be verified"), remove the
+quarantine flag and open it again:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Pinboard.app
+```
+
+**Windows** (`Pinboard_<version>_x64-setup.exe`): run the installer. If SmartScreen shows
+"Windows protected your PC", click **More info**, then **Run anyway**. Pinboard needs the Microsoft
+Edge WebView2 runtime (already part of Windows 11 and current Windows 10; the installer downloads it
+if missing). Connecting the Arduino IDE needs a virtual COM port pair driver, see
+[docs/serial-ports-research.md](docs/serial-ports-research.md).
+
+**Linux** (x86_64 and aarch64):
+
+```sh
+sudo apt install ./pinboard_*.deb          # Debian, Ubuntu and derivatives
+chmod +x Pinboard_*.AppImage && ./Pinboard_*.AppImage   # any distribution
+```
+
+### Build from source
+
+Needs Rust 1.94 or newer, Node.js 20 or newer, and the
+[Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS (on Linux:
+`libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf`).
+
+```sh
+cd desktop/ui
+npm ci
+npm run tauri:build     # installers for your OS in target/release/bundle/
+```
+
+### Run from source
 
 ```sh
 cd desktop/ui
@@ -138,6 +179,7 @@ Run the Rust tests from the repository root (see [CONTRIBUTING.md](CONTRIBUTING.
   Arduino. Arduino and the Arduino logo are trademarks of Arduino; they are named here only to
   say which boards Pinboard simulates.
 - Full texts: [LICENSE](LICENSE) (GPL-3.0), [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE).
+  Bundled firmware: [licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt), [licenses/avr-libc-LICENSE.txt](licenses/avr-libc-LICENSE.txt).
   Dependencies: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Overview: [NOTICE](NOTICE).
   Pre-publication review notes (not legal advice): [docs/legal-audit.md](docs/legal-audit.md).
 - **AI assistance:** much of this code was written with Claude (Anthropic) under human direction;
