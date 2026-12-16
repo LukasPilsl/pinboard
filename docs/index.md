@@ -1,5 +1,7 @@
 # Pinboard documentation
 
+Pinboard — a circuit simulator for Arduino boards. Not affiliated with Arduino.
+
 Start with [the README](../README.md) for what Pinboard is and how to run it. This page lists the
 technical documentation by topic. Files marked **legacy** describe the earlier egui app, which the Tauri UI replaced.
 They are kept for their design and engine notes.

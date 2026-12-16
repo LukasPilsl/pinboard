@@ -20,8 +20,9 @@ export const R_SMD = 0.3;
 export const SILK = { color: '#f2f6f7', opacity: 0.8, stroke: 0.24 };
 /**
  * Label sizes snap to two steps so type reads as one family. Source sizes in art.json cluster at
- * 1.27-1.68 mm (section/pin captions) and 2.18-3.18 mm (Arduino.org/www urls, then the board name at 2.79+);
- * 2.6 splits the url line from the identity text, so only the board name gets the large step.
+ * 0.8-1.7 mm (section/pin captions) and 3.17 mm (the board name, UNO R3 / MEGA 2560 R3). The generator
+ * drops brand strings (Arduino, URLs, TM, origin marking), so no url line is left; 2.6 separates the
+ * board name from the captions, so only the board name gets the large step.
  */
 export const LABEL_LARGE = 2.0;
 export const LABEL_SMALL = 1.3;
@@ -118,13 +119,8 @@ const KEEP = new Set([
   'ANALOG IN',
   'DIGITAL',
   'POWER',
-  'ARDUINO',
-  'UNO',
+  'UNO R3',
   'MEGA 2560',
-  'WWW.ARDUINO.CC',
-  'ARDUINO.ORG',
-  'MADE IN',
-  'ITALY',
   'ICSP',
   'L',
   'TX',

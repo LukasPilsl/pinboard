@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/lukaspilsl/pinboard"
-description = "Generates Pinboard board art (art.json) from the official Arduino Eagle design files"
+description = "Generates Pinboard board art (art.json) from the official Arduino Eagle design files. Part of Pinboard, a circuit simulator for Arduino boards. Not affiliated with Arduino."
+authors = ["Lukas Pilsl and the Pinboard contributors"]
 publish = false
 
 [dependencies]

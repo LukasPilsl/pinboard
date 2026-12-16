@@ -6,17 +6,17 @@ SPDX-PackageDownloadLocation = "https://github.com/lukaspilsl/pinboard"
 [[annotations]]
 path = ["core/**", "tools/board-art/**"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 The Pinboard contributors"
+SPDX-FileCopyrightText = "2026 Lukas Pilsl and the Pinboard contributors"
 SPDX-License-Identifier = "MIT OR Apache-2.0"
 
 [[annotations]]
 path = ["engine/**", "discovery/**", "desktop/**", "scripts/**", "firmware/**", "docs/**", "components/**", "boards/*/board.toml", "*.md", "Cargo.toml", "Cargo.lock", "deny*.toml", ".gitignore", ".github/**"]
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 The Pinboard contributors"
+SPDX-FileCopyrightText = "2026 Lukas Pilsl and the Pinboard contributors"
 SPDX-License-Identifier = "GPL-3.0-only"
 
 [[annotations]]
 path = ["boards/*/art.json", "tools/board-art/preview/**"]
 precedence = "override"
-SPDX-FileCopyrightText = "Arduino (original design); adaptation 2026 The Pinboard contributors"
+SPDX-FileCopyrightText = "Arduino (original design); adaptation 2026 Lukas Pilsl and the Pinboard contributors"
 SPDX-License-Identifier = "CC-BY-SA-4.0"

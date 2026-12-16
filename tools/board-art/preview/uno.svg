@@ -269,7 +269,6 @@
 <text x="49.989" y="49.01" font-size="1.2192" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 49.989 49.01)">A0</text>
 <text x="50.546" y="47.244" font-size="2.0111999999999997" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 50.546 47.244)">ANALOG IN</text>
 <text x="39.152" y="8.926" font-size="2.0111999999999997" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 39.152 8.926)">DIGITAL</text>
-<text x="40.64" y="15.24" font-size="3.3528" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 40.64 15.24)">Arduino</text>
 <text x="23.017" y="4.178" font-size="1.7064" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-270 23.017 4.178)">AREF</text>
 <text x="61.246" y="23.396" font-size="1.524" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 61.246 23.396)">1</text>
 <text x="25.673" y="4.203" font-size="1.7064" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-270 25.673 4.203)">GND</text>
@@ -277,10 +276,9 @@
 <text x="64.262" y="9.906" font-size="1.7064" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-90 64.262 9.906)">RX</text>
 <text x="31.115" y="16.383" font-size="0.9755999999999999" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-180 31.115 16.383)">TX</text>
 <text x="29.591" y="19.685" font-size="0.9755999999999999" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 29.591 19.685)">RX</text>
-<text x="40.64" y="19.05" font-size="3.8099999999999996" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 40.64 19.05)">UNO</text>
+<text x="40.64" y="19.05" font-size="3.8099999999999996" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 40.64 19.05)">UNO R3</text>
 <text x="33.274" y="48.895" font-size="1.7064" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-90 33.274 48.895)">RESET</text>
 <text x="36.068" y="49.022" font-size="1.7064" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-90 36.068 49.022)">3V3</text>
-<text x="56.515" y="13.335" font-size="1.2192" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 56.515 13.335)">TM</text>
 <text x="52.529" y="49.01" font-size="1.2192" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 52.529 49.01)">A1</text>
 <text x="55.069" y="49.01" font-size="1.2192" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 55.069 49.01)">A2</text>
 <text x="57.609" y="49.01" font-size="1.2192" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 57.609 49.01)">A3</text>
@@ -309,7 +307,6 @@
 <text x="56.388" y="6.731" font-size="1.3416000000000001" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-90 56.388 6.731)">#</text>
 <text x="48.895" y="6.731" font-size="1.3416000000000001" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-90 48.895 6.731)">#</text>
 <text x="39.624" y="6.731" font-size="1.3416000000000001" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-90 39.624 6.731)">#</text>
-<text x="32.512" y="21.336" font-size="2.6208" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 32.512 21.336)">www.arduino.cc</text>
 <text x="31.115" y="48.895" font-size="1.7064" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-90 31.115 48.895)">IOREF</text>
 <text x="62.04" y="28.538" font-size="1.524" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-90 62.04 28.538)">ICSP</text>
 <text x="60.96" y="17.399" font-size="1.7064" font-family="sans-serif" fill="#f2f2f2" transform="rotate(-0 60.96 17.399)">ON</text>

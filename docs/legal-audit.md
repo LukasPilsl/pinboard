@@ -55,6 +55,8 @@ Status tags used below: **verified** = re-checked in the final pass with the com
 
 Not brand strings, checked and left alone: `desktop/ui/src/lib/api.ts:19-20` and `StartScreen.svelte:16` show "Arduino Uno" / "Arduino Mega 2560" as board names in the UI (nominative use, see section 4). `core/src/art.rs:143` and `NOTICE-art.md` are attribution.
 
+**D1 colour note:** the board body teal (real-board colour) is left as is. The `#00979D` family is also Arduino's brand teal, and the UI accent is `#00757b`/`#35b8bd` with logo teal `#00979D`. Decision: keep. A colour alone is not protectable; only the combination with the Arduino logo or wordmark would be, and both are now gone from the art.
+
 **Note on the on-canvas subset:** `BoardArt.svelte:44` draws only labels that pass `keepLabel`, and it also hides labels near LEDs (`nearLed`, not checked). The data and the previews still carry `TM`, so removing the strings in the generator is the complete fix.
 
 ### SHOULD fix
@@ -140,7 +142,7 @@ Quotes below are from the Arduino trademark page as read in the first pass (http
 ### "Pinboard"
 
 - pinboard.in (Maciej Ceglowski) is a well-known social bookmarking service; "pinboard" is also a generic word (corkboard) and Pinterest-style usage. A search-engine query in the first pass found no record of a PINBOARD mark for pinboard.in (inconclusive: search engine only, not a register search; **not re-run**). Closest hit: PINGBOARD (Pingboard, Inc., classes 9/42), a different spelling. **Check yourself** at https://tmsearch.uspto.gov and https://euipo.europa.eu/eSearch for "PINBOARD" in classes 9 and 42 before you invest in a brand.
-- Different field (electronics simulator vs bookmarking), so confusion risk looks low, but search-engine collision is certain. Recommendation: keep the name for the repository and add a tagline "Pinboard: Arduino circuit simulator" everywhere (GitHub description, README subtitle). Renaming is cheap now, expensive later: it is decision D2. The GitHub repo name cannot be checked from here (it only matters that the account owns it). crates.io: `pinboard-core` 404 (first pass; not re-run).
+- Different field (electronics simulator vs bookmarking), so confusion risk looks low, but search-engine collision is certain. Recommendation: keep the name for the repository and use the adopted tagline "Pinboard — a circuit simulator for Arduino boards" everywhere (GitHub description, README subtitle). The "for" makes the Arduino reference referential, which is the form Arduino's policy asks for (the mark follows a referential phrase). Renaming is cheap now, expensive later: it is decision D2. The GitHub repo name cannot be checked from here (it only matters that the account owns it). crates.io: `pinboard-core` 404 (first pass; not re-run).
 - Counsel: only if you plan a registered mark or commercial distribution.
 
 ## 5. Privacy and secrets

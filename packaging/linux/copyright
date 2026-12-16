@@ -6,13 +6,13 @@ Comment: Third-party components (Rust crates, web libraries, fonts, board and
  project licence files shipped with the application.
 
 Files: *
-Copyright: Pinboard contributors
+Copyright: 2026 Lukas Pilsl and the Pinboard contributors
 License: GPL-3
  The desktop application is licensed under the GNU General Public License,
  version 3. On Debian systems the full text is in /usr/share/common-licenses/GPL-3.
 
 Files: core/*
-Copyright: Pinboard contributors
+Copyright: 2026 Lukas Pilsl and the Pinboard contributors
 License: MIT or Apache-2.0
  The core crate (CPU and board model, no GUI) is dual licensed under the MIT licence or the Apache
  Licence, version 2.0, at your option. On Debian systems the Apache text is in
@@ -20,7 +20,7 @@ License: MIT or Apache-2.0
 
 Files: boards/*/art.json
 Copyright: Arduino (original board design, arduino.cc)
- Pinboard contributors (adaptation)
+ 2026 Lukas Pilsl and the Pinboard contributors (adaptation)
 License: CC-BY-SA-4.0
  The board art is a derived work of the Arduino Rev3 hardware design files, licensed under the
  Creative Commons Attribution-ShareAlike 4.0 International License. It is compiled into the
@@ -31,7 +31,7 @@ License: CC-BY-SA-4.0
 License: MIT
  MIT License
  .
- Copyright (c) 2026 The Pinboard contributors
+ Copyright (c) 2026 Lukas Pilsl and the Pinboard contributors
  .
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal

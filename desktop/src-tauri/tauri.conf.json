@@ -26,6 +26,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "shortDescription": "Pinboard — a circuit simulator for Arduino boards",
+    "longDescription": "Pinboard — a circuit simulator for Arduino boards. Open source; not affiliated with or endorsed by Arduino.",
     "icon": ["icons/icon.png"],
     "externalBin": ["binaries/pinboard-discovery", "binaries/pinboard-monitor"],
     "linux": {

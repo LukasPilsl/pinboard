@@ -58,8 +58,10 @@ fn art_has_expected_parts() {
             assert!(has(k), "{b} has no {k:?}");
         }
         assert!(
-            art.labels.iter().any(|l| l.text == "Arduino"),
-            "{b} name text"
+            art.labels
+                .iter()
+                .any(|l| l.text.contains("2560") || l.text == "UNO R3"),
+            "{b} model label"
         );
         assert!(art.layers.iter().any(|l| l.kind == LayerKind::BoardFill));
     }

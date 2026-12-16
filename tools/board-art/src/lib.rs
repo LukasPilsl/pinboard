@@ -238,6 +238,30 @@ fn part_shapes(kind: PartKind, value: &str, package: &str, b: [f64; 4]) -> Vec<S
     }
 }
 
+/// Brand filter for silkscreen text: Arduino's name, URLs, the trademark sign and the origin
+/// marking are not drawn (decision D1, see docs/legal-audit.md B4). `None` drops the label; the
+/// bare model word `UNO` becomes the neutral designation `UNO R3`. `board-art`'s tests assert that
+/// no brand string reaches `art.json`, so a new one cannot come back unnoticed.
+fn brand_free(text: &str) -> Option<String> {
+    let t = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let up = t.to_ascii_uppercase();
+    // Same rules as the art.json matcher in tests/brand_free.rs: substrings for the name, URL and
+    // origin marking, and `TM` as a whole word (case-insensitive) anywhere in the label.
+    let dropped = up.contains("ARDUINO")
+        || up.contains("WWW.")
+        || up.contains("MADE IN")
+        || up.contains("ITALY")
+        || t.split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.eq_ignore_ascii_case("TM"));
+    if dropped {
+        None
+    } else if up == "UNO" {
+        Some("UNO R3".to_string())
+    } else {
+        Some(text.to_string())
+    }
+}
+
 fn skip_element(name: &str, package: &str) -> bool {
     matches!(package, "FIDUCIA-MOUNT" | "SJ" | "TP-SP" | "FRAME") || name == "ORIGIN"
 }
@@ -277,8 +301,8 @@ fn outline(plain: &Node) -> Result<Vec<[f64; 2]>, String> {
 /// Generate the art for `which` ("uno" or "mega2560") from the text of its `.brd`.
 pub fn generate(brd: &str, which: &str) -> Result<BoardArt, String> {
     let (title, file) = match which {
-        "uno" => ("ARDUINO UNO", "UNO-TH_Rev3e.brd"),
-        "mega2560" => ("ARDUINO MEGA 2560", "MEGA2560_Rev3e.brd"),
+        "uno" => ("UNO R3", "UNO-TH_Rev3e.brd"),
+        "mega2560" => ("MEGA 2560 R3", "MEGA2560_Rev3e.brd"),
         o => return Err(format!("unknown board {o}, expected uno or mega2560")),
     };
     let root = xml::parse(brd)?;
@@ -375,9 +399,12 @@ pub fn generate(brd: &str, which: &str) -> Result<BoardArt, String> {
                 });
             }
             "text" if !n.text.is_empty() && !n.text.starts_with('>') => {
+                let Some(text) = brand_free(&n.text) else {
+                    continue;
+                };
                 let c = flip(&[n.num("x").unwrap_or(0.0), n.num("y").unwrap_or(0.0)]);
                 labels.push(ArtLabel {
-                    text: n.text.clone(),
+                    text,
                     x_mm: c[0],
                     y_mm: c[1],
                     size_mm: r3(n.num("size").unwrap_or(1.27)),
@@ -674,6 +701,37 @@ mod tests {
         let xf = Xf::new(0.0, 0.0, 270.0, 0.0);
         let p = xf.pt(1.0, 2.0);
         assert_eq!(p, [2.0, 1.0]); // wy = -1, flipped with h = 0 gives +1
+    }
+
+    #[test]
+    fn brand_free_drops_brand_and_keeps_model_labels() {
+        for s in [
+            "Arduino",
+            "ARDUINO",
+            "Arduino.org",
+            "www.arduino.cc",
+            "TM",
+            "tm",
+            "MADE IN",
+            "ITALY",
+        ] {
+            assert_eq!(brand_free(s), None, "{s:?} must be dropped");
+        }
+        for s in [
+            "UNO R3",
+            "MEGA 2560",
+            "ICSP",
+            "ON",
+            "RESET",
+            "DIGITAL",
+            "ANALOG IN",
+            "TX",
+            "RX",
+        ] {
+            assert_eq!(brand_free(s).as_deref(), Some(s), "{s:?} must be kept");
+        }
+        // The bare model word becomes the neutral designation.
+        assert_eq!(brand_free("UNO").as_deref(), Some("UNO R3"));
     }
 
     #[test]

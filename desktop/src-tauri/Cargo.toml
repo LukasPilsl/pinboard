@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
 repository = "https://github.com/lukaspilsl/pinboard"
-description = "Pinboard desktop app (Tauri 2)"
+description = "Pinboard desktop app (Tauri 2). Part of Pinboard, a circuit simulator for Arduino boards. Not affiliated with Arduino."
+authors = ["Lukas Pilsl and the Pinboard contributors"]
 build = "build.rs"
 
 [build-dependencies]

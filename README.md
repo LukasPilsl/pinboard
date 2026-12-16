@@ -2,6 +2,8 @@
 
 # Pinboard
 
+**Pinboard — a circuit simulator for Arduino boards.** Independent open-source project, not affiliated with Arduino.
+
 Pinboard is an open-source desktop Arduino simulator for learning and professional use.
 Pick a board, build a circuit on a breadboard, and run a sketch on a simulated
 ATmega328P (Arduino Uno) or ATmega2560 (Arduino Mega 2560). The CPU, timers and serial
@@ -128,8 +130,9 @@ Run the Rust tests from the repository root (see [CONTRIBUTING.md](CONTRIBUTING.
   are in [NOTICE-art.md](NOTICE-art.md).
 - **`arduino-cli`** is GPL-3.0. Pinboard runs it as a separate program and does not
   bundle or link it.
-- Arduino and the Arduino logo are trademarks of Arduino. Pinboard is not endorsed by
-  Arduino.
+- Pinboard is an independent project. It is not affiliated with, endorsed by or sponsored by
+  Arduino. Arduino and the Arduino logo are trademarks of Arduino; they are named here only to
+  say which boards Pinboard simulates.
 - Full texts: [LICENSE](LICENSE) (GPL-3.0), [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE).
   Dependencies: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Overview: [NOTICE](NOTICE).
   Pre-publication review notes (not legal advice): [docs/legal-audit.md](docs/legal-audit.md).
