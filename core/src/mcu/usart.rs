@@ -128,6 +128,8 @@ impl Usart {
         Self::new_with_handle(index, variant).0
     }
 
+    // One address range by design: `addresses()` returns a list of ranges.
+    #[allow(clippy::single_range_in_vec_init)]
     pub fn new_with_handle(index: u8, variant: UsartVariant) -> (Self, UsartHandle) {
         let (base, rx, udre, tx) = match variant {
             UsartVariant::Atmega328p => (

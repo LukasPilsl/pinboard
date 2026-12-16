@@ -111,6 +111,8 @@ pub struct Adc {
 impl Adc {
     /// `aref` and `avcc` are the external reference voltages in volts (the Arduino defaults
     /// are 5.0 V for both). The internal references are fixed by the chip.
+    // One address range by design: `addresses()` returns a list of ranges.
+    #[allow(clippy::single_range_in_vec_init)]
     pub fn new(variant: AdcVariant, aref: f32, avcc: f32) -> Adc {
         Adc {
             variant,

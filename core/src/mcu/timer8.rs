@@ -505,11 +505,8 @@ impl Peripheral for Timer8 {
     fn tick(&mut self, cycles: u32, ctx: &mut Ctx) {
         let total = self.psc as u64 + cycles as u64;
         let d = self.divisor() as u64;
-        let ticks = if d == 0 {
-            0
-        } else {
-            total / d - self.psc as u64 / d
-        };
+        // `d == 0` (prescaler stopped) yields no ticks; `checked_div` is `None` exactly then.
+        let ticks = total.checked_div(d).map_or(0, |q| q - self.psc as u64 / d);
         self.psc = (total % 1024) as u16;
         if ticks > 0 {
             self.advance(ticks, ctx);

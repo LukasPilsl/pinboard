@@ -126,6 +126,8 @@ pub struct Twi {
 
 impl Twi {
     /// `vector` is the TWI vector of the chip (`VEC_TWI`: 24 on the 328P, 39 on the 2560).
+    // One address range by design: `addresses()` returns a list of ranges.
+    #[allow(clippy::single_range_in_vec_init)]
     pub fn new(bus: TwiBus, vector: u8) -> Self {
         Twi {
             ranges: [TWBR..=TWAMR],

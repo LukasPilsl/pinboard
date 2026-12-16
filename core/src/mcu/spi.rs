@@ -124,6 +124,8 @@ pub struct Spi {
 
 impl Spi {
     /// `vector` is the SPI transfer-complete vector of the chip (see module docs).
+    // One address range by design: `addresses()` returns a list of ranges.
+    #[allow(clippy::single_range_in_vec_init)]
     pub fn new(bus: SpiBus, vector: u8) -> Self {
         Spi {
             ranges: [SPCR..=SPDR],

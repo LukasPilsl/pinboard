@@ -28,6 +28,8 @@ struct Counter {
 }
 
 impl Counter {
+    // One address range by design: `addresses()` returns a list of ranges.
+    #[allow(clippy::single_range_in_vec_init)]
     fn new(addr: u16, vector: u8, log: Log) -> Self {
         Counter {
             addrs: [addr..=addr],

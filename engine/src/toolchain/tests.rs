@@ -3,7 +3,9 @@
 
 use super::compile::*;
 use super::diagnostics::{self, Severity};
-use super::locate::{self, CliSource, SearchEnv};
+use super::locate;
+#[cfg(unix)]
+use super::locate::{CliSource, SearchEnv};
 use super::sketch;
 use super::{FQBN_MEGA2560, FQBN_UNO};
 use pinboard_core::board::Board;
@@ -11,6 +13,7 @@ use pinboard_core::cpu::Cpu;
 use pinboard_core::hex;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 // Real outputs of arduino-cli 1.2.0 (German locale), paths shortened.

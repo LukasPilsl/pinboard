@@ -705,8 +705,8 @@ pub fn solve(
             a: vec![vec![0.0; m]; m],
             rhs: vec![0.0; m],
         };
-        for i in 0..m {
-            sys.a[i][i] += GMIN;
+        for (i, row) in sys.a.iter_mut().enumerate() {
+            row[i] += GMIN;
         }
         for (k, e) in elements.iter().enumerate() {
             let P { g, g2, v: pv, v2 } = gs[k];
