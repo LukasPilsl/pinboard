@@ -121,7 +121,7 @@
   .chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
   .chip i.on { background: var(--success); }
   .chip i.off { background: var(--warn); }
-  .panel { position: absolute; right: 0; bottom: 22px; width: 360px; padding: 14px 16px; background: var(--surface); color: var(--text); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); font-size: var(--fs-sm); line-height: 1.45; z-index: 20; white-space: normal; }
+  .panel { position: absolute; right: 0; bottom: 22px; width: 360px; max-width: calc(100vw - 16px); padding: 14px 16px; background: var(--surface); color: var(--text); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); font-size: var(--fs-sm); line-height: 1.45; z-index: 20; white-space: normal; }
   h3 { margin: 0 0 6px; font-size: 14px; }
   p { margin: 8px 0; color: var(--text-2); }
   .lead { color: var(--text); }

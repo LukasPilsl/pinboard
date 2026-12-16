@@ -1367,6 +1367,14 @@ mod tests {
                 p
             };
             let stop = std::sync::atomic::AtomicBool::new(false);
+            // Sets `stop` on drop, so a panic anywhere below still ends the poll thread and the
+            // scope can join it (otherwise a failing assert would hang the test forever).
+            struct StopOnDrop<'a>(&'a std::sync::atomic::AtomicBool);
+            impl Drop for StopOnDrop<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+            }
             std::thread::scope(|sc| {
                 sc.spawn(|| {
                     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1374,20 +1382,32 @@ mod tests {
                         std::thread::sleep(Duration::from_millis(5));
                     }
                 });
-                let up = cli_cmd(&[
-                    "upload",
-                    "-p",
-                    &port,
-                    "--protocol",
-                    "pinboard",
-                    "-b",
-                    fqbn,
-                    "--input-file",
-                    hex.to_str().unwrap(),
-                    "-v",
-                ])
-                .output()
-                .unwrap();
+                let _stop_guard = StopOnDrop(&stop);
+                let upload = || {
+                    cli_cmd(&[
+                        "upload",
+                        "-p",
+                        &port,
+                        "--protocol",
+                        "pinboard",
+                        "-b",
+                        fqbn,
+                        "--input-file",
+                        hex.to_str().unwrap(),
+                        "-v",
+                    ])
+                    .output()
+                    .unwrap()
+                };
+                let mut up = upload();
+                // Known arduino-cli race (~2.5-5%): upload can report "port not found" even though
+                // discovery already sent `add`. Retry once, and only for that error.
+                if !up.status.success()
+                    && String::from_utf8_lossy(&up.stderr).contains("port not found")
+                {
+                    eprintln!("== note: {board}: upload hit 'port not found' race, retrying once");
+                    up = upload();
+                }
                 eprintln!(
                     "== upload {board}: {:?}\n{}{}",
                     up.status,
@@ -1432,7 +1452,6 @@ mod tests {
                 let _ = mon.kill();
                 let _ = mon.wait();
                 let got = String::from_utf8_lossy(&rd.join().unwrap()).into_owned();
-                stop.store(true, std::sync::atomic::Ordering::SeqCst);
                 eprintln!("== monitor {board} @{baud} received: {got:?}");
                 assert!(
                     got.contains("pinboard-echo-42"),
