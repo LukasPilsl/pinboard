@@ -58,14 +58,112 @@ pub struct SerialConfig {
     pub discovery_bin: Option<PathBuf>,
 }
 
+/// Drops a trailing YAML comment: a `#` at the start of the text or after whitespace.
+fn strip_comment(s: &str) -> &str {
+    let mut prev_ws = true;
+    for (i, c) in s.char_indices() {
+        if c == '#' && prev_ws {
+            return &s[..i];
+        }
+        prev_ws = c.is_whitespace();
+    }
+    s
+}
+
+/// One YAML scalar after `key:`. A quoted value is taken up to its closing quote (a doubled
+/// `''` is one `'` in single quotes), so `#` inside it is kept and anything after it is a
+/// comment. An unquoted value stops at a ` #` comment. Unterminated quotes give "".
+fn yaml_scalar(raw: &str) -> String {
+    let s = raw.trim_start();
+    match s.chars().next() {
+        Some(q @ ('"' | '\'')) => {
+            let body = &s[1..];
+            let mut out = String::new();
+            let mut it = body.char_indices();
+            while let Some((i, c)) = it.next() {
+                if c == q {
+                    if q == '\'' && body[i + 1..].starts_with('\'') {
+                        out.push('\'');
+                        it.next();
+                        continue;
+                    }
+                    return out;
+                }
+                out.push(c);
+            }
+            String::new()
+        }
+        _ => strip_comment(s).trim().to_string(),
+    }
+}
+
+/// `directories.user` from the Arduino IDE 2.x config (`<home>/.arduinoIDE/arduino-cli.yaml`).
+/// Minimal line scan, no YAML dependency: the `user:` key indented under a top-level
+/// `directories:` block. The value may be quoted or unquoted, may carry a trailing comment,
+/// and a leading `~/` (or a lone `~`) expands to `home`. `~user` paths are not expanded and
+/// fall back to the default (None).
+fn ide_sketchbook(home: &std::path::Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(home.join(".arduinoIDE/arduino-cli.yaml")).ok()?;
+    let mut in_dirs = false;
+    for line in text.lines() {
+        if line.trim().is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        if !line.starts_with([' ', '\t']) {
+            in_dirs = strip_comment(line).trim_end() == "directories:";
+            continue;
+        }
+        if in_dirs {
+            if let Some(rest) = line.trim().strip_prefix("user:") {
+                let v = yaml_scalar(rest);
+                if v.is_empty() {
+                    return None;
+                }
+                if v == "~" {
+                    return Some(home.to_path_buf());
+                }
+                if let Some(sub) = v.strip_prefix("~/") {
+                    return Some(home.join(sub));
+                }
+                if v.starts_with('~') {
+                    return None;
+                }
+                return Some(PathBuf::from(v));
+            }
+        }
+    }
+    None
+}
+
+/// Arduino sketchbook: `PINBOARD_SKETCHBOOK` > the IDE's configured folder > OS default
+/// (Linux `~/Arduino`; macOS and Windows `~/Documents/Arduino`).
+fn resolve_sketchbook(
+    override_dir: Option<&str>,
+    home: Option<&str>,
+    linux: bool,
+) -> Option<PathBuf> {
+    if let Some(o) = override_dir {
+        return Some(PathBuf::from(o));
+    }
+    let home = PathBuf::from(home?);
+    Some(ide_sketchbook(&home).unwrap_or_else(|| {
+        if linux {
+            home.join("Arduino")
+        } else {
+            home.join("Documents/Arduino")
+        }
+    }))
+}
+
 impl SerialConfig {
     pub fn from_env() -> Self {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let home = env("HOME").or_else(|| env("USERPROFILE"));
-        let sketchbook = env("PINBOARD_SKETCHBOOK").map(PathBuf::from).or_else(|| {
-            home.as_ref()
-                .map(|h| PathBuf::from(h).join("Documents/Arduino"))
-        });
+        let sketchbook = resolve_sketchbook(
+            env("PINBOARD_SKETCHBOOK").as_deref(),
+            home.as_deref(),
+            cfg!(target_os = "linux"),
+        );
         let ports_dir = pstate::default_dir(
             env("PINBOARD_PORTS_DIR").as_deref(),
             env("XDG_CONFIG_HOME").as_deref(),
@@ -1170,5 +1268,99 @@ mod tests {
             });
         }
         eprintln!("OK: arduino-cli upload + monitor echo, uno and mega");
+    }
+}
+
+#[cfg(test)]
+mod sketchbook_tests {
+    use super::*;
+
+    fn home_with_yaml(yaml: Option<&str>) -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        if let Some(y) = yaml {
+            std::fs::create_dir(d.path().join(".arduinoIDE")).unwrap();
+            std::fs::write(d.path().join(".arduinoIDE/arduino-cli.yaml"), y).unwrap();
+        }
+        d
+    }
+    fn sb(h: &tempfile::TempDir, ov: Option<&str>, linux: bool) -> PathBuf {
+        resolve_sketchbook(ov, h.path().to_str(), linux).unwrap()
+    }
+
+    #[test]
+    fn os_defaults() {
+        let h = home_with_yaml(None);
+        assert_eq!(sb(&h, None, true), h.path().join("Arduino"));
+        // macOS and Windows: unchanged from the verified behaviour.
+        assert_eq!(sb(&h, None, false), h.path().join("Documents/Arduino"));
+        assert_eq!(resolve_sketchbook(None, None, true), None);
+    }
+
+    #[test]
+    fn ide_config_beats_default_and_env_beats_ide() {
+        let h = home_with_yaml(Some(
+            "board_manager:\n  additional_urls: []\ndirectories:\n  data: /x/data\n  user: \"/x/My Sketches\"\n",
+        ));
+        assert_eq!(sb(&h, None, true), PathBuf::from("/x/My Sketches"));
+        assert_eq!(sb(&h, None, false), PathBuf::from("/x/My Sketches"));
+        assert_eq!(sb(&h, Some("/env/sb"), true), PathBuf::from("/env/sb"));
+    }
+
+    #[test]
+    fn ide_yaml_edge_cases() {
+        // `user:` outside `directories:` is ignored; missing key falls back.
+        let h = home_with_yaml(Some("logging:\n  user: nope\ndirectories:\n  data: /d\n"));
+        assert_eq!(sb(&h, None, true), h.path().join("Arduino"));
+        let h = home_with_yaml(Some("directories:\n    user: '/single'\nother:\n  x: 1\n"));
+        assert_eq!(sb(&h, None, false), PathBuf::from("/single"));
+        let h = home_with_yaml(Some("directories:\n  user:\n"));
+        assert_eq!(sb(&h, None, false), h.path().join("Documents/Arduino"));
+    }
+
+    #[test]
+    fn ide_yaml_comments_quotes_and_tilde() {
+        let cases: &[(&str, &str)] = &[
+            // Trailing comments after unquoted and quoted values.
+            ("directories:\n  user: /x/Sk # mine\n", "/x/Sk"),
+            ("directories:\n  user: \"/x/Sk\" # mine\n", "/x/Sk"),
+            ("directories:\n  user: '/x/Sk' # mine\n", "/x/Sk"),
+            // A `#` inside quotes is part of the path; without whitespace it is too.
+            ("directories:\n  user: \"/x/Sk#1\"\n", "/x/Sk#1"),
+            ("directories:\n  user: \"/x/Sk #1\" # c\n", "/x/Sk #1"),
+            ("directories:\n  user: /x/Sk#1\n", "/x/Sk#1"),
+            // A `#` that starts the value is a comment, so the value is empty (default).
+            ("directories:\n  user: # c\n", ""),
+            // Comment on the `directories:` line itself, and CRLF line endings.
+            ("directories: # c\r\n  user: /x/Sk\r\n", "/x/Sk"),
+            ("directories:\r\n  user: \"/x/Sk\" # c\r\n", "/x/Sk"),
+            // Unterminated quote is treated as empty (default).
+            ("directories:\n  user: \"/x/Sk\n", ""),
+        ];
+        for (yaml, want) in cases {
+            let h = home_with_yaml(Some(yaml));
+            let got = sb(&h, None, true);
+            if want.is_empty() {
+                assert_eq!(got, h.path().join("Arduino"), "yaml: {yaml:?}");
+            } else {
+                assert_eq!(got, PathBuf::from(want), "yaml: {yaml:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn ide_yaml_tilde_expansion() {
+        let h = home_with_yaml(Some("directories:\n  user: ~/Sketches\n"));
+        assert_eq!(sb(&h, None, true), h.path().join("Sketches"));
+        let h = home_with_yaml(Some("directories:\n  user: \"~/My Sketches\" # c\n"));
+        assert_eq!(sb(&h, None, false), h.path().join("My Sketches"));
+        let h = home_with_yaml(Some("directories:\n  user: ~\n"));
+        assert_eq!(sb(&h, None, true), h.path().to_path_buf());
+        // `~user/...` is not expanded: falls back to the OS default.
+        let h = home_with_yaml(Some("directories:\n  user: ~bob/Sketches\n"));
+        assert_eq!(sb(&h, None, true), h.path().join("Arduino"));
+        assert_eq!(sb(&h, None, false), h.path().join("Documents/Arduino"));
+        // The env override is never tilde-expanded or changed.
+        let h = home_with_yaml(Some("directories:\n  user: ~/Sketches\n"));
+        assert_eq!(sb(&h, Some("~/env"), true), PathBuf::from("~/env"));
     }
 }

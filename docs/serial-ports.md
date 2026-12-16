@@ -4,7 +4,7 @@ Status: implemented and unit/integration tested with a pty client; discovery ver
 
 ## What you do (user steps)
 1. In Pinboard open a project: pick a board card on the start screen (an unsaved scratch project counts) or open a saved one. Program mode must be off (default).
-2. Click the status-bar chip "IDE port: not installed", then **Install Arduino IDE connection** (one time; copies a small helper into `<sketchbook>/hardware/pinboard/avr`, default `~/Documents/Arduino`; nothing is written before the click).
+2. Click the status-bar chip "IDE port: not installed", then **Install Arduino IDE connection** (one time; copies a small helper into `<sketchbook>/hardware/pinboard/avr`, default see below; nothing is written before the click).
 3. Only after the first install: restart the Arduino IDE if it was open, because it loads sketchbook hardware (`hardware/`) at startup.
 4. Tools > Port > "Pinboard virtual serial port" > `/dev/ttysNNN` (shown as Arduino Uno / Mega 2560). The path changes when the board or project changes; reselect it.
 5. Upload as usual. Tools > Serial Monitor (or the magnifier) now attaches through Pinboard's own monitor helper (`pinboard-monitor`, installed in step 2): pick the baud your sketch uses, any baud works. If you installed an earlier version of the connection, the chip reads "IDE port: update needed": click **Update** (the same install step, which adds the monitor helper), then restart the IDE.
@@ -39,7 +39,13 @@ With the IDE bundle's arduino-cli 1.2.0, scratch sketchbook/data/ports dirs: bef
 `serial_port_status` -> `{state: not_installed|needs_update|installed|exposed|blocked|unsupported, installed, port, sketchbook, board, message}`; `installed` means the platform (`platform.txt`, `bin/pinboard-discovery`) and the monitor helper (`tools/pinboard-monitor/0.1.0/pinboard-monitor`) are both present; a platform without the monitor is `needs_update`; `serial_port_install` (explicit user action; copies `platform.txt`, `boards.txt`, `bin/pinboard-discovery` into `<sketchbook>/hardware/pinboard/avr`, also `hardware/pinboard/tools/pinboard-monitor/0.1.0/pinboard-monitor`; returns the paths written, idempotent, refuses a foreign platform); `serial_port_uninstall`. UI: status-bar chip and panel in `desktop/ui/src/lib/serial/`.
 
 ## Configuration (all overridable, tests use temp dirs only)
-`PINBOARD_SKETCHBOOK` (default `~/Documents/Arduino`), `PINBOARD_PORTS_DIR`, `PINBOARD_DISCOVERY_BIN` (default: `pinboard-discovery` next to the app executable). Never point tests at the real sketchbook.
+`PINBOARD_SKETCHBOOK` (default: the `directories.user` folder in the Arduino IDE's `~/.arduinoIDE/arduino-cli.yaml` if set, else `~/Arduino` on Linux and `~/Documents/Arduino` on macOS and Windows), `PINBOARD_PORTS_DIR`, `PINBOARD_DISCOVERY_BIN` (default: `pinboard-discovery` next to the app executable). Never point tests at the real sketchbook.
+
+Sketchbook resolution, in order: `PINBOARD_SKETCHBOOK`, then the IDE's `directories.user`, then the OS default.
+
+- **Behaviour change on macOS and Windows:** if the Arduino IDE's own config (`~/.arduinoIDE/arduino-cli.yaml`) exists and sets `directories.user`, that folder is now used, because the IDE loads its hardware from its own sketchbook. Before, these platforms always used `~/Documents/Arduino`.
+- With no IDE config (or no `directories.user` in it) and no env var, the default is unchanged: `~/Documents/Arduino` on macOS and Windows, `~/Arduino` on Linux.
+- The config scan is a minimal line reader, not a YAML parser. It accepts a `user:` key under the top-level `directories:` block, quoted (`"..."`, `'...'`) or unquoted values, a trailing ` # comment` (a `#` inside quotes, or with no space before it, is part of the path), and `~/...` or `~` (expanded to the home folder). `~user/...` is not expanded: the default is used instead.
 
 ## Windows
 Stub: status `unsupported`, "needs com0com". Setup: install com0com, create a pair (for example COM20 and COM21), select one in the IDE; the app side connecting to the other is not implemented yet. Pair names are not yet configurable in code.

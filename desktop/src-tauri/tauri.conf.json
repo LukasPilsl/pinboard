@@ -28,6 +28,16 @@
     "targets": "all",
     "icon": ["icons/icon.png"],
     "externalBin": ["binaries/pinboard-discovery", "binaries/pinboard-monitor"],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/mime/packages/pinboard.xml": "../../packaging/linux/pinboard.xml",
+          "/usr/share/doc/pinboard/copyright": "../../packaging/linux/copyright",
+          "/usr/share/doc/pinboard/THIRD_PARTY_LICENSES.md": "../../THIRD_PARTY_LICENSES.md",
+          "/usr/share/doc/pinboard/NOTICE": "../../NOTICE"
+        }
+      }
+    },
     "fileAssociations": [
       {
         "ext": ["pinboard"],

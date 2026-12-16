@@ -826,6 +826,14 @@ mod tests {
         // rename does not, so the rollback path runs.
         let saved = fs::metadata(&t).unwrap().permissions();
         fs::set_permissions(&t, fs::Permissions::from_mode(0o555)).unwrap();
+        // Root ignores the read-only bit (containers, CI): the failure cannot be provoked.
+        let probe = t.join("probe");
+        if fs::create_dir(&probe).is_ok() {
+            let _ = fs::remove_dir(&probe);
+            fs::set_permissions(&t, saved).unwrap();
+            eprintln!("skipped: read-only directories are not enforced (running as root)");
+            return;
+        }
         let r = p.rename("New");
         fs::set_permissions(&t, saved).unwrap();
         assert!(r.is_err());
