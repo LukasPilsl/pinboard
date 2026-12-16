@@ -1,10 +1,93 @@
-# Pre-publication legal, licensing and privacy audit
+# Pre-publication legal, licensing and privacy audit and resolution log
 
-NOTE: README links to this audit; merging it makes the internal audit public. Decide whether to keep docs/legal-audit.md in the public repo or move it out before publishing.
+> This is an engineering audit, not legal advice. It is kept in the public repository for transparency (decision D9). No lawyer has reviewed it.
+
+## Status as of 2026-12-16
+
+All nine decisions are recorded; D5 execution and the trademark search remain open on `main` (HEAD `e245519` at the time of writing). What is left are manual steps for the shareholder, listed below and in [publishing.md](publishing.md). The sections after "Evidence appendix" are the original findings; where they say "on this branch" or "pending" they describe the state before the commits named here, and this status section is authoritative.
+
+### Blockers and should-fix items
+
+| Item | Status | Resolved by (commit on `main`) | Remaining |
+|------|--------|-------------------------------|-----------|
+| B1 `reference/` not ignored | RESOLVED | `a974c9a` (`.gitignore`) | Keep the folder local; confirm with `git check-ignore -v reference/x` before publishing |
+| B2 `core/LICENSE-APACHE` was a stub | RESOLVED | `a974c9a` | none |
+| B3 no root `LICENSE` | RESOLVED | `a974c9a` | none |
+| B4 Arduino marks in board art | RESOLVED | `bf4d4d1` (generator strips the strings, `tools/board-art/tests/brand_free.rs` guards it) | none |
+| B5 name and trademark | PARTLY RESOLVED | `bf4d4d1` (name kept, referential tagline adopted) | OPEN: trademark register search by the shareholder (see below) |
+| S1 tracked `.DS_Store` | RESOLVED | `a974c9a` | none |
+| S2 commit identity (business email in metadata) | OPEN (procedure ready) | decided as D5 | Rewrite on a fresh clone at publish time: [publishing.md](publishing.md) section 2 |
+| S3 firmware `.hex` and LGPL | RESOLVED | `e245519` (`scripts/build-firmware.sh`, CI job `firmware`, LGPL-2.1 and avr-libc texts in `licenses/`, hex files bundled as Tauri resources) | none |
+| S4 teal colour | ACCEPTED | `bf4d4d1` (marks removed; colour kept, a colour alone is weak) | none |
+| S5 About dialog and licence texts | RESOLVED | `e245519` (`AboutDialog.svelte`, `LicensesPanel.svelte`, bundle config) | none |
+| S6 full licence texts for Rust crates | OPEN | `THIRD_PARTY_LICENSES.md` has the table only | Generate full texts with `cargo about` at release time |
+| S7 `deny-core.toml` / cargo-deny in CI | RESOLVED | `e245519` (CI job `cargo deny`) | First green run happens on GitHub |
+| S8 branch hygiene | OPEN (procedure ready) | | Publish `main` and tags only: [publishing.md](publishing.md) section 3 |
+| S9 AI-authorship note | RESOLVED | `a974c9a` (README note) | none |
+| N2 Dependabot, audit in CI | PARTLY | `e245519` (cargo deny and gitleaks in CI) | OPEN: enable Dependabot in the repository settings |
+| N3 SPDX / `reuse lint` | OPEN | | `REUSE.toml` exists, there is no `LICENSES/` directory, so `reuse lint` is expected to report gaps; not run |
+| N4 Tauri `"csp": null` | OPEN | | Set a CSP before a signed release (`desktop/src-tauri/tauri.conf.json:25`) |
+| N5 crate and npm names | RESOLVED (researched) | see "Research results" | Reserve crate names after the first publish if wanted |
+
+### Decisions
+
+| Decision | Status | Resolved by | Result |
+|----------|--------|-------------|--------|
+| D1 board art branding | RESOLVED | `bf4d4d1` | Brand strings stripped; boards labelled `UNO R3` / `MEGA 2560 R3` |
+| D2 product name | RESOLVED, search OPEN | `bf4d4d1` | Keep "Pinboard" with the tagline "Pinboard — a circuit simulator for Arduino boards"; register search pending |
+| D3 Arduino VID/PID | RESOLVED | `393a7e4`, `39fc67b` | Opt-in setting "Identify as an Arduino Uno/Mega", default off |
+| D4 firmware hex policy | RESOLVED | `e245519` | Hex files stay committed as fixtures, rebuilt in CI from the `.ino` sources, LGPL texts shipped |
+| D5 history strategy | DECIDED, execution OPEN | | Publish `main` only; rewrite author and committer to the GitHub noreply address on a fresh clone |
+| D6 contributions | RESOLVED | `a974c9a` (DCO text), `e245519` (`dco.yml`) | DCO sign-off, no CLA |
+| D7 signing | RESOLVED for now | `e245519` (`release.yml`, `docs/release.md`) | Unsigned draft pre-releases first; signing later |
+| D8 MIT holder name | RESOLVED | `bf4d4d1` | "Lukas Pilsl and the Pinboard contributors" |
+| D9 keep this audit public | RESOLVED | this document | Kept as `docs/legal-audit.md` with the engineering-not-legal-advice header |
+
+### Still OPEN (manual, not done by any agent)
+
+1. Name trademark search by the shareholder: USPTO and EUIPO, classes 9 and 42 (steps in "Research results").
+2. First manual Arduino IDE 2.x GUI run with the default (VID/PID off) path before the release: pick the board once under Tools > Board, Upload, open the Serial Monitor. Only `arduino-cli` was tested end to end (`docs/serial-ports.md`).
+3. Windows and macOS code signing (SignPath Foundation for Windows, Apple Developer ID and a notarisation account for macOS). Both are shareholder decisions. Until then builds are unsigned.
+4. `reuse lint` gaps: no `LICENSES/` directory, `REUSE.toml` unvalidated.
+5. Full licence texts for Rust crates via `cargo about` at release time (S6).
+6. GitHub repository settings (description, topics, branch protection, private vulnerability reporting, Dependabot): [publishing.md](publishing.md) section 4.
+7. History rewrite and first push: [publishing.md](publishing.md) sections 2 and 3.
+8. A Tauri CSP (N4).
+
+## Research results (2026-12-16)
+
+Evidence only; not legal advice. Sources were queried on 2026-12-16.
+
+**GitHub and registries**
+- GitHub account `LukasPilsl`: numeric id `187328582` (public, from the GitHub users API). The noreply address is `187328582+LukasPilsl@users.noreply.github.com`. The account has one other public repository (`mathcraft`), no conflict.
+- Repository `lukaspilsl/pinboard`: HTTP 404, so the name is free.
+- crates.io: `pinboard-core`, `pinboard-engine`, `pinboard-discovery`, `pinboard-desktop` and `board-art` are free (404). The bare name `pinboard` is taken (a lock-free data publishing crate, 132k downloads). We do not need it.
+- npm: `pinboard` is taken (a pinboard.in API client). `pinboard-ui` is free. The scope `@lukaspilsl` could not be verified.
+
+**Trademark evidence** (search-engine and web-page checks only; the trademark databases are JavaScript apps and were not queryable)
+- pinboard.in (social bookmarking, launched 2009): no registered PINBOARD mark was found. One aggregator lists a Class 38 mark for its owner; the mark text is unconfirmed.
+- PINGBOARD: US Reg. 4920367, Pingboard, Inc. (org-chart software, a neighbour of classes 9 and 42). Different spelling.
+- Other uses of the word: a Mac App Store notes app "Pinboard" and "Pinboard for Pinterest".
+- GitHub repositories named `pinboard` (top results by stars) are API clients and monitoring tools; none is an electronics or simulator project.
+- Not checked: Microsoft Store, Flathub, Snap, Homebrew.
+- Manual steps for the shareholder: search PINBOARD, "PIN BOARD", PINBOARDS and PINGBOARD in classes 9, 42, 41 and 45 at tmsearch.uspto.gov, TMview (tmdn.org/tmview), the WIPO Global Brand Database (branddb.wipo.int) and the EUIPO eSearch (euipo.europa.eu/eSearch). Note status (live or dead), owner and goods.
+
+**Arduino trademark policy** (https://www.arduino.cc/en/trademark, "Last revision November 25, 2020", read 2026-12-16)
+- "the Arduino trademark should follow a referential phrase such as 'compatible with', 'for' or 'with'."
+- Use "In the name of a third-party product": not allowed.
+- Nominative use ("when referring to or describing an Arduino product") is allowed.
+- Adopted wording: "Pinboard — a circuit simulator for Arduino boards" ("for" is a referential phrase). The Arduino logo is not used and "arduino" is not in the name. The page has no clause on repository names.
+
+**Pluggable discovery and licences**
+- `arduino-cli` is GPL-3.0 (Arduino also offers a commercial licence). The discovery and monitor protocols are documented specifications; implementing them as an independent program does not copy GPL code. Do not copy `arduino-cli` code into the MIT/Apache crates. The licence of the specification pages was not confirmed.
+
+## Evidence appendix: original findings
+
+The text below is the original audit, kept as evidence. Counts and "this branch" statements are snapshots from the time of writing.
 
 Date: 2026-12-16. Scope: the whole repository before publishing at github.com/lukaspilsl. Counts are snapshots, not live numbers: as of main d2d23a7: 129 commits on main; `git rev-list --all --count` = 341 at that time (the number grows as workers add branches: it is only a snapshot); local branches: 316 (168 `worktree-agent-*`) as of 2026-12-16.
 **This is an engineering review, not legal advice.** Where counsel is worth paying for it says so.
-Generated legal texts in this branch (LICENSE files, CODE_OF_CONDUCT, NOTICE, deny.toml, REUSE.toml) are standard texts or drafts, also not legal advice.
+Generated legal texts (commit a974c9a: LICENSE files, CODE_OF_CONDUCT, NOTICE, deny.toml, REUSE.toml) are standard texts or drafts, also not legal advice.
 
 Status tags used below: **verified** = re-checked in the final pass with the command or file named; **unverified** = taken from the first pass or from general knowledge and not re-checked here.
 
@@ -29,11 +112,11 @@ Status tags used below: **verified** = re-checked in the final pass with the com
 
 | # | Finding | Evidence | Fix |
 |---|---------|----------|-----|
-| B1 | `reference/` (95 MB, verified with `du -sh`: third-party datasheets/PDFs, Arduino design zips, `emulators/` (avr8js, simavr), `protocols/`) is **untracked and was not gitignored on main**; one `git add -A` publishes it. | Verified: `git show main:.gitignore` has no `reference` entry; `du -sh reference` = 95M. Zip references in `NOTICE-art.md:18-19`. avrdude/optiboot contents: unverified. | Done on this branch: `reference/` added to `.gitignore`. Keep the folder local; `reference/arduino/*/SOURCES.md` lists origins. |
-| B2 | `core/LICENSE-APACHE` was a 683-byte stub, not the licence text. | Verified: `git cat-file -s main:core/LICENSE-APACHE` = 683; this branch = 11358. | Done: official Apache-2.0 text; root copies added. |
-| B3 | No root `LICENSE` on main; GitHub would show "no licence". | Verified: `LICENSE`, `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE` are added by commit 919d9d9 (`git show --stat`). | Done on this branch. |
-| B4 | Board art carries Arduino brand text (listed in full below). The first draft also said the Mega might carry logo polygons: **checked, it does not**. | Verified: silkscreen layers hold only lines and one arc each (no polygons) in both `art.json` files; the rendered preview (`tools/board-art/preview/*.svg`) shows wordmark text only, no infinity logo. | Strip the brand strings in `tools/board-art` (`src/lib.rs`, see list) and regenerate; rename the boards `UNO R3` / `MEGA 2560 R3`. Decision D1. The CC BY-SA licence on the design files does not license the trademark. |
-| B5 | Name and trademark decision (Pinboard) not made; see section 4. Renaming after publication is far more painful. | | Decision D1/D2. |
+| B1 | `reference/` (95 MB, verified with `du -sh`: third-party datasheets/PDFs, Arduino design zips, `emulators/` (avr8js, simavr), `protocols/`) is **untracked and was not gitignored on main**; one `git add -A` publishes it. | Verified: `git show main:.gitignore` has no `reference` entry; `du -sh reference` = 95M. Zip references in `NOTICE-art.md:18-19`. avrdude/optiboot contents: unverified. | Done in `a974c9a`: `reference/` added to `.gitignore`. Keep the folder local; `reference/arduino/*/SOURCES.md` lists origins. |
+| B2 | `core/LICENSE-APACHE` was a 683-byte stub, not the licence text. | Verified: `git cat-file -s main:core/LICENSE-APACHE` = 683; `a974c9a` = 11358. | Done in `a974c9a`: official Apache-2.0 text; root copies added. |
+| B3 | No root `LICENSE` on main; GitHub would show "no licence". | Verified: `LICENSE`, `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE` are added by commit 919d9d9 (`git show --stat`). | Done in `a974c9a`. |
+| B4 | Board art carries Arduino brand text (listed in full below). The first draft also said the Mega might carry logo polygons: **checked, it does not**. | Verified: silkscreen layers hold only lines and one arc each (no polygons) in both `art.json` files; the rendered preview (`tools/board-art/preview/*.svg`) shows wordmark text only, no infinity logo. | Strip the brand strings in `tools/board-art` (`src/lib.rs`, see list) and regenerate; rename the boards `UNO R3` / `MEGA 2560 R3`. Decision D1. The CC BY-SA licence on the design files does not license the trademark. Done in `bf4d4d1`. |
+| B5 | Name and trademark decision (Pinboard) not made; see section 4. Renaming after publication is far more painful. | | Decision D2; adopted in `bf4d4d1`, register search still open. |
 
 **B4 full list of brand-related strings in the board art (verified):**
 
@@ -63,9 +146,9 @@ Not brand strings, checked and left alone: `desktop/ui/src/lib/api.ts:19-20` and
 
 - S1. `.DS_Store` was tracked (`core/.DS_Store`): removed from the index, `.DS_Store` added to `.gitignore`. (Verified: stat shows the deletion.)
 - S2. Commit identity (verified with `git log --all --format` author/committer count): 341 commits across all refs at the snapshot (see line 3). 340 are `Pinboard` with the shareholder's business email address (author and committer); 1 is `review <review@local>` (commit 6e84463, not on main). All 129 main commits are `Pinboard`. The business email will be public for every commit. Decide: keep, or rewrite to a GitHub noreply address (`<id>+lukaspilsl@users.noreply.github.com`). Rewriting history before first publication is harmless (no one has clones) but needs your OK (CLAUDE.md section 8). Also set `git config user.email` to the noreply before further commits and turn on "Block command line pushes that expose my email" in GitHub settings.
-- S3. Firmware `.hex` files: 12 tracked in `firmware/out/` (verified: `git ls-files firmware/out`). Provenance verified in `firmware/README.md:26-27` (arduino:avr core 1.8.6, avr-gcc 7.3.0-atmel3.6.1-arduino7). That the hex files contain the LGPL-2.1+ Arduino core and avr-libc is **unverified** (expected for any Arduino build; not inspected). They are read by `core/tests` with `include_str!` (verified, `firmware/README.md:8`). The app's Examples menu reading them: unverified. See section 3 for the options.
-- S4. Teal `#00979D` (verified: `assets/logo/README.md:3`, palette line). It is Arduino's brand teal per the first pass (**unverified**). A colour alone is weak trademark material, but it adds to the "looks like Arduino" impression together with B4. Consider a different primary colour (cosmetic, your choice).
-- S5. About dialog exists only on `chore/release-engineering` (verified: `desktop/ui/src/lib/components/AboutDialog.svelte` on that branch, absent on main). Its About text states the licence split and CC BY-SA art credit (unverified, not re-read): merge it with the release branch. Installer must also ship `LICENSE`, `THIRD_PARTY_LICENSES.md`, Monaco `ThirdPartyNotices.txt` and the OFL text for Inter (GPL: licence text must accompany binaries; OFL: notice with the font).
+- S3. (Resolved in `e245519`: CI rebuilds the hex files, the LGPL-2.1 and avr-libc texts are in `licenses/`, and the hex files are now bundled as Tauri resources, so the statements below about "not bundled" describe the earlier state.) Firmware `.hex` files: 12 tracked in `firmware/out/` (verified: `git ls-files firmware/out`). Provenance verified in `firmware/README.md:26-27` (arduino:avr core 1.8.6, avr-gcc 7.3.0-atmel3.6.1-arduino7). That the hex files contain the LGPL-2.1+ Arduino core and avr-libc is **unverified** (expected for any Arduino build; not inspected). They are read by `core/tests` with `include_str!` (verified, `firmware/README.md:8`). The app's Examples menu reading them: unverified. See section 3 for the options.
+- S4. (Accepted: the colour is kept, the Arduino marks are gone.) Teal `#00979D` (verified: `assets/logo/README.md:3`, palette line). It is Arduino's brand teal per the first pass (**unverified**). A colour alone is weak trademark material, but it adds to the "looks like Arduino" impression together with B4. Consider a different primary colour (cosmetic, your choice).
+- S5. RESOLVED in `e245519`: `desktop/ui/src/lib/components/AboutDialog.svelte` (with `LicensesPanel.svelte`) is on main. Original text: the About dialog existed only on a release branch. Installer must also ship `LICENSE`, `THIRD_PARTY_LICENSES.md`, Monaco `ThirdPartyNotices.txt` and the OFL text for Inter (GPL: licence text must accompany binaries; OFL: notice with the font).
 - S6. `THIRD_PARTY_LICENSES.md` lists Rust crates in a table without full texts (**unverified** beyond the file's existence). MIT/Apache/BSD require the copyright notices; generate full texts with `cargo about` at release time.
 - S7. "core has no GPL dependency" must stay true. The tree check now passes on the verified dependency list (section 2). `deny-core.toml` is the intended CI check; its result is **unverified** in the final pass (cargo-deny not run). Add it to CI.
 - S8. Branch hygiene (verified, snapshot as of 2026-12-16): **316 local branches** (see line 3), 0 remotes, 0 tags; of these **168 are `worktree-agent-*`** (first draft said ~312 and 158). Push only `main` and tags. `git push origin main` (never `--all` / `--mirror`). Contents of the other branches were scanned by gitleaks (clean) but not reviewed for scratch artifacts.
@@ -104,7 +187,7 @@ Not brand strings, checked and left alone: `desktop/ui/src/lib/api.ts:19-20` and
 
 - **Board art** (`boards/*/art.json`): generated from Arduino's official Eagle `.brd` files (CC BY-SA 4.0; licence in the CAD zips per `NOTICE-art.md`). Attribution is in NOTICE-art.md and in each file's `source` field. Compliant on copyright; the trademark text issue (B4) is separate. Datasheet drawings were not used (only facts: pin maps, dimensions; unverified).
 - **`reference/`**: all third-party, never publish (B1). Contents: Microchip/Atmel datasheets and instruction set manual (copyrighted), Arduino datasheets/pinouts/schematics, avr8js (MIT), simavr (GPL-3), avrdude (GPL-2+), optiboot (GPL-2+) (top-level folders verified; per-file licences unverified). Only facts (register addresses, pin maps, timings) are carried into `boards/*/board.toml`, `components/*/component.toml` and `core/`. Facts are not copyrightable; `description` strings in component.toml should be paraphrased (spot check in the first pass; not re-checked).
-- **Firmware** (`firmware/*.ino`): `blink.ino` has a Pinboard header; `blink_classic` is the standard Arduino Blink idea (trivial); `serial_echo`, `serial_hello`, `millis_pwm`, `adc_read` appear original and trivial (unverified beyond the first pass). Add an SPDX line to each. **`firmware/out/*.hex`** (12 files, committed; built with arduino:avr 1.8.6 and avr-gcc 7.3.0 per `firmware/README.md:26-27`) probably embed the LGPL-2.1+ Arduino core and avr-libc (**unverified**, not inspected). Verified: they are not in `tauri.conf.json` (no `resources` key on main; only `externalBin` for the two sidecars), so today the installer does not ship them, but the repository does. Options, cheapest first: (a) keep and add the NOTICE entry with source pointer and the LGPL text in THIRD_PARTY; the Arduino core source is public and the hex files are reproducible with `firmware/build.sh` (a reasonable good-faith source offer); (b) build hex files in CI from the `.ino` sources instead of committing them (best: no binaries in git); (c) replace with hand-written assembly fixtures for tests. If the installer ships the hex files, also include the LGPL-2.1 text and a written source offer. Counsel is wise if you sell or bundle commercially.
+- **Firmware** (`firmware/*.ino`): `blink.ino` has a Pinboard header; `blink_classic` is the standard Arduino Blink idea (trivial); `serial_echo`, `serial_hello`, `millis_pwm`, `adc_read` appear original and trivial (unverified beyond the first pass). Add an SPDX line to each. **`firmware/out/*.hex`** (12 files, committed; built with arduino:avr 1.8.6 and avr-gcc 7.3.0 per `firmware/README.md:26-27`) probably embed the LGPL-2.1+ Arduino core and avr-libc (**unverified**, not inspected). At the time of this audit they were not in `tauri.conf.json` (no `resources` key; only `externalBin` for the two sidecars). **Now false:** since `e245519` the config lists the example hex files as `resources`, so the installer ships them (with the LGPL texts in `licenses/`). Options, cheapest first: (a) keep and add the NOTICE entry with source pointer and the LGPL text in THIRD_PARTY; the Arduino core source is public and the hex files are reproducible with `firmware/build.sh` (a reasonable good-faith source offer); (b) build hex files in CI from the `.ino` sources instead of committing them (best: no binaries in git); (c) replace with hand-written assembly fixtures for tests. If the installer ships the hex files, also include the LGPL-2.1 text and a written source offer. Counsel is wise if you sell or bundle commercially.
 - **Logo/icon**: own work (layers mark + outlined wordmark; JetBrains Mono OFL). The icon placeholder on the release branch is own work (unverified). A "layers" mark is generic; low resemblance risk.
 - **Templates/sketches shipped in the app**: Blink uses `firmware/out/blink_classic_*.hex` (see above; use unverified).
 
@@ -117,7 +200,8 @@ Quotes below are from the Arduino trademark page as read in the first pass (http
 - Allowed: using the word "Arduino" to refer to or describe an Arduino product; saying a product is "compatible with" or "for" Arduino, with the name after a referential phrase; selling derivative software.
 - Not allowed: using Arduino trademarks in a third-party product's name, company name or logo, or on a product; confusingly similar names/logos; registering marks containing "Arduino"; the Arduino logo to identify non-official publications or community content. Every use should carry an acknowledgement such as "Arduino(R) is a trademark of Arduino S.r.l." Contact Arduino for unclear cases.
 - Verdicts (based on the quotes above; not re-verified): (1) Names "Arduino Uno" / "Arduino Mega 2560" in the UI and docs as nominative references: **OK**, with the disclaimer. The disclaimer is already on main (README.md:131-132, NOTICE-art.md:38); also put it in the About dialog and the website. (2) Product name "Pinboard": **OK** (does not contain Arduino). Tagline "Open-source simulator for Arduino-compatible boards" is referential: OK; avoid "Arduino Simulator" as the title. (3) The board art drawing the "Arduino" word, `TM`, `www.arduino.cc` and `Arduino.org` (list in B4): **risky/avoid** (reads as official branding; not "referential"). Remove those strings and label boards "UNO R3" / "MEGA 2560 R3". There is no logo on the board silkscreen layers 21/25 (the Eagle .brd references a bitmap name a4_bn_logo2.bmp on layer 214, which is not rendered). (4) Sketchbook platform named `pinboard`: fine.
-- **USB VID/PID 0x2341 (Arduino SA's USB-IF vendor ID; general knowledge, unverified) with PID 0x0043 (Uno) and 0x0042 (Mega 2560).** This is **in the code on main**, not only a decision. The first draft said otherwise; that was wrong.
+- **RESOLVED (D3, `393a7e4` and `39fc67b`): the IDs are now opt-in, default off** (setting `identify_as_arduino`, "Identify as an Arduino Uno/Mega" in the IDE connection panel; see `docs/serial-ports.md`). The text below is the pre-change analysis; its statements about the default, the line numbers and "in the code on main" describe the state before those commits.
+- **USB VID/PID 0x2341 (Arduino SA's USB-IF vendor ID; general knowledge, unverified) with PID 0x0043 (Uno) and 0x0042 (Mega 2560).** At the time of the audit this was **in the code on main as the default**.
   - Shareholder decision: `ROADMAP.md:145` (2026-11-23): the virtual port MAY advertise these IDs so the IDE auto-detects the board; "revisit before public release". `docs/serial-ports-research.md:66` had recommended not claiming 2341.
   - Where, from `git grep -n -iE '0x2341|2341|0x0043|0x0042|0043|0042'` over the whole tree (verified):
     - `discovery/src/state.rs:34` (`vid()` returns `"0x2341"`); `:38` (Uno pid `0x0043`); `:39` (Mega pid `0x0042`); tests `:261-262`.
@@ -136,43 +220,40 @@ Quotes below are from the Arduino trademark page as read in the first pass (http
     - (b) Opt-in setting, default OFF: "Identify as Arduino Uno/Mega (needed for the Arduino IDE to auto-select the board)". Pro: the tested auto-select path stays available; the default build asserts nothing about Arduino's ID. Con: a small code change (discovery flag, desktop setting, copy); the default path needs one GUI check.
     - (c) Drop the IDs; the user picks the board manually in the IDE. Pro: no identity claim at all, matching `docs/serial-ports-research.md:66`. Con: one extra step per sketch; the default GUI path is the one `docs/serial-ports.md` lists as not verified.
   - **Recommendation: (b), default OFF.** It keeps the only zero-click path we have tested, makes no vendor-identity claim in the default build, and fits the shareholder's 2026-11-23 "MAY" as opt-in. Before first release: run the default (off) path once in the real Arduino IDE 2.x (pick the board manually, Upload, Serial Monitor). If that fails, fall back to (a) with the disclaimer, or ask Arduino for written permission (as `docs/serial-ports-research.md` suggests). Decision D3 is the shareholder's.
-  - Impact on the code in this branch: none. This branch is docs only.
+  - (Pre-change note, superseded by D3 above.)
   - Impact of option (b), default OFF (places that go false or need updating): `discovery/platform/boards.txt:2` (comment); tests at `discovery/src/protocol.rs:216-217` (assert vid/pid in the default listing) and `desktop/src-tauri/src/serial_ports.rs:1029-1030` (assert vid/pid); `docs/serial-ports.md:28` and `:31` (describe the listing as Uno/Mega with IDs).
 
 ### "Pinboard"
 
 - pinboard.in (Maciej Ceglowski) is a well-known social bookmarking service; "pinboard" is also a generic word (corkboard) and Pinterest-style usage. A search-engine query in the first pass found no record of a PINBOARD mark for pinboard.in (inconclusive: search engine only, not a register search; **not re-run**). Closest hit: PINGBOARD (Pingboard, Inc., classes 9/42), a different spelling. **Check yourself** at https://tmsearch.uspto.gov and https://euipo.europa.eu/eSearch for "PINBOARD" in classes 9 and 42 before you invest in a brand.
-- Different field (electronics simulator vs bookmarking), so confusion risk looks low, but search-engine collision is certain. Recommendation: keep the name for the repository and use the adopted tagline "Pinboard — a circuit simulator for Arduino boards" everywhere (GitHub description, README subtitle). The "for" makes the Arduino reference referential, which is the form Arduino's policy asks for (the mark follows a referential phrase). Renaming is cheap now, expensive later: it is decision D2. The GitHub repo name cannot be checked from here (it only matters that the account owns it). crates.io: `pinboard-core` 404 (first pass; not re-run).
+- Different field (electronics simulator vs bookmarking), so confusion risk looks low, but search-engine collision is certain. Recommendation: keep the name for the repository and use the adopted tagline "Pinboard — a circuit simulator for Arduino boards" everywhere (GitHub description, README subtitle). The "for" makes the Arduino reference referential, which is the form Arduino's policy asks for (the mark follows a referential phrase). Renaming is cheap now, expensive later: it is decision D2. (Superseded: the repository name and crate names were checked, see "Research results" at the top.)
 - Counsel: only if you plan a registered mark or commercial distribution.
 
 ## 5. Privacy and secrets
 
 - **Secrets (verified):** gitleaks `dir` on the working tree: no leaks (4.68 MB). gitleaks `dir` on an export of all history (`git log --all -p --text`, 14.3 MB, every ref): no leaks.
 - **Personal paths (verified):** the history export contains the owner's home-directory path once, in the first draft of this audit (commit 919d9d9; removed from this text, path not repeated here). The only other absolute paths are fake test fixtures: `/Users/demo/Pinboard` (13 hits, e.g. `desktop/ui/tests/*.spec.ts`, `desktop/ui/src/lib/api.ts`).
-- **Email (verified, correcting the first draft):** the shareholder's business email address (visible in every commit's metadata) appears in the author and committer metadata of the commits (see S2). The first draft's claim that "no [business-domain] in history" was wrong. See S2.
+- **Email (verified, correcting the first draft):** the shareholder's business email address (visible in every commit's metadata) appears in the author and committer metadata of the commits (see S2). See S2.
 - Blobs: `Cargo.lock` is 116 kB (verified, `git cat-file -s HEAD:Cargo.lock`). Test fixtures "130 kB": unverified. No `.env`, keys, or dmg/exe/zip/pdf blobs: the gitleaks scan covers keys (verified); binary blob types: unverified. Repo size: 17.97 MiB packed (verified, `git count-objects -vH`).
 - Network code (verified, `git grep -E 'reqwest|ureq|updater|fetch\(|https?://'` in `desktop/src-tauri/src`, `engine/src`, `core/src`, `discovery/src`): no matches. The dev URL `http://localhost:1420` in `tauri.conf.json`: from the first pass, not re-grepped. No privacy policy needed today; state "no data collected" in the README. If an updater is added later, revisit. arduino-cli, run by the user, may download cores on its own terms.
-- Co-Authored-By trailers: 125 of 129 `main` commits (33 Haiku 5.5, 92 Sonnet 5.5). Harmless; see S9.
+- Co-Authored-By trailers (snapshot as of main d2d23a7): 125 of 129 `main` commits (33 Haiku 5.5, 92 Sonnet 5.5). Harmless; see S9.
 - Publication strategy: publish `main` only (clean history), plus tags. Never push `tmp/*`, `worktree-*` or other branches. `git push origin main`.
 
 ## 6. Distribution notes
 
 All of this section is **unverified** (external prices, service terms and tool behaviour, not re-checked in this pass).
 
-- GPL-3.0 binaries (Windows/macOS/Linux): offer corresponding source (public repo + release tag satisfies it), ship `LICENSE` and `THIRD_PARTY_LICENSES.md` in the bundle, show the licence in About (on the release branch).
+- GPL-3.0 binaries (Windows/macOS/Linux): offer corresponding source (public repo + release tag satisfies it), ship `LICENSE` and `THIRD_PARTY_LICENSES.md` in the bundle, show the licence in About (done in `e245519`).
 - Windows build via cargo-xwin downloads the Microsoft CRT/Windows SDK headers/libs: the built binaries may be distributed; do not redistribute the SDK. The NSIS installer downloads the WebView2 bootstrapper at install time (permitted, to be checked).
 - macOS: ad-hoc signing gives Gatekeeper warnings; notarisation needs an Apple Developer account (first pass: USD 99/yr). Windows: unsigned gives SmartScreen warnings; options are a paid certificate or SignPath Foundation (first pass: free for qualifying open-source projects). Both are shareholder decisions (CLAUDE.md: ask before paid services/secrets).
-- Release workflow draft (`chore/release-engineering:.github/workflows/release.yml`): uses `GITHUB_TOKEN` only; commented optional secrets for Apple and Windows signing. Actions are free for public repos (first pass).
+- Release workflow (`.github/workflows/release.yml`, on main since `e245519`, actions SHA-pinned): uses `GITHUB_TOKEN` only; commented optional secrets for Apple and Windows signing. Actions are free for public repos (first pass).
 - Encryption/export: no cryptography in the app beyond what the OS/WebView provides; no export-classification action expected (counsel if unsure). Patents: none known (first pass).
 
-## 7. Repository settings and first-release checklist
+## 7. Repository settings and first-release checklist (superseded)
 
-1. Create the empty repo `lukaspilsl/pinboard` (do not initialise with README/licence). Description: "Open-source simulator for Arduino-compatible boards (Uno, Mega 2560)". Topics: arduino, simulator, avr, tauri, rust, svelte.
-2. Settings: Issues on, Discussions on, Wiki off, Projects off; private vulnerability reporting on; Dependabot alerts + security updates on; branch protection on `main` (PR required optional for a solo project, block force-push and deletion); "Block command line pushes that expose my email" on.
-3. Before pushing: decide D1 to D7 below, merge this branch, run `cargo test --workspace`, the licence checks (`cargo deny`, not yet run), `gitleaks git` and `gitleaks dir`, then `git push origin main` only.
-4. Release procedure: bump versions, tag `v0.1.0`, build installers in CI, attach to a GitHub Release with `SHA256SUMS`, include THIRD_PARTY_LICENSES and source tag link, mark as pre-release until signing is decided.
+Superseded by [publishing.md](publishing.md), the current step-by-step checklist. The original list here used the old repository description and the pre-decision order of steps.
 
-## 8. Files added or changed on this branch
+## 8. Files added or changed by the first audit commit (`a974c9a`)
 
 **PR summary (for the eventual PR; not pushed):** Adds the audit, licence files, NOTICE, third-party licence list, security and community files, and a README pointer section with the licence links and an AI-assistance note. The Arduino trademark disclaimer was already on main (README.md:131-132) and is not changed here. No Rust, TypeScript or Svelte source is changed.
 
@@ -180,7 +261,9 @@ Added: `docs/legal-audit.md`, `LICENSE`, `LICENSE-MIT`, `LICENSE-APACHE`, `NOTIC
 Changed: `core/LICENSE-APACHE` (full text), `CONTRIBUTING.md` (DCO section), `README.md` (adds 5 lines only: pointers to LICENSE, LICENSE-MIT, LICENSE-APACHE, THIRD_PARTY_LICENSES.md, NOTICE and this audit, plus the AI-assistance note; verified with `git diff main...docs/legal-audit-2 -- README.md`), `.gitignore` (`.DS_Store`, `reference/`), `Cargo.toml` metadata of core, engine, discovery, tools/board-art, desktop/src-tauri (adds `repository`; `license` fields already existed and are SPDX), `core/.DS_Store` removed from the index.
 No source code is modified (Cargo.toml metadata only).
 
-## 9. Decisions for the shareholder
+## 9. Decisions for the shareholder (all decided; see the status table at the top)
+
+The text below is the original decision brief with its recommendations. D8 (MIT holder name) and D9 (keep this document public) were added later and are in the status table only.
 
 - D1. Board art branding: strip the brand strings listed in B4 from the generator output and rename the boards, or accept the risk? (Recommended: strip; cost is one regeneration from the local CAD files.)
 - D2. Product name: keep "Pinboard" with the tagline, or rename before publishing? (Recommended: keep, with the tagline; run a register search first, which this audit did not do.)

@@ -4,14 +4,17 @@
 
 **Pinboard — a circuit simulator for Arduino boards.** Independent open-source project, not affiliated with Arduino.
 
-Pinboard is an open-source desktop Arduino simulator for learning and professional use.
+Pinboard is an open-source desktop circuit simulator for learning and professional use.
 Pick a board, build a circuit on a breadboard, and run a sketch on a simulated
 ATmega328P (Arduino Uno) or ATmega2560 (Arduino Mega 2560). The CPU, timers and serial
-port are emulated in Rust; the app runs on Windows, macOS and Linux.
+port are emulated in Rust; the app is built for Windows, macOS and Linux (see Status for what has been run).
 
-> **Status: early development.** The simulator, breadboard builder and in-app
-> programming work. Connecting the official Arduino IDE to the virtual board is not
-> finished yet. See [Status](#status).
+> **Status: pre-release, unsigned builds, Windows virtual serial port not available.**
+> The simulator, breadboard builder and in-app programming work. Connecting the
+> official Arduino IDE to the virtual board is not finished yet. The virtual serial port is
+> available on macOS; Linux is implemented but not run (see [docs/serial-ports.md](docs/serial-ports.md)).
+> Builds are not code-signed. See [Status](#status)
+> and [Install](#install).
 
 ## Features
 
@@ -40,7 +43,7 @@ port are emulated in Rust; the app runs on Windows, macOS and Linux.
 - Upload loads the compiled program into the simulated board.
 - Output panel, Serial Monitor and Serial Plotter for the simulated board's serial port.
 - Program mode is opt-in per project. A switch in the top bar turns it off again, so
-  other tools can use the virtual board's serial port once that port exists.
+  other tools can use the virtual board's serial port.
 
 **Projects** are folders, like a VS Code workspace:
 
@@ -55,14 +58,16 @@ Blink/
 
 1. **Build the circuit, then use the official Arduino IDE.** This is the intended
    workflow: Pinboard shows the board and circuit while Arduino IDE 2.x uploads a
-   sketch through a virtual serial port. **Not available yet.** The virtual serial
-   port is roadmap Phases 5 and 6. A prototype (`discovery/`) shows that
-   `arduino-cli` detects a virtual Uno on a pseudo-terminal; the IDE and the upload
-   path are not connected to the app yet. By default the virtual port carries no USB
-   identifiers, so you pick Arduino Uno or Mega once under Tools > Board. An opt-in
-   setting, "Identify as an Arduino Uno/Mega" (off by default), makes the port use
-   Arduino's USB identifiers for compatibility only so the IDE auto-selects the board;
-   Pinboard is not affiliated with Arduino.
+   sketch through a virtual serial port. **Available on macOS; Linux is implemented but
+   not run, and Windows is not yet supported** (it needs a virtual COM port pair driver).
+   Installing the connection is one click in the app; setup is in
+   [docs/serial-ports.md](docs/serial-ports.md). Upload and the serial monitor have been
+   exercised with the IDE's own `arduino-cli` on macOS; a first run in the Arduino IDE 2.x
+   window itself is still to be confirmed by hand. By default the virtual
+   port carries no USB identifiers, so you pick Arduino Uno or Mega once under
+   Tools > Board. An opt-in setting, "Identify as an Arduino Uno/Mega" (off by default),
+   makes the port use Arduino's USB identifiers for compatibility only so the IDE
+   auto-selects the board; Pinboard is not affiliated with Arduino.
 2. **Program inside Pinboard.** Edit, verify and upload in Program mode, then
    watch the circuit and serial output in Build mode. **Available now.**
 
@@ -82,7 +87,7 @@ Build mode and simulation need no external tools.
 
 ## Install
 
-Pinboard is a circuit simulator for Arduino boards. Pre-release builds are attached to the
+Pre-release builds are attached to the
 [GitHub releases](https://github.com/lukaspilsl/pinboard/releases) of this repository. They are
 **not code-signed** yet, so each OS asks for a one-time confirmation on first launch. Check the
 download against `SHA256SUMS` from the same release. More detail: [docs/release.md](docs/release.md).
@@ -162,9 +167,9 @@ Run the Rust tests from the repository root (see [CONTRIBUTING.md](CONTRIBUTING.
 | Breadboard, parts, wires, DC solver | Done. |
 | Desktop app: start screen, projects, Build mode, live simulation | Done. |
 | Program mode: editor, Verify, Upload to the virtual board, serial monitor and plotter | Done. |
-| Virtual serial port for the official Arduino IDE | Not done (Phase 5). |
-| IDE upload over the virtual port | Not done (Phase 6). |
-| Installers, code signing and notarization | Not done (Phase 7). |
+| Virtual serial port for the official Arduino IDE | Available on macOS (checked with `arduino-cli`; the IDE window itself is untested). Linux is implemented but not run (see [docs/serial-ports.md](docs/serial-ports.md)). Not available on Windows. |
+| IDE upload over the virtual port | Implemented on macOS and Linux (STK500 bootloader protocol); run on macOS only. |
+| Installers | Unsigned pre-release builds from CI. Code signing and notarization: not done. |
 
 ## Licenses and attribution
 
@@ -181,7 +186,7 @@ Run the Rust tests from the repository root (see [CONTRIBUTING.md](CONTRIBUTING.
 - Full texts: [LICENSE](LICENSE) (GPL-3.0), [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE).
   Bundled firmware: [licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt), [licenses/avr-libc-LICENSE.txt](licenses/avr-libc-LICENSE.txt).
   Dependencies: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Overview: [NOTICE](NOTICE).
-  Pre-publication review notes (not legal advice): [docs/legal-audit.md](docs/legal-audit.md).
+  Engineering licence and trademark audit with its resolution log (not legal advice): [docs/legal-audit.md](docs/legal-audit.md).
 - **AI assistance:** much of this code was written with Claude (Anthropic) under human direction;
   commits carry `Co-Authored-By` trailers.
 

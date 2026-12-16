@@ -13,6 +13,9 @@ They are kept for their design and engine notes.
 - [adding-a-component.md](adding-a-component.md): step-by-step guide to adding a part, with a worked
   example (`docs/examples/example-blue-led/`).
 - [ROADMAP.md](../ROADMAP.md): the phases, the open questions and the decisions taken so far.
+- [release.md](release.md): building installers and the release workflow.
+- [publishing.md](publishing.md): the step-by-step checklist for the first public release.
+- [legal-audit.md](legal-audit.md): licence and trademark audit with its resolution log (engineering review, not legal advice).
 
 ## Hardware model (`core`)
 

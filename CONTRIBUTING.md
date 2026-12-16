@@ -17,6 +17,13 @@ Do not paste code from GPL projects (for example simavr) into `core/`, and do no
 LGPL dependencies to `core/`. Check new crates with `cargo deny check licenses`. Please follow
 the [Code of Conduct](CODE_OF_CONDUCT.md). This section is not legal advice.
 
+## Continuous integration
+
+Every pull request runs the workflows in `.github/workflows/`: `ci.yml` (Rust build, test, clippy and
+fmt on Linux, macOS and Windows with the minimum Rust 1.94 and current stable; `cargo deny`; gitleaks;
+the UI type check and tests) and `dco.yml` (sign-off check). The firmware rebuild runs weekly or
+manually and does not gate merges; the workflows above must be green before merge. See [docs/release.md](docs/release.md) for the release workflow.
+
 ## Repository layout
 
 | Path | What lives there | License |
