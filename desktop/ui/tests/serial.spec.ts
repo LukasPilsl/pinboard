@@ -38,3 +38,51 @@ test('blocked by Program mode', async ({ page }) => {
   await expect(page.getByTestId('serial-message')).toContainText('Program mode is on');
   await page.screenshot({ path: 'shots/serial-message.png' });
 });
+
+test.describe('identify as an Arduino toggle', () => {
+  const sw = (page: Page) => page.getByTestId('serial-identify');
+
+  test('default off, real mouse and keyboard, persisted across reload', async ({ page }) => {
+    await open(page, { state: 'exposed', installed: true, port: '/dev/ttys004', message: 'Restart the Arduino IDE once' });
+    await expect(sw(page)).toHaveAttribute('role', 'switch');
+    await expect(sw(page)).toHaveAttribute('aria-checked', 'false');
+    await expect(sw(page)).toContainText('Identify as an Arduino Uno/Mega');
+    await expect(sw(page)).toContainText('auto-select the board');
+    await expect(page.getByTestId('serial-identify-note')).toContainText("Uses Arduino's USB identifiers for compatibility only; Pinboard is not affiliated with Arduino.");
+    await expect(page.getByTestId('serial-identify-restart')).toHaveCount(0);
+    await expect(page.getByTestId('serial-next')).toContainText('under Tools > Board once');
+    await page.screenshot({ path: 'shots/serial-identify-off.png' });
+
+    // Real mouse click.
+    const box = (await sw(page).boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + 10);
+    await expect(sw(page)).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByTestId('serial-identify-restart')).toContainText('Restart the Arduino IDE');
+    await expect(page.getByTestId('serial-next')).toContainText('as Arduino Uno');
+    await page.screenshot({ path: 'shots/serial-identify-on.png' });
+
+    // Persisted: reload keeps it on.
+    await page.reload();
+    await page.getByTestId('board-uno').click();
+    await page.getByTestId('shell').waitFor();
+    await page.getByTestId('serial-chip').click();
+    await expect(sw(page)).toHaveAttribute('aria-checked', 'true');
+
+    // Real keyboard: Space and Enter toggle, and the focus ring shows.
+    await sw(page).focus();
+    await page.keyboard.press('Space');
+    await expect(sw(page)).toHaveAttribute('aria-checked', 'false');
+    await page.keyboard.press('Enter');
+    await expect(sw(page)).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Space');
+    await expect(sw(page)).toHaveAttribute('aria-checked', 'false');
+    const ring = await sw(page).evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(ring).not.toBe('none');
+  });
+
+  test('accessible name and description', async ({ page }) => {
+    await open(page, { state: 'installed', installed: true, message: 'x' });
+    await expect(page.getByRole('switch', { name: /Identify as an Arduino Uno\/Mega/ })).toBeVisible();
+    await expect(sw(page)).toHaveAttribute('aria-describedby', 'identify-note');
+  });
+});

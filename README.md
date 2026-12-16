@@ -58,7 +58,11 @@ Blink/
    sketch through a virtual serial port. **Not available yet.** The virtual serial
    port is roadmap Phases 5 and 6. A prototype (`discovery/`) shows that
    `arduino-cli` detects a virtual Uno on a pseudo-terminal; the IDE and the upload
-   path are not connected to the app yet.
+   path are not connected to the app yet. By default the virtual port carries no USB
+   identifiers, so you pick Arduino Uno or Mega once under Tools > Board. An opt-in
+   setting, "Identify as an Arduino Uno/Mega" (off by default), makes the port use
+   Arduino's USB identifiers for compatibility only so the IDE auto-selects the board;
+   Pinboard is not affiliated with Arduino.
 2. **Program inside Pinboard.** Edit, verify and upload in Program mode, then
    watch the circuit and serial output in Build mode. **Available now.**
 

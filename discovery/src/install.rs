@@ -203,6 +203,26 @@ mod tests {
     }
 
     #[test]
+    fn installed_boards_txt_has_no_usb_ids_in_any_mode() {
+        let d = tmp("nousb");
+        let fake = d.join("fake");
+        std::fs::write(&fake, "x").unwrap();
+        let p = install(&d.join("sk"), &fake, &fake).unwrap();
+        let b = std::fs::read_to_string(p.join("boards.txt")).unwrap();
+        let active: Vec<&str> = b
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .collect();
+        assert_eq!(
+            active,
+            ["pinboard.name=Pinboard (virtual, use Arduino AVR boards)"]
+        );
+        let all = b.to_lowercase();
+        assert!(!all.contains(".vid") && !all.contains(".pid") && !all.contains("0x2341"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn refuses_foreign_platform() {
         let d = tmp("foreign");
         let fake = d.join("fake");

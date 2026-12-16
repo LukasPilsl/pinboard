@@ -12,6 +12,8 @@ export interface SerialStatus {
   /** none = start screen, scratch = unsaved project, saved = project folder. */
   project: 'none' | 'scratch' | 'saved';
   message: string;
+  /** Opt-in, default off: advertise Arduino's USB IDs so the Arduino IDE auto-selects the board. */
+  identify_as_arduino: boolean;
 }
 
 type MockWin = { __serialMock?: Partial<SerialStatus> };
@@ -26,8 +28,19 @@ function mock(): SerialStatus {
     board: 'uno',
     project: 'scratch',
     message: '',
+    identify_as_arduino: mockIdentify(),
     ...m,
   };
+}
+
+const IDENTIFY_KEY = 'pinboard.mock.identifyAsArduino';
+/** Browser mode stands in for the backend setting file: localStorage, default off. */
+function mockIdentify(): boolean {
+  try {
+    return localStorage.getItem(IDENTIFY_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 async function inv<T>(cmd: string, fallback: () => T): Promise<T> {
@@ -47,6 +60,17 @@ export const serialInstall = () =>
   inv<string[]>('serial_port_install', () => {
     (window as unknown as MockWin).__serialMock = { ...mock(), installed: true, state: 'exposed', port: '/dev/ttys004', message: 'Restart the Arduino IDE once if it was already open, then pick Tools > Port > Pinboard virtual serial port' };
     return ['~/Documents/Arduino/hardware/pinboard/avr/platform.txt'];
+  });
+/** Turn "identify as an Arduino" on or off (persisted by the backend; the IDE needs a restart). */
+export const serialSetIdentify = (enabled: boolean) =>
+  invArgs<void>('serial_set_identify', { enabled }, () => {
+    try {
+      localStorage.setItem(IDENTIFY_KEY, enabled ? '1' : '0');
+    } catch {
+      /* mock only */
+    }
+    const w = window as unknown as MockWin;
+    if (w.__serialMock) w.__serialMock = { ...w.__serialMock, identify_as_arduino: enabled };
   });
 /** Tell the backend which unsaved scratch project is open (null: start screen) so the port can be exposed. */
 export const serialScratchBoard = (board: string | null) => invArgs<void>('serial_scratch_board', { board }, () => undefined);

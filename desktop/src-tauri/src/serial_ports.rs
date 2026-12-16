@@ -56,6 +56,34 @@ pub struct SerialConfig {
     pub ports_dir: Option<PathBuf>,
     /// The compiled `pinboard-discovery` executable to install.
     pub discovery_bin: Option<PathBuf>,
+    /// Opt-in, default off: advertise Arduino's USB vendor/product IDs on the virtual port so
+    /// the Arduino IDE auto-selects the board. Persisted in `<ports_dir>/settings`.
+    pub identify_as_arduino: bool,
+}
+
+/// Name of the persisted app setting inside the ports dir. No `.json` extension, so the
+/// discovery tool (which only reads `*.json` port files) never mistakes it for a port.
+pub const SETTINGS_FILE: &str = "settings";
+
+/// Reads the persisted `identify_as_arduino`; anything unreadable or not a literal `true` is off.
+pub fn load_identify(ports_dir: Option<&std::path::Path>) -> bool {
+    let Some(d) = ports_dir else { return false };
+    std::fs::read_to_string(d.join(SETTINGS_FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("identify_as_arduino").and_then(|b| b.as_bool()))
+        == Some(true)
+}
+
+fn save_identify(ports_dir: Option<&std::path::Path>, on: bool) -> std::io::Result<()> {
+    let Some(d) = ports_dir else { return Ok(()) };
+    std::fs::create_dir_all(d)?;
+    let tmp = d.join(".settings.tmp");
+    std::fs::write(
+        &tmp,
+        serde_json::json!({ "identify_as_arduino": on }).to_string(),
+    )?;
+    std::fs::rename(tmp, d.join(SETTINGS_FILE))
 }
 
 /// Drops a trailing YAML comment: a `#` at the start of the text or after whitespace.
@@ -173,10 +201,12 @@ impl SerialConfig {
         let discovery_bin = env("PINBOARD_DISCOVERY_BIN")
             .map(PathBuf::from)
             .or_else(find_bundled_discovery);
+        let identify_as_arduino = load_identify(ports_dir.as_deref());
         SerialConfig {
             sketchbook,
             ports_dir,
             discovery_bin,
+            identify_as_arduino,
         }
     }
 }
@@ -194,15 +224,31 @@ pub struct SerialStatus {
     /// `none` (start screen), `scratch` (unsaved project) or `saved`.
     pub project: String,
     pub message: String,
+    /// Opt-in (default off): the port advertises Arduino's USB IDs so the IDE picks the board.
+    pub identify_as_arduino: bool,
 }
 
 /// Live port: the thread owns the pty master.
 pub struct PortHost {
     pub path: String,
     id: String,
+    board: DBoard,
     ports_dir: Option<PathBuf>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PortHost {
+    /// Rewrites the port file so the running discovery tool re-adds the port with or without
+    /// Arduino's USB IDs.
+    fn set_identify(&self, on: bool) -> std::io::Result<()> {
+        match &self.ports_dir {
+            Some(d) => {
+                pstate::write_port(d, &self.id, &self.path, self.board, std::process::id(), on)
+            }
+            None => Ok(()),
+        }
+    }
 }
 
 impl Drop for PortHost {
@@ -361,8 +407,15 @@ pub fn start_host(
     let pty = pty::open().map_err(|e| format!("open pty: {e}"))?;
     let id = format!("pinboard-{}", std::process::id());
     if let Some(d) = &cfg.ports_dir {
-        pstate::write_port(d, &id, &pty.path, dboard, std::process::id())
-            .map_err(|e| format!("write port file: {e}"))?;
+        pstate::write_port(
+            d,
+            &id,
+            &pty.path,
+            dboard,
+            std::process::id(),
+            cfg.identify_as_arduino,
+        )
+        .map_err(|e| format!("write port file: {e}"))?;
     }
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
@@ -439,6 +492,7 @@ pub fn start_host(
     Ok(PortHost {
         path,
         id,
+        board: dboard,
         ports_dir: cfg.ports_dir.clone(),
         stop,
         thread: Some(thread),
@@ -574,6 +628,7 @@ impl Backend {
             board: self.serial_board.lock().ok().and_then(|b| b.clone()),
             project: project.into(),
             message: message.into(),
+            identify_as_arduino: s.cfg.identify_as_arduino,
         };
         if cfg!(not(unix)) {
             return mk(
@@ -648,6 +703,20 @@ impl Backend {
         Ok(out)
     }
 
+    /// Turns "identify as an Arduino" on or off: persists it, and rewrites the live port file
+    /// so the discovery tool re-adds the port. The platform files do not change (they carry
+    /// no vid/pid either way); the IDE must be restarted to pick the change up.
+    pub fn serial_set_identify(&self, on: bool) -> Result<(), String> {
+        let mut s = self.serial.lock().unwrap_or_else(|e| e.into_inner());
+        s.cfg.identify_as_arduino = on;
+        save_identify(s.cfg.ports_dir.as_deref(), on).map_err(|e| format!("save setting: {e}"))?;
+        if let Some(h) = &s.host {
+            h.set_identify(on)
+                .map_err(|e| format!("write port file: {e}"))?;
+        }
+        Ok(())
+    }
+
     pub fn serial_port_uninstall(&self) -> Result<(), String> {
         let s = self.serial.lock().unwrap_or_else(|e| e.into_inner());
         let sk = s
@@ -683,6 +752,10 @@ pub fn serial_port_install(b: State<Backend>) -> Result<Vec<String>, String> {
     r
 }
 #[tauri::command]
+pub fn serial_set_identify(b: State<Backend>, enabled: bool) -> Result<(), String> {
+    b.serial_set_identify(enabled)
+}
+#[tauri::command]
 pub fn serial_port_uninstall(b: State<Backend>) -> Result<(), String> {
     b.serial_port_uninstall()
 }
@@ -700,6 +773,7 @@ mod tests {
             sketchbook: Some(d.join("sketchbook")),
             ports_dir: Some(d.join("ports")),
             discovery_bin: None,
+            identify_as_arduino: false,
         }
     }
 
@@ -1042,6 +1116,78 @@ mod tests {
         assert!(pstate::read_ports(c.ports_dir.as_ref().unwrap(), &|_| true).is_empty());
     }
 
+    fn port_file(c: &SerialConfig) -> serde_json::Value {
+        let dir = c.ports_dir.as_ref().unwrap();
+        let f = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .find(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .expect("a port file");
+        serde_json::from_str(&std::fs::read_to_string(f.path()).unwrap()).unwrap()
+    }
+
+    /// Default off: the port file and status carry no opt-in. Toggling rewrites the live port
+    /// file, is persisted next to the ports and is read back on the next start.
+    #[test]
+    fn identify_as_arduino_defaults_off_and_is_plumbed_and_persisted() {
+        let d = tempfile::tempdir().unwrap();
+        let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+        let b = Backend::new(root, d.path().join("recent.json")).unwrap();
+        let c = cfg(d.path());
+        assert!(!load_identify(c.ports_dir.as_deref()), "default off");
+        b.set_serial_config(c.clone());
+        assert!(!b.serial_port_status().identify_as_arduino);
+        b.set_scratch_board(Some("uno".into()));
+        let f = port_file(&c);
+        assert!(f.get("identify_as_arduino").is_none(), "{f}");
+        // The status listing lists nothing with Arduino IDs while off.
+        let ports = pstate::read_ports(c.ports_dir.as_ref().unwrap(), &|_| true);
+        assert!(!ports[0].identify_as_arduino);
+
+        b.serial_set_identify(true).unwrap();
+        assert!(b.serial_port_status().identify_as_arduino);
+        assert_eq!(port_file(&c)["identify_as_arduino"], true);
+        assert!(
+            pstate::read_ports(c.ports_dir.as_ref().unwrap(), &|_| true)[0].identify_as_arduino
+        );
+        assert!(load_identify(c.ports_dir.as_deref()), "persisted");
+        // A fresh start (new host) honours the persisted value.
+        b.set_scratch_board(None);
+        b.set_scratch_board(Some("mega2560".into()));
+        assert_eq!(port_file(&c)["identify_as_arduino"], true);
+        assert_eq!(port_file(&c)["board"], "mega2560");
+
+        b.serial_set_identify(false).unwrap();
+        assert!(port_file(&c).get("identify_as_arduino").is_none());
+        assert!(!load_identify(c.ports_dir.as_deref()));
+        // The settings file is not a port.
+        assert_eq!(
+            pstate::read_ports(c.ports_dir.as_ref().unwrap(), &|_| true).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn identify_setting_garbage_means_off() {
+        let d = tempfile::tempdir().unwrap();
+        for bad in [
+            "",
+            "{",
+            "true",
+            r#"{"identify_as_arduino":"true"}"#,
+            r#"{"identify_as_arduino":1}"#,
+        ] {
+            std::fs::write(d.path().join(SETTINGS_FILE), bad).unwrap();
+            assert!(!load_identify(Some(d.path())), "{bad}");
+        }
+        std::fs::write(
+            d.path().join(SETTINGS_FILE),
+            r#"{"identify_as_arduino":true}"#,
+        )
+        .unwrap();
+        assert!(load_identify(Some(d.path())));
+    }
+
     /// Real chain with the Arduino IDE's own arduino-cli, all in scratch dirs. Run with
     /// `scripts/ide-visibility-check.sh`; needs PINBOARD_ARDUINO_CLI.
     #[test]
@@ -1051,11 +1197,13 @@ mod tests {
             ("uno", "0x0043", "arduino:avr:uno"),
             ("mega2560", "0x0042", "arduino:avr:mega"),
         ] {
-            check_arduino_cli_lists_port(board, pid, fqbn);
+            // Default (off): no USB IDs, no matched board. Opt-in: matched as before.
+            check_arduino_cli_lists_port(board, pid, fqbn, false);
+            check_arduino_cli_lists_port(board, pid, fqbn, true);
         }
     }
 
-    fn check_arduino_cli_lists_port(board: &str, pid: &str, fqbn: &str) {
+    fn check_arduino_cli_lists_port(board: &str, pid: &str, fqbn: &str, identify: bool) {
         use std::process::Command as P;
         let cli = std::env::var("PINBOARD_ARDUINO_CLI").expect("PINBOARD_ARDUINO_CLI");
         let d = tempfile::tempdir().unwrap();
@@ -1063,6 +1211,7 @@ mod tests {
         let b = Backend::new(root, d.path().join("recent.json")).unwrap();
         let mut c = cfg(d.path());
         c.discovery_bin = find_bundled_discovery();
+        c.identify_as_arduino = identify;
         assert!(
             c.discovery_bin.is_some(),
             "bundled discovery binary not found"
@@ -1115,7 +1264,7 @@ mod tests {
             if let Some(f) = found {
                 let matched = f["matching_boards"][0]["fqbn"] == fqbn;
                 ours = f;
-                if matched {
+                if matched || !identify {
                     break;
                 }
             }
@@ -1124,18 +1273,40 @@ mod tests {
             }
         }
         assert!(ours.is_object(), "port {port} not listed: {out}");
-        assert_eq!(ours["port"]["properties"]["vid"], "0x2341");
-        assert_eq!(ours["port"]["properties"]["pid"], pid);
         assert_eq!(ours["port"]["protocol"], "pinboard");
-        if ours["matching_boards"][0]["fqbn"] != fqbn {
-            eprintln!("WARN: {port} matched no {fqbn} after retries: {ours}");
+        if identify {
+            assert_eq!(ours["port"]["properties"]["vid"], "0x2341");
+            assert_eq!(ours["port"]["properties"]["pid"], pid);
+            if ours["matching_boards"][0]["fqbn"] != fqbn {
+                eprintln!("WARN: {port} matched no {fqbn} after retries: {ours}");
+            }
+        } else {
+            let t = ours.to_string();
+            assert!(
+                ours["port"]["properties"].get("vid").is_none()
+                    && ours["port"]["properties"].get("pid").is_none()
+                    && !t.contains("2341"),
+                "USB IDs advertised while off: {t}"
+            );
+            assert!(
+                ours.get("matching_boards")
+                    .is_none_or(|m| m.as_array().is_none_or(|a| a.is_empty())),
+                "board matched without USB IDs: {t}"
+            );
         }
         // Program mode on (saved project): hidden again.
         b.project_create(d.path().to_str().unwrap(), "P", "", board)
             .unwrap();
         b.set_program_mode_enabled(Some(true)).unwrap();
         assert!(!list().contains("pinboard-"), "listed in Program mode");
-        eprintln!("OK: arduino-cli lists {port} as {board} (2341:{pid}), fqbn {fqbn}");
+        eprintln!(
+            "OK: arduino-cli lists {port} (identify_as_arduino={identify}) for {board}: {}",
+            if identify {
+                format!("2341:{pid}, fqbn {fqbn}")
+            } else {
+                "no vid/pid, no matched board".to_string()
+            }
+        );
     }
 
     /// Real chain, all in scratch dirs: install, `arduino-cli upload` (protocol pinboard, the
@@ -1164,6 +1335,8 @@ mod tests {
             let b = Backend::new(root.clone(), d.path().join("recent.json")).unwrap();
             let mut c = cfg(d.path());
             c.discovery_bin = find_bundled_discovery();
+            // Upload uses an explicit FQBN, so it must work with the opt-in off (default) and on.
+            c.identify_as_arduino = std::env::var_os("PINBOARD_IDENTIFY").is_some_and(|v| v == "1");
             b.set_serial_config(c.clone());
             let data = d.path().join("data");
             std::fs::create_dir_all(data.join("packages")).unwrap();

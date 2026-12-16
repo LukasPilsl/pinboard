@@ -1,5 +1,7 @@
 # Virtual serial port prototype (Roadmap Phase 5)
 
+> Historical prototype notes. Advertising `vid 0x2341` below is now opt-in (setting `identify_as_arduino`, default off); with it off the port has no vid/pid. Current behaviour: `docs/serial-ports.md`.
+
 Result: a pty slave created by our code appeared in `arduino-cli board list` (1.2.0, IDE-bundled) as **Arduino Uno (arduino:avr:uno)**, with no root, via a user-level pluggable-discovery platform in the sketchbook. All tests ran in a sandbox (config with `directories.user/data/downloads` in the scratchpad; `arduino:avr` copied read-only from `~/Library/Arduino15`; the CLI downloaded `builtin:*` discovery tools into the sandbox only).
 
 ## Structure

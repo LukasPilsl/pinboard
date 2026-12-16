@@ -145,6 +145,7 @@ pub fn run() {
             serial_ports::serial_scratch_board,
             serial_ports::serial_port_install,
             serial_ports::serial_port_uninstall,
+            serial_ports::serial_set_identify,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Pinboard");

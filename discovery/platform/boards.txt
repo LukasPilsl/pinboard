@@ -1,3 +1,6 @@
-# Placeholder board so arduino-cli accepts the platform. Real boards (arduino:avr:uno,
-# arduino:avr:mega) are matched by the vid/pid our discovery advertises.
+# Placeholder board so arduino-cli accepts the platform. It carries no USB vid/pid entries on
+# purpose: by default the virtual port advertises no USB IDs and the user picks the board
+# once in the IDE (Tools > Board > Arduino AVR Boards). Only when the user turns on
+# "Identify as an Arduino" does the discovery tool advertise Arduino's IDs, and then the
+# IDE's own Arduino AVR boards.txt matches them, so nothing needs to be listed here.
 pinboard.name=Pinboard (virtual, use Arduino AVR boards)

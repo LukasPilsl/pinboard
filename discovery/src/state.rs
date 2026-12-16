@@ -8,6 +8,9 @@ pub struct PortEntry {
     pub address: String,
     pub board: Board,
     pub pid: u32,
+    /// Advertise Arduino's USB vendor/product IDs so the IDE auto-selects the board.
+    /// Opt-in, default off: without it the port carries no vid/pid.
+    pub identify_as_arduino: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,8 +98,13 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-pub fn port_file_json(address: &str, board: Board, pid: u32) -> String {
-    json!({"address": address, "board": board.as_str(), "pid": pid}).to_string()
+pub fn port_file_json(address: &str, board: Board, pid: u32, identify_as_arduino: bool) -> String {
+    let mut v = json!({"address": address, "board": board.as_str(), "pid": pid});
+    // Only written when on, so a default (off) port file has no trace of the opt-in.
+    if identify_as_arduino {
+        v["identify_as_arduino"] = Value::Bool(true);
+    }
+    v.to_string()
 }
 
 /// Parse the content of a port file; `id` is the file stem.
@@ -111,6 +119,7 @@ pub fn parse_port_file(id: &str, content: &str) -> Option<PortEntry> {
         address,
         board: Board::parse(v.get("board")?.as_str()?)?,
         pid: u32::try_from(v.get("pid")?.as_u64()?).ok()?,
+        identify_as_arduino: v.get("identify_as_arduino").and_then(Value::as_bool) == Some(true),
     })
 }
 
@@ -121,6 +130,7 @@ pub fn write_port(
     address: &str,
     board: Board,
     pid: u32,
+    identify_as_arduino: bool,
 ) -> std::io::Result<()> {
     if !valid_id(id) {
         return Err(std::io::Error::new(
@@ -130,7 +140,10 @@ pub fn write_port(
     }
     std::fs::create_dir_all(dir)?;
     let tmp = dir.join(format!(".{id}.tmp"));
-    std::fs::write(&tmp, port_file_json(address, board, pid))?;
+    std::fs::write(
+        &tmp,
+        port_file_json(address, board, pid, identify_as_arduino),
+    )?;
     std::fs::rename(tmp, dir.join(format!("{id}.json")))
 }
 
@@ -228,6 +241,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!((e.board, e.pid), (Board::Mega2560, 7));
+        assert!(!e.identify_as_arduino, "absent flag means off");
         assert!(parse_port_file("a1", "not json").is_none());
         assert!(parse_port_file("a1", r#"{"address":"/dev/null","board":"zx","pid":1}"#).is_none());
         assert!(parse_port_file("a1", r#"{"address":"","board":"uno","pid":1}"#).is_none());
@@ -242,8 +256,8 @@ mod tests {
     #[test]
     fn write_read_remove_and_prune_dead() {
         let d = tmp("rw");
-        write_port(&d, "live", "/dev/null", Board::Uno, 100).unwrap();
-        write_port(&d, "dead", "/dev/null", Board::Uno, 200).unwrap();
+        write_port(&d, "live", "/dev/null", Board::Uno, 100, false).unwrap();
+        write_port(&d, "dead", "/dev/null", Board::Uno, 200, false).unwrap();
         std::fs::write(d.join("junk.json"), "{").unwrap();
         let got = read_ports(&d, &|pid| pid == 100);
         assert_eq!(got.len(), 1);
@@ -252,8 +266,33 @@ mod tests {
         remove_port(&d, "live").unwrap();
         remove_port(&d, "live").unwrap();
         assert!(read_ports(&d, &|_| true).is_empty());
-        assert!(write_port(&d, "../x", "/p", Board::Uno, 1).is_err());
+        assert!(write_port(&d, "../x", "/p", Board::Uno, 1, false).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn identify_flag_roundtrip_and_off_file_is_unchanged() {
+        // OFF: the file is byte-identical to what older builds wrote.
+        assert_eq!(
+            port_file_json("/dev/x", Board::Uno, 7, false),
+            r#"{"address":"/dev/x","board":"uno","pid":7}"#
+        );
+        assert_eq!(
+            port_file_json("/dev/null", Board::Uno, 7, true),
+            r#"{"address":"/dev/null","board":"uno","identify_as_arduino":true,"pid":7}"#
+        );
+        let on = parse_port_file("a", &port_file_json("/dev/null", Board::Uno, 7, true)).unwrap();
+        assert!(on.identify_as_arduino);
+        // Anything but a literal true is off.
+        for v in ["false", "1", "\"true\"", "null"] {
+            let j = format!(
+                r#"{{"address":"/dev/null","board":"uno","pid":1,"identify_as_arduino":{v}}}"#
+            );
+            assert!(
+                !parse_port_file("a", &j).unwrap().identify_as_arduino,
+                "{v}"
+            );
+        }
     }
 
     #[test]
@@ -290,7 +329,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::os::unix::fs::symlink("/dev/zero", d.join("z.json")).unwrap();
         std::fs::write(d.join("big.json"), vec![b' '; 1 << 20]).unwrap();
-        write_port(&d, "ok", "/dev/null", Board::Uno, 1).unwrap();
+        write_port(&d, "ok", "/dev/null", Board::Uno, 1, false).unwrap();
         let t = std::time::Instant::now();
         let got = read_ports(&d, &|_| true);
         assert!(t.elapsed() < std::time::Duration::from_secs(1));

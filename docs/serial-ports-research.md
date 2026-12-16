@@ -1,5 +1,7 @@
 # Serial ports research (Roadmap Phase 5)
 
+> Historical research notes (2026-11). They record the 0x2341 history. Current behaviour: the virtual port advertises Arduino's USB IDs only when the user turns on "Identify as an Arduino Uno/Mega" (default off); see `docs/serial-ports.md`.
+
 Research only, no product code. Measured on macOS (Arduino IDE bundle, arduino-cli 1.2.0, serial-discovery 1.5.2/1.4.1 installed). Linux and Windows rows come from source and docs, not from a machine here ("unverified" where noted).
 
 ## 1. Summary

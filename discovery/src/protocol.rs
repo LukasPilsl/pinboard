@@ -105,19 +105,23 @@ pub fn command_error(message: &str) -> String {
 }
 
 pub fn port_json(p: &PortEntry) -> Value {
-    json!({
+    let mut v = json!({
         "address": p.address,
         "label": p.address,
         "protocol": "pinboard",
         "protocolLabel": "Pinboard virtual serial port",
         "hardwareId": p.id,
         "properties": {
-            "vid": p.board.vid(),
-            "pid": p.board.pid(),
             "serialNumber": p.id,
             "name": p.address,
         },
-    })
+    });
+    // Arduino's USB IDs only on explicit opt-in (default off): the IDE then picks the board.
+    if p.identify_as_arduino {
+        v["properties"]["vid"] = json!(p.board.vid());
+        v["properties"]["pid"] = json!(p.board.pid());
+    }
+    v
 }
 
 pub fn list(ports: &[PortEntry]) -> String {
@@ -157,6 +161,14 @@ mod tests {
             address: addr.into(),
             board: b,
             pid: 1,
+            identify_as_arduino: false,
+        }
+    }
+
+    fn on(addr: &str, b: Board) -> PortEntry {
+        PortEntry {
+            identify_as_arduino: true,
+            ..p(addr, b)
         }
     }
 
@@ -207,7 +219,7 @@ mod tests {
 
     #[test]
     fn port_schema() {
-        let v: Value = serde_json::from_str(&add(&p("/tmp/pty", Board::Uno))).unwrap();
+        let v: Value = serde_json::from_str(&add(&on("/tmp/pty", Board::Uno))).unwrap();
         assert_eq!(v["eventType"], "add");
         let port = &v["port"];
         assert_eq!(port["address"], "/tmp/pty");
@@ -216,12 +228,51 @@ mod tests {
         assert_eq!(port["properties"]["vid"], "0x2341");
         assert_eq!(port["properties"]["pid"], "0x0043");
         assert_eq!(port["properties"]["serialNumber"], "i1");
-        let m: Value = serde_json::from_str(&list(&[p("/a", Board::Mega2560)])).unwrap();
+        let m: Value = serde_json::from_str(&list(&[on("/a", Board::Mega2560)])).unwrap();
         assert_eq!(m["ports"][0]["properties"]["pid"], "0x0042");
         let r: Value = serde_json::from_str(&remove("/a")).unwrap();
         assert_eq!(r["port"]["address"], "/a");
         assert_eq!(r["port"]["protocol"], "pinboard");
         assert!(r["port"].get("properties").is_none());
+    }
+
+    /// Captured from `main` before the opt-in existed: ON must reproduce it byte for byte.
+    const GOLDEN_ADD_UNO: &str = r#"{"eventType":"add","port":{"address":"/tmp/pty","hardwareId":"i1","label":"/tmp/pty","properties":{"name":"/tmp/pty","pid":"0x0043","serialNumber":"i1","vid":"0x2341"},"protocol":"pinboard","protocolLabel":"Pinboard virtual serial port"}}"#;
+    const GOLDEN_LIST_MEGA: &str = r#"{"eventType":"list","ports":[{"address":"/a","hardwareId":"i1","label":"/a","properties":{"name":"/a","pid":"0x0042","serialNumber":"i1","vid":"0x2341"},"protocol":"pinboard","protocolLabel":"Pinboard virtual serial port"}]}"#;
+
+    #[test]
+    fn on_matches_the_old_golden_output() {
+        assert_eq!(add(&on("/tmp/pty", Board::Uno)), GOLDEN_ADD_UNO);
+        assert_eq!(list(&[on("/a", Board::Mega2560)]), GOLDEN_LIST_MEGA);
+    }
+
+    #[test]
+    fn off_has_no_vid_pid_or_2341_but_keeps_other_properties() {
+        for b in [Board::Uno, Board::Mega2560] {
+            let out = add(&p("/tmp/pty", b));
+            assert!(
+                !out.contains("2341") && !out.contains("vid") && !out.contains("\"pid\""),
+                "{out}"
+            );
+            let v: Value = serde_json::from_str(&out).unwrap();
+            let props = &v["port"]["properties"];
+            assert_eq!(props["serialNumber"], "i1");
+            assert_eq!(props["name"], "/tmp/pty");
+            assert!(props.get("vid").is_none() && props.get("pid").is_none());
+            let l = list(&[p("/a", b)]);
+            assert!(!l.contains("2341") && !l.contains("0x004"), "{l}");
+        }
+    }
+
+    #[test]
+    fn toggling_the_flag_re_adds_the_port() {
+        let off = p("/a", Board::Uno);
+        let on = on("/a", Board::Uno);
+        assert_eq!(
+            diff(std::slice::from_ref(&off), std::slice::from_ref(&on)),
+            vec![add(&on)]
+        );
+        assert_eq!(diff(&[on], std::slice::from_ref(&off)), vec![add(&off)]);
     }
 
     #[test]
