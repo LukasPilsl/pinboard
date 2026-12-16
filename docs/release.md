@@ -79,7 +79,7 @@ host flow is unchanged.
 
 Triggers: push to `main`, pull requests, manual run, weekly schedule (the schedule only runs the firmware job).
 
-- `rust`: ubuntu-22.04, macos-14, windows-latest x Rust stable and 1.94. `cargo fmt --check`,
+- `rust`: ubuntu-22.04, macos-15, windows-latest x Rust stable and 1.94. `cargo fmt --check`,
   `cargo clippy --workspace --all-targets -- -D warnings`, tests through `scripts/ci-test.sh`. Two real-time
   tests are known timing flakes on loaded runners (`millis_pwm_reports_duty_and_dims_led`,
   `max_speed_toggles_d13`): if they are the only failures they are re-run once; anything else fails.
@@ -94,7 +94,7 @@ commit, see CONTRIBUTING.md. All of these are inert until the repository has a G
 ## Release workflow (`.github/workflows/release.yml`)
 
 Push a tag `vX.Y.Z` (the tag must match the version in `tauri.conf.json`/`package.json`). The workflow builds:
-macOS arm64, macOS x86_64 and macOS universal (all on `macos-14`), Windows x86_64 (NSIS, native), Linux x86_64
+macOS arm64, macOS x86_64 and macOS universal (all on `macos-15`), Windows x86_64 (NSIS, native), Linux x86_64
 (`.deb` + `.AppImage`, ubuntu-22.04) and Linux aarch64 (`ubuntu-22.04-arm`, a free runner for public repositories;
 remove the matrix entry if the label is not available to the account). A second job with `contents: write` (the
 only one) creates a **draft, pre-release** GitHub release with all installers and `SHA256SUMS`. Review the draft,
