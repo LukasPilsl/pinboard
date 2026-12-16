@@ -1,0 +1,23 @@
+* text=auto eol=lf
+
+# Binary assets: never normalise.
+*.png binary
+*.ico binary
+*.icns binary
+*.jpg binary
+*.gif binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.zip binary
+*.gz binary
+*.exe binary
+*.dmg binary
+*.pdf binary
+
+# Intel HEX fixtures: committed with CRLF by arduino-cli; keep byte-exact.
+*.hex -text
+
+# Windows scripts keep CRLF if ever added.
+*.bat text eol=crlf
+*.cmd text eol=crlf

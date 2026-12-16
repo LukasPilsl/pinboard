@@ -207,6 +207,17 @@ pub fn read_ports(dir: &Path, alive: &dyn Fn(u32) -> bool) -> Vec<PortEntry> {
 mod tests {
     use super::*;
 
+    /// A serial device that passes `valid_address` on this platform.
+    #[cfg(unix)]
+    const DEV: &str = "/dev/null";
+    #[cfg(not(unix))]
+    const DEV: &str = "COM3";
+
+    /// Swap the unix device path in a literal for this platform's.
+    fn dev(s: &str) -> String {
+        s.replace("/dev/null", DEV)
+    }
+
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("pbd-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -237,27 +248,35 @@ mod tests {
     fn parse_valid_and_invalid() {
         let e = parse_port_file(
             "a1",
-            r#"{"address":"/dev/null","board":"mega2560","pid":7}"#,
+            &dev(r#"{"address":"/dev/null","board":"mega2560","pid":7}"#),
         )
         .unwrap();
         assert_eq!((e.board, e.pid), (Board::Mega2560, 7));
         assert!(!e.identify_as_arduino, "absent flag means off");
         assert!(parse_port_file("a1", "not json").is_none());
-        assert!(parse_port_file("a1", r#"{"address":"/dev/null","board":"zx","pid":1}"#).is_none());
+        assert!(parse_port_file(
+            "a1",
+            &dev(r#"{"address":"/dev/null","board":"zx","pid":1}"#)
+        )
+        .is_none());
         assert!(parse_port_file("a1", r#"{"address":"","board":"uno","pid":1}"#).is_none());
-        assert!(
-            parse_port_file("a/b", r#"{"address":"/dev/null","board":"uno","pid":1}"#).is_none()
-        );
-        assert!(
-            parse_port_file("a", r#"{"address":"/dev/null","board":"uno","pid":-1}"#).is_none()
-        );
+        assert!(parse_port_file(
+            "a/b",
+            &dev(r#"{"address":"/dev/null","board":"uno","pid":1}"#)
+        )
+        .is_none());
+        assert!(parse_port_file(
+            "a",
+            &dev(r#"{"address":"/dev/null","board":"uno","pid":-1}"#)
+        )
+        .is_none());
     }
 
     #[test]
     fn write_read_remove_and_prune_dead() {
         let d = tmp("rw");
-        write_port(&d, "live", "/dev/null", Board::Uno, 100, false).unwrap();
-        write_port(&d, "dead", "/dev/null", Board::Uno, 200, false).unwrap();
+        write_port(&d, "live", DEV, Board::Uno, 100, false).unwrap();
+        write_port(&d, "dead", DEV, Board::Uno, 200, false).unwrap();
         std::fs::write(d.join("junk.json"), "{").unwrap();
         let got = read_ports(&d, &|pid| pid == 100);
         assert_eq!(got.len(), 1);
@@ -278,16 +297,15 @@ mod tests {
             r#"{"address":"/dev/x","board":"uno","pid":7}"#
         );
         assert_eq!(
-            port_file_json("/dev/null", Board::Uno, 7, true),
-            r#"{"address":"/dev/null","board":"uno","identify_as_arduino":true,"pid":7}"#
+            port_file_json(DEV, Board::Uno, 7, true),
+            dev(r#"{"address":"/dev/null","board":"uno","identify_as_arduino":true,"pid":7}"#)
         );
-        let on = parse_port_file("a", &port_file_json("/dev/null", Board::Uno, 7, true)).unwrap();
+        let on = parse_port_file("a", &port_file_json(DEV, Board::Uno, 7, true)).unwrap();
         assert!(on.identify_as_arduino);
         // Anything but a literal true is off.
         for v in ["false", "1", "\"true\"", "null"] {
-            let j = format!(
-                r#"{{"address":"/dev/null","board":"uno","pid":1,"identify_as_arduino":{v}}}"#
-            );
+            let j =
+                format!(r#"{{"address":"{DEV}","board":"uno","pid":1,"identify_as_arduino":{v}}}"#);
             assert!(
                 !parse_port_file("a", &j).unwrap().identify_as_arduino,
                 "{v}"
