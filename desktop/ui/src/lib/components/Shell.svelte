@@ -18,6 +18,8 @@
   import { fromProject } from '../project/fromProject';
   import { sim } from '../sim/sim.svelte';
   import { isMac } from '../keys';
+  import SerialPanel from '../serial/SerialPanel.svelte';
+  import IdeHint from '../serial/IdeHint.svelte';
 
   let { board }: { board: BoardInfo } = $props();
   let mode = $state<'build' | 'program'>('build');
@@ -125,6 +127,8 @@
     {#if monitorOpen}<SerialDrawer onclose={() => (monitorOpen = false)} />{/if}
     <StatusBar board={board.name} bind:monitorOpen />
   {/if}
+  <SerialPanel />
+  <IdeHint />
 </div>
 
 <style>

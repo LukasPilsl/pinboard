@@ -4,6 +4,7 @@
   import IconButton from './IconButton.svelte';
   import SpeedSlider from './SpeedSlider.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
+  import IdeButton from '../serial/IdeButton.svelte';
   import ModeSwitch from './ModeSwitch.svelte';
   import UpdatePill from '../update/UpdatePill.svelte';
   import { shortcutLabel } from '../keys';
@@ -66,6 +67,7 @@
       {/if}
       <IconButton icon={Square} label="Stop" hint="Stop: reset to the start" disabled={!sim.loaded || (!sim.running && !sim.paused)} onclick={sim.stop} />
     </div>
+    <IdeButton />
     <UpdatePill />
     <SpeedSlider bind:speed />
     <ThemeToggle />

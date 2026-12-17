@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { FolderOpen, Clock, X, TriangleAlert } from '@lucide/svelte';
-  import { dialogPickProject, listBoards, type BoardInfo } from '../api';
+  import { boardDisplayName, dialogPickProject, listBoards, type BoardInfo } from '../api';
   import { session } from '../project/session.svelte';
   import { ago } from '../project/recents';
   import { parentOf } from '../project/validate';
@@ -13,7 +13,6 @@
 
   let { onpick }: { onpick: (b: BoardInfo) => void } = $props();
   let boards = $state<BoardInfo[]>([]);
-  const CTRL: Record<string, string> = { uno: 'Arduino Uno', mega2560: 'Arduino Mega 2560' };
   onMount(async () => {
     void session.refreshRecents();
     boards = await listBoards();
@@ -49,7 +48,7 @@
             <li class:missing={r.missing}>
               <button class="item" disabled={r.missing} onclick={() => session.openRecent(r.path)} data-testid="recent-{r.name}">
                 <span class="nm">{r.name}</span>
-                <span class="meta">{[CTRL[r.controller] ?? r.controller, ago(r.openedAt)].filter(Boolean).join(' · ')}</span>
+                <span class="meta">{[boardDisplayName(r.controller), ago(r.openedAt)].filter(Boolean).join(' · ')}</span>
                 <span class="path" title={r.path}>{#if r.missing}<TriangleAlert size={11} />Folder not found,&nbsp;{/if}{parentOf(parentOf(r.path))}</span>
               </button>
               {#if r.missing}
@@ -72,9 +71,10 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: var(--sp-5);
+    justify-content: safe center;
+    gap: 32px;
     padding: var(--sp-5);
+    overflow-y: auto;
     background: var(--bg);
   }
   .theme {
@@ -112,8 +112,10 @@
     display: flex;
     align-items: flex-start;
     gap: var(--sp-4);
-    width: min(576px, 100%);
-    padding: var(--sp-3) var(--sp-4);
+    width: min(704px, 100%);
+    box-sizing: border-box;
+    padding: var(--sp-4) var(--sp-5);
+    border: 1px solid var(--border);
     background: var(--surface);
     border-radius: var(--radius-lg);
   }
@@ -124,7 +126,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 0 0 var(--sp-2);
+    margin: 0 0 var(--sp-3);
     font-size: var(--fs-xs);
     font-weight: 600;
     letter-spacing: 0.06em;
@@ -140,7 +142,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--sp-1);
   }
   li {
     display: flex;
@@ -157,7 +159,7 @@
     display: grid;
     grid-template-columns: 1fr auto;
     column-gap: var(--sp-3);
-    padding: 6px var(--sp-2);
+    padding: var(--sp-2);
     text-align: left;
   }
   .nm {

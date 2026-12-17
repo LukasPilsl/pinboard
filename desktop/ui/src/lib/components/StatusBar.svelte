@@ -1,6 +1,6 @@
 <script lang="ts">
   import { sim } from '../sim/sim.svelte';
-  import SerialPanel from '../serial/SerialPanel.svelte';
+  import SerialChip from '../serial/SerialChip.svelte';
   let { board, monitorOpen = $bindable(false) }: { board: string; monitorOpen?: boolean } = $props();
   const running = $derived(sim.running);
   const fmtSpeed = (s: number) => (s >= 1 ? s.toFixed(s >= 10 ? 0 : 1) : s.toFixed(2)) + '×';
@@ -20,7 +20,7 @@
   </span>
   <span>{mhz} MHz</span>
   <button class="mon" class:on={monitorOpen} data-testid="serial-monitor-toggle" aria-pressed={monitorOpen} title="Show what the sketch prints and send text to it" onclick={() => (monitorOpen = !monitorOpen)}>Serial Monitor</button>
-  <SerialPanel />
+  <SerialChip />
   <span class:err={!!sim.error}>{status}</span>
 </footer>
 

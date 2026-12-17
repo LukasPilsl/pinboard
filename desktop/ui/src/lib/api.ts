@@ -13,12 +13,22 @@ export interface BoardInfo {
   id: string;
   name: string;
   mcu: string;
+  /** Referential line shown under the name; "Arduino" only appears after "Compatible with". */
+  compat?: string;
 }
+
+/** UI-layer product names (the brand-free names on the board art). board.toml and the backend keep their own names. */
+const DISPLAY: Record<string, { name: string; compat: string }> = {
+  uno: { name: 'Uno R3', compat: 'Compatible with Arduino Uno (ATmega328P)' },
+  mega2560: { name: 'Mega 2560 R3', compat: 'Compatible with Arduino Mega 2560 (ATmega2560)' },
+};
 
 const MOCK_BOARDS: BoardInfo[] = [
   { id: 'uno', name: 'Arduino Uno', mcu: 'ATmega328P' },
   { id: 'mega2560', name: 'Arduino Mega 2560', mcu: 'ATmega2560' },
 ];
+
+const withDisplay = (b: BoardInfo): BoardInfo => ({ ...b, ...(DISPLAY[b.id] ?? {}) });
 
 export const inTauri = (): boolean =>
   typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window);
@@ -29,7 +39,9 @@ async function call<T>(cmd: string, mock: T): Promise<T> {
   return invoke<T>(cmd);
 }
 
-export const listBoards = () => call<BoardInfo[]>('list_boards', MOCK_BOARDS);
+export const listBoards = async () => (await call<BoardInfo[]>('list_boards', MOCK_BOARDS)).map(withDisplay);
+/** Product name for a board id (recent-project rows, dialogs); falls back to the id. */
+export const boardDisplayName = (id: string): string => DISPLAY[id]?.name ?? id;
 export const ping = () => call<string>('ping', 'pong');
 
 const RAW: Record<string, [string, string]> = { uno: [unoToml, unoArt], mega2560: [megaToml, megaArt] };
