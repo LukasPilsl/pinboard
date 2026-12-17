@@ -3,10 +3,12 @@
   import { serialUi, openSerialPanel, dismissHint } from './serialUi.svelte';
   // One-time hint: shown on first launch where the feature exists (not on Windows), gone for good once dismissed or used.
   const show = $derived(!serialUi.hintDismissed && !!serialUi.st && serialUi.st.state !== 'unsupported' && !serialUi.open);
+  // Program mode draws its toolbar under the top bar; the chip drops below that row so it does not cover the toolbar's right end.
+  let { program = false }: { program?: boolean } = $props();
 </script>
 
 {#if show}
-  <div class="hint" data-testid="ide-hint" role="note" aria-label="Tip">
+  <div class="hint" class:program data-testid="ide-hint" role="note" aria-label="Tip">
     <span>Use Arduino IDE 2.x with this board:</span>
     <button class="go" data-testid="ide-hint-connect" onclick={openSerialPanel}>Connect</button>
     <button class="x" data-testid="ide-hint-dismiss" aria-label="Dismiss tip" onclick={dismissHint}><X size={14} /></button>
@@ -29,6 +31,9 @@
     border-radius: var(--radius-pill);
     box-shadow: var(--shadow-pop);
     font-size: var(--fs-sm);
+  }
+  .hint.program {
+    top: calc(var(--topbar-h) + 48px);
   }
   .go {
     height: 24px;

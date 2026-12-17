@@ -24,8 +24,8 @@ const DISPLAY: Record<string, { name: string; compat: string }> = {
 };
 
 const MOCK_BOARDS: BoardInfo[] = [
-  { id: 'uno', name: 'Arduino Uno', mcu: 'ATmega328P' },
-  { id: 'mega2560', name: 'Arduino Mega 2560', mcu: 'ATmega2560' },
+  { id: 'uno', name: 'Uno R3', mcu: 'ATmega328P' },
+  { id: 'mega2560', name: 'Mega 2560 R3', mcu: 'ATmega2560' },
 ];
 
 const withDisplay = (b: BoardInfo): BoardInfo => ({ ...b, ...(DISPLAY[b.id] ?? {}) });

@@ -102,3 +102,37 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.getByText('Uno R3', { exact: true })).toBeVisible();
   });
 }
+
+// Program mode: the one-time hint sits below the editor toolbar, never over one of its controls.
+for (const width of [900, 1280]) {
+  test(`IDE hint clears the Program toolbar at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.addInitScript(
+      ([m]) => {
+        localStorage.setItem('pinboard.theme', 'light');
+        (window as unknown as { __serialMock: unknown }).__serialMock = m;
+        (window as unknown as { __pinboardMock: unknown }).__pinboardMock = { program_mode_enabled: true };
+      },
+      [{ state: 'not_installed', sketchbook: LONG, port: '/dev/ttys004', message: 'The Arduino IDE connection is not installed yet.' }],
+    );
+    await page.goto(BASE);
+    await page.getByTestId('board-uno').click();
+    await page.getByTestId('shell').waitFor();
+    await page.getByRole('tab', { name: 'Program' }).click();
+    await page.getByTestId('program-mode').waitFor();
+    const hint = page.getByTestId('ide-hint');
+    await expect(hint).toBeVisible();
+    await page.locator('.view-line').first().waitFor();
+    const h = (await hint.boundingBox())!;
+    const controls = page.locator('[data-testid="program-mode"] .toolbar button, [data-testid="program-mode"] .toolbar select');
+    const n = await controls.count();
+    expect(n).toBeGreaterThan(0);
+    for (let i = 0; i < n; i++) {
+      const b = await controls.nth(i).boundingBox();
+      if (!b || b.width === 0 || b.height === 0) continue;
+      const hit = h.x < b.x + b.width && h.x + h.width > b.x && h.y < b.y + b.height && h.y + h.height > b.y;
+      expect(hit, `hint overlaps toolbar control #${i}`).toBe(false);
+    }
+    await page.screenshot({ path: `${SHOTS}/program-ide-hint-${width}.png` });
+  });
+}

@@ -81,3 +81,11 @@ test('edit survives switching to Build and back', async ({ page }) => {
   await page.locator('.view-line').first().waitFor();
   await expect(page.locator('.monaco-editor .view-lines')).toContainText('keep-me-42');
 });
+
+test('board picker and status line use the display names', async ({ page }) => {
+  await open(page, 'light', true);
+  await page.locator('.view-line').first().waitFor();
+  await expect(page.getByRole('combobox', { name: 'Board' })).toContainText('Uno R3');
+  await expect(page.locator('footer.status')).toContainText('Uno R3');
+  await expect(page.locator('footer.status')).not.toContainText('Arduino Uno');
+});

@@ -3,7 +3,7 @@
   import { focusTrap } from '../a11y/focusTrap';
   import { onDestroy, onMount } from 'svelte';
   import { Check, ArrowRight, ChevronDown, Plus, Files, Terminal, Cable, ChartSpline, Trash2, ArrowDownToLine, X } from '@lucide/svelte';
-  import { projectCurrent, setProgramModeEnabled, inTauri } from '../api';
+  import { projectCurrent, setProgramModeEnabled, inTauri, boardDisplayName } from '../api';
   import type { ProjectInfo } from '../types';
   import Editor from './Editor.svelte';
   import OutputPane from './OutputPane.svelte';
@@ -41,8 +41,7 @@
   let failure = $state('');
 
   const view = $derived(viewFor(enabled));
-  const BOARDS: Record<string, string> = { uno: 'Arduino Uno', mega2560: 'Arduino Mega or Mega 2560' };
-  const boardName = $derived(BOARDS[project?.controller ?? 'uno'] ?? project?.controller ?? 'Arduino Uno');
+  const boardName = $derived(boardDisplayName(project?.controller ?? 'uno'));
   const current = $derived(files.find((f) => f.path === active));
   const dirty = (f: SrcFile) => f.text !== f.saved;
 

@@ -128,7 +128,7 @@
     <StatusBar board={board.name} bind:monitorOpen />
   {/if}
   <SerialPanel />
-  <IdeHint />
+  <IdeHint program={mode === 'program'} />
 </div>
 
 <style>
