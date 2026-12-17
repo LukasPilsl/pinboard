@@ -103,6 +103,7 @@ jobs:
     permissions:
       contents: write # only this job may create the release
     steps:
+      - uses: actions/checkout@v4 # for .github/release-notes.md (the release body template)
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -120,6 +121,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
-          notes='UNSIGNED pre-release builds. First launch needs a manual OS override: see the Install section of the README and docs/release.md. Verify downloads against SHA256SUMS. Source: this tag. Licences: GPL-3.0 (app), MIT OR Apache-2.0 (core); see NOTICE.'
+          # The release body is the install guide template with @VERSION@ filled in (edit .github/release-notes.md).
+          sed "s/@VERSION@/${TAG#v}/g" .github/release-notes.md > release-notes.out
           gh release create "$TAG" --repo "$REPO" --draft --prerelease --verify-tag \
-            --title "Pinboard $TAG" --notes "$notes" dist/*
+            --title "Pinboard $TAG" --notes-file release-notes.out dist/*

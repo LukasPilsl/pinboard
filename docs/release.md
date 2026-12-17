@@ -100,6 +100,10 @@ remove the matrix entry if the label is not available to the account). A second 
 only one) creates a **draft, pre-release** GitHub release with all installers and `SHA256SUMS`. Review the draft,
 then publish it by hand. No secrets are used.
 
+The release body comes from `.github/release-notes.md` (the install guide). The workflow replaces every `@VERSION@`
+with the tag's version (`v0.1.1` gives `0.1.1`) and passes the result to `gh release create --notes-file`. Edit the
+template in the repo before tagging; keep the `@VERSION@` placeholder wherever a version appears in a file name or command.
+
 `THIRD_PARTY_LICENSES.md` is a committed file (cargo-about is not part of the pipeline). Regenerate it when the
 dependency set changes.
 

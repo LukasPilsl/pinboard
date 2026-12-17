@@ -1,7 +1,7 @@
 {
   "name": "pinboard-desktop-app",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "GPL-3.0-only",
   "description": "Tauri app dir marker: Tauri runs beforeDevCommand/beforeBuildCommand from here. The frontend lives in ui/.",
   "scripts": {

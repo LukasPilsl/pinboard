@@ -18,7 +18,7 @@ test('about: version, tagline, licence summary and disclaimer; Esc closes and fo
   const d = page.getByTestId('about-dialog');
   await expect(d).toHaveAttribute('aria-modal', 'true');
   await expect(d).toContainText('Pinboard — a circuit simulator for Arduino boards');
-  await expect(page.getByTestId('about-version')).toHaveText('Version 0.1.0');
+  await expect(page.getByTestId('about-version')).toHaveText('Version 0.1.1');
   await expect(page.getByTestId('about-licence')).toContainText('GPL-3.0');
   await expect(page.getByTestId('about-licence')).toContainText('MIT OR Apache-2.0');
   await expect(page.getByTestId('about-disclaimer')).toContainText(

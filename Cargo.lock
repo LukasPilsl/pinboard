@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "board-art"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pinboard-core",
 ]
@@ -2466,7 +2466,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pinboard-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2475,7 +2475,7 @@ dependencies = [
 
 [[package]]
 name = "pinboard-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2",
  "libc",
@@ -2497,7 +2497,7 @@ dependencies = [
 
 [[package]]
 name = "pinboard-discovery"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
  "serde_json",
@@ -2505,7 +2505,7 @@ dependencies = [
 
 [[package]]
 name = "pinboard-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pinboard-core",
  "serde",

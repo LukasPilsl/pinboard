@@ -108,7 +108,7 @@ Settings and where to find them:
 
 The release workflow (`.github/workflows/release.yml`) starts on tags matching `v*` and creates a **draft pre-release**. The tag must match the app version.
 
-1. Bump the version everywhere to the release number: `version` in the five `Cargo.toml` files (`core`, `engine`, `discovery`, `tools/board-art`, `desktop/src-tauri`), `desktop/ui/package.json` and `desktop/src-tauri/tauri.conf.json`. The tree is at `0.1.0` today; if you keep `0.1.0` there is nothing to bump. Commit, signed off (`git commit -s`).
+1. Bump the version everywhere to the release number: `version` in the five `Cargo.toml` files (`core`, `engine`, `discovery`, `tools/board-art`, `desktop/src-tauri`), `desktop/ui/package.json` and `desktop/src-tauri/tauri.conf.json`. The tree is at `0.1.1` today; if you keep `0.1.1` there is nothing to bump. Commit, signed off (`git commit -s`).
 2. Regenerate `THIRD_PARTY_LICENSES.md` with `cargo about` if the dependency set changed (it is a committed file).
 3. In the publish clone, tag and push: `git tag v0.1.0 && git push origin v0.1.0`. A tag like `v0.1.0-pre` also matches `v*`, but then every version file above must say `0.1.0-pre` too. The release is already marked pre-release by the workflow, so plain `v0.1.0` is simpler.
 4. CI builds macOS (arm64, x86_64, universal), Windows x64 and Linux (x86_64, aarch64) and attaches the installers and `SHA256SUMS` to a draft.

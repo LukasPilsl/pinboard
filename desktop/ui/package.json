@@ -2,7 +2,7 @@
   "name": "pinboard-ui",
   "private": true,
   "description": "Pinboard — a circuit simulator for Arduino boards",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
