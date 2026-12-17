@@ -364,7 +364,10 @@ mod tests {
             d9 = s.pins.get(9).and_then(|p| p.pwm_duty);
             d5 = s.pins.get(5).and_then(|p| p.pwm_duty);
             led = s.leds.iter().find(|l| l.id == "led1").map(|l| l.brightness);
-            d9.is_some() && d5.is_some() && s.sim_seconds > 0.2
+            d9.is_some()
+                && d5.is_some()
+                && led.is_some_and(|b| b > 0.05 && b < 0.4)
+                && s.sim_seconds > 0.2
         });
         b.lock().controller.emu.send(Command::Stop);
         assert!(ok, "no duty: D9 {d9:?} D5 {d5:?}");
